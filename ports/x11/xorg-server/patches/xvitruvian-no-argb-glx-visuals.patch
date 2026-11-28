@@ -1,0 +1,20 @@
+Description: GLX: do not create 32-bit ARGB visuals for compositing.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: not-needed
+---
+diff --git a/glx/glxdricommon.c b/glx/glxdricommon.c
+--- a/glx/glxdricommon.c
++++ b/glx/glxdricommon.c
+@@ -206,6 +206,12 @@
+ 
+ #ifdef COMPOSITE
+     if (!noCompositeExtension) {
++        /* No ARGB copies: the server has no alpha blending for windows. */
++        if (duplicateForComp) {
++            free(config);
++            return NULL;
++        }
++
+         /*
+         * Here we decide what fbconfigs will be duplicated for compositing.
+         * fgbconfigs marked with duplicatedForConf will be reserved for
