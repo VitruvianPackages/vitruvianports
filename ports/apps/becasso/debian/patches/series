@@ -4,3 +4,4 @@
 0004-disable-videograbber-addon.patch
 0005-serial-port-compat-header.patch
 0006-open-source-registration-path.patch
+0007-end-addon-scan-at-directory-end.patch

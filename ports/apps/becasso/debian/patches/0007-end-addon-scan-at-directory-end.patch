@@ -1,0 +1,21 @@
+From: Numerio <b.vitruvio@gmail.com>
+Subject: end the add-on scan at the end of the directory
+Forwarded: not-needed
+Author: Numerio <b.vitruvio@gmail.com>
+Description:
+ The scan compares GetNextEntry() with the positive errno value, but
+ the end of the directory is reported as B_ENTRY_NOT_FOUND (-ENOENT),
+ so the loop never ends and the app hangs at startup. Stop on any
+ status other than B_OK.
+
+--- a/source/Becasso.cpp
++++ b/source/Becasso.cpp
+@@ -412,7 +412,7 @@
+ 	strcpy(dirname, appPath.Path());
+ 	if (addonDir.SetTo(strcat(dirname, "/add-ons")) == B_OK) {
+ 		BEntry addon;
+-		while (addonDir.GetNextEntry(&addon) != ENOENT) {
++		while (addonDir.GetNextEntry(&addon) == B_OK) {
+ 			AddOn* newaddon;
+ 			try {
+ 				newaddon = new AddOn(addon);
