@@ -1,0 +1,21 @@
+Description: load docs, fonts and encodings from /system/data/BePDF
+ BePDF looks for docs/Start.pdf, fonts/ and encodings/ next to its
+ executable. The package installs the binary as a bare file in
+ /system/apps, so those folders were never found and the start-up alert
+ "Error opening file!" appeared. The resources are installed under
+ /system/data/BePDF instead.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: not-needed
+
+--- a/bepdf/beos/BepdfApplication.cpp
++++ b/bepdf/beos/BepdfApplication.cpp
+@@ -199,6 +199,9 @@ BepdfApplication::BepdfApplication()
+ 		mAppPath.SetTo(".");
+ 	}
+ 
++	// Docs, fonts and encodings are installed under /system/data.
++	mAppPath.SetTo("/system/data/BePDF");
++
+ 	mDefaultPDF = mAppPath;
+ 	mDefaultPDF.Append("docs/Start.pdf");
+ 
