@@ -2497,7 +2497,7 @@ new file mode 100644
 +	vPutInt(data, "Gtk/ButtonImages", 1);
 +	vPutInt(data, "Gtk/EnableAnimations", 1);
 +	vPutInt(data, "Gtk/ApplicationPreferDarkTheme", dark ? 1 : 0);
-+	vPutString(data, "Gtk/DecorationLayout", ":minimize,maximize,close");
++	vPutString(data, "Gtk/DecorationLayout", "");
 +
 +	Atom property = vSettingAtom("_XSETTINGS_SETTINGS");
 +	dixChangeWindowProperty(serverClient, sOwner, property, property, 8,
@@ -2624,7 +2624,7 @@ diff --git a/hw/vitruvian/vWindow.cpp b/hw/vitruvian/vWindow.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vWindow.cpp
-@@ -0,0 +1,1655 @@
+@@ -0,0 +1,1637 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -3562,21 +3562,7 @@ new file mode 100644
 +			DixReadAccess) == Success && prop != NULL)
 +		style->feel = B_MODAL_APP_WINDOW_FEEL;
 +
-+	// Motif: flags bit 1 selects decorations, 0 means none. Windows that
-+	// draw their own title (client-side decorations) keep a thin native
-+	// border so they stay movable and resizable from the edge.
-+	bool clientDecorated = false;
 +	CARD32 cards[16];
-+	count = vReadCards(pWin, vAtom("_MOTIF_WM_HINTS"), cards, 16);
-+	if (count >= 3 && (cards[0] & (1 << 1)) != 0 && cards[2] == 0)
-+		clientDecorated = true;
-+	// Border without title (MWM_DECOR_BORDER only): the client draws its
-+	// own buttons, the tab keeps just the title.
-+	bool ownButtons = count >= 3 && (cards[0] & (1 << 1)) != 0
-+		&& cards[2] != 0 && (cards[2] & ((1 << 0) | (1 << 3))) == 0;
-+
-+	if (vReadCards(pWin, vAtom("_GTK_FRAME_EXTENTS"), cards, 16) >= 4)
-+		clientDecorated = true;
 +
 +	bool fullscreen = vWindowHasAtom(pWin, vAtom("_NET_WM_STATE"),
 +		vAtom("_NET_WM_STATE_FULLSCREEN"));
@@ -3603,10 +3589,6 @@ new file mode 100644
 +
 +	if (borderless || fullscreen)
 +		style->look = B_NO_BORDER_WINDOW_LOOK;
-+	else if (clientDecorated && style->look == B_TITLED_WINDOW_LOOK)
-+		style->look = B_BORDERED_WINDOW_LOOK;
-+	else if (ownButtons && style->look == B_TITLED_WINDOW_LOOK)
-+		style->flags |= B_NOT_CLOSABLE | B_NOT_ZOOMABLE;
 +
 +	// Tab and border sizes of the native decorations.
 +	if (style->look == B_BORDERED_WINDOW_LOOK) {
