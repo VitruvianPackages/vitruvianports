@@ -2624,7 +2624,7 @@ diff --git a/hw/vitruvian/vWindow.cpp b/hw/vitruvian/vWindow.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vWindow.cpp
-@@ -0,0 +1,1637 @@
+@@ -0,0 +1,1632 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -3158,9 +3158,7 @@ new file mode 100644
 +
 +
 +// Damage is reported before the rendering op lands, so only queue here.
-+static const int kMaxDirty = 256;
-+static VWindowPriv* sDirty[kMaxDirty];
-+static int sDirtyCount = 0;
++static std::vector<VWindowPriv*> sDirty;
 +static bool sHandlerRegistered = false;
 +static OsTimerPtr sFrameTimer = NULL;
 +
@@ -3245,20 +3243,18 @@ new file mode 100644
 +	if (priv == NULL || priv->dirty)
 +		return;
 +
-+	if (sDirtyCount >= kMaxDirty)
-+		return;
-+
 +	priv->dirty = true;
-+	sDirty[sDirtyCount++] = priv;
++	sDirty.push_back(priv);
 +}
 +
 +
 +static void
 +vForgetDirty(VWindowPriv* priv)
 +{
-+	for (int i = 0; i < sDirtyCount; i++) {
++	for (size_t i = 0; i < sDirty.size(); i++) {
 +		if (sDirty[i] == priv) {
-+			sDirty[i] = sDirty[--sDirtyCount];
++			sDirty[i] = sDirty.back();
++			sDirty.pop_back();
 +			break;
 +		}
 +	}
@@ -3270,10 +3266,10 @@ new file mode 100644
 +vFlushDamage(void* data, void* timeout)
 +{
 +	// Rendering for this request batch is complete by block time.
-+	VWindowPriv* deferred[kMaxDirty];
-+	int deferredCount = 0;
-+	while (sDirtyCount > 0) {
-+		VWindowPriv* priv = sDirty[--sDirtyCount];
++	std::vector<VWindowPriv*> deferred;
++	while (!sDirty.empty()) {
++		VWindowPriv* priv = sDirty.back();
++		sDirty.pop_back();
 +		priv->dirty = false;
 +
 +		if (priv->damage == NULL)
@@ -3282,7 +3278,7 @@ new file mode 100644
 +		WindowPtr frameWin = vLookupWindow(priv->xWindow);
 +		if (frameWin != NULL && priv->mapped && vFrameOpen(priv, frameWin)) {
 +			priv->dirty = true;
-+			deferred[deferredCount++] = priv;
++			deferred.push_back(priv);
 +			continue;
 +		}
 +
@@ -3311,9 +3307,8 @@ new file mode 100644
 +		DamageEmpty(damage);
 +	}
 +
-+	for (int i = 0; i < deferredCount; i++)
-+		sDirty[sDirtyCount++] = deferred[i];
-+	if (deferredCount > 0)
++	sDirty.insert(sDirty.end(), deferred.begin(), deferred.end());
++	if (!deferred.empty())
 +		sFrameTimer = TimerSet(sFrameTimer, 0, 5, vFrameWake, NULL);
 +}
 +
