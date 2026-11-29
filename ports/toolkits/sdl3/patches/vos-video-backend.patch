@@ -595,7 +595,7 @@ new file mode 100644
 index 0000000..3b048b6
 --- /dev/null
 +++ b/src/video/vos/SDL_vosvideo.cc
-@@ -0,0 +1,990 @@
+@@ -0,0 +1,994 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -1360,7 +1360,11 @@ index 0000000..3b048b6
 +{
 +    SDL_Mouse *mouse = SDL_GetMouse();
 +    if (mouse && mouse->cur_cursor) {
++#if SDL_VERSION_ATLEAST(3, 4, 0)
 +        bool visible = mouse->cursor_visible && !mouse->relative_mode;
++#else
++        bool visible = mouse->cursor_shown && !mouse->relative_mode;
++#endif
 +        ApplyCursor(data, visible ? mouse->cur_cursor : NULL);
 +    }
 +}
