@@ -1,2 +1,3 @@
 debian: gpu-viewer
 version: 3.35+ds-2
+skip-trixie: yes
