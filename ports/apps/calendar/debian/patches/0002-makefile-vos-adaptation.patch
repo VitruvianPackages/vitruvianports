@@ -13,7 +13,8 @@ Description: adapt the Makefile-Engine makefile to the V\OS build
  archives (the platform ships them as .a, not .so), drops libnetapi,
  libnetwork and libnetservices - their code is merged privately into
  libbe and no separate link library exists - replaces sqlite3 with the
- static Debian archive plus libm behind it (the platform has no sqlite3
+ static Debian archive of the host architecture (multiarch dir asked of
+ dpkg-architecture, not hardcoded) plus libm behind it (the platform has no sqlite3
  library at all, so a dynamic link would leave an unresolvable NEEDED
  entry), and leaves everything else as upstream had it.
 Author: Numerio <b.vitruvio@gmail.com>
@@ -38,7 +39,7 @@ index 385162b..22377a1 100644
  #		you need to specify the path to the library and it's name.
  #		(e.g. for mylib.a, specify "mylib.a" or "path/mylib.a")
 -LIBS = be tracker shared localestub sqlite3 bnetapi network netservices $(STDCPPLIBS)
-+LIBS = be tracker shared localestub /usr/lib/x86_64-linux-gnu/libsqlite3.a m $(STDCPPLIBS)
++LIBS = be tracker shared localestub /usr/lib/$(shell dpkg-architecture -qDEB_HOST_MULTIARCH)/libsqlite3.a m $(STDCPPLIBS)
  
  #	Specify additional paths to directories following the standard libXXX.so
  #	or libXXX.a naming scheme. You can specify full paths or paths relative
