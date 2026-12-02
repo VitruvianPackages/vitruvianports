@@ -1,0 +1,13 @@
+--- a/debian/rules
++++ b/debian/rules
+@@ -39,6 +39,10 @@
+ endif
+ 	dh_auto_configure -- $(configure_options)
+ 
++# The tests need the V\OS kernel interface.
++override_dh_auto_test:
++	:
++
+ # Only run testtimer as an autopkgtest on machines that we're reasonably
+ # sure are both fast and set up to be usable for interactive use
+ # (currently only x86 and 64-bit ARM).
