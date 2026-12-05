@@ -2624,7 +2624,7 @@ diff --git a/hw/vitruvian/vWindow.cpp b/hw/vitruvian/vWindow.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vWindow.cpp
-@@ -0,0 +1,1634 @@
+@@ -0,0 +1,1643 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -3583,6 +3583,15 @@ new file mode 100644
 +		style->resizable = false;
 +		style->flags |= B_NOT_RESIZABLE | B_NOT_ZOOMABLE;
 +	}
++
++	// Client-drawn frame: no decorations asked, or shadow extents.
++	count = vReadCards(pWin, vAtom("_MOTIF_WM_HINTS"), cards, 5);
++	if (count >= 3 && (cards[0] & 2) != 0 && cards[2] == 0)
++		borderless = true;
++	int32 csd[4];
++	vReadCsdExtents(pWin, csd);
++	if (csd[0] != 0 || csd[1] != 0 || csd[2] != 0 || csd[3] != 0)
++		borderless = true;
 +
 +	if (borderless || fullscreen)
 +		style->look = B_NO_BORDER_WINDOW_LOOK;
