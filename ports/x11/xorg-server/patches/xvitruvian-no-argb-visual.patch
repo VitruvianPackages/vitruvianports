@@ -1,0 +1,24 @@
+Description: Composite: expose no ARGB32 or RGB24 alternate visuals to clients.
+ The server has no alpha blending for windows; with the ARGB visual
+ toolkits draw transparent margins and corners that show up black.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: not-needed
+---
+diff --git a/composite/compinit.c b/composite/compinit.c
+--- a/composite/compinit.c
++++ b/composite/compinit.c
+@@ -319,12 +319,8 @@
+ static Bool
+ compAddAlternateVisuals(ScreenPtr pScreen, CompScreenPtr cs)
+ {
+-    int alt, ret = 0;
+-
+-    for (alt = 0; alt < ARRAY_SIZE(altVisuals); alt++)
+-        ret |= compAddAlternateVisual(pScreen, cs, altVisuals + alt);
+-
+-    return ! !ret;
++    /* No alpha blending for windows: clients get no ARGB32 visual. */
++    return TRUE;
+ }
+ 
+ Bool
