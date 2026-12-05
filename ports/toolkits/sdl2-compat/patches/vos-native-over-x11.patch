@@ -1,0 +1,18 @@
+Description: Keep the native video driver for apps that link libX11
+ Linking libX11 through libGL made sdl2-compat force x11, which is not
+ what a native session wants.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: not-needed
+
+--- a/src/sdl2_compat.c
++++ b/src/sdl2_compat.c
+@@ -950,7 +950,8 @@
+         }
+     }
+ 
+-    #ifdef __linux__
++    /* V\OS: the native driver is preferred over X11 for apps that link libX11. */
++    #if 0
+     if (force_x11) {
+         const char *videodriver_env = SDL2Compat_GetEnvAtStartup("SDL_VIDEODRIVER");
+         if (videodriver_env && !SDL2Compat_strequal(videodriver_env, "x11")) {
