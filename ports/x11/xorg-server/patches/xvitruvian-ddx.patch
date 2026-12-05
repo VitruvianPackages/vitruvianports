@@ -2624,7 +2624,7 @@ diff --git a/hw/vitruvian/vWindow.cpp b/hw/vitruvian/vWindow.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vWindow.cpp
-@@ -0,0 +1,1632 @@
+@@ -0,0 +1,1634 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -3413,7 +3413,9 @@ new file mode 100644
 +void
 +VUploadWindowDamage(VWindowPriv* priv, int x1, int y1, int x2, int y2)
 +{
-+	BoxRec box = { (short)x1, (short)y1, (short)x2, (short)y2 };
++	const int lo = -32768, hi = 32767;
++	BoxRec box = { (short)(x1 < lo ? lo : x1 > hi ? hi : x1), (short)(y1 < lo ? lo : y1 > hi ? hi : y1),
++		(short)(x2 < lo ? lo : x2 > hi ? hi : x2), (short)(y2 < lo ? lo : y2 > hi ? hi : y2) };
 +	VUploadWindowRegion(priv, &box, 1, 0, 0);
 +}
 +
