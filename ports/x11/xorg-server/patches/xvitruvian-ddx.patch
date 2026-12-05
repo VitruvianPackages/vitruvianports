@@ -1981,7 +1981,7 @@ diff --git a/hw/vitruvian/vPriv.h b/hw/vitruvian/vPriv.h
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vPriv.h
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,251 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -2105,6 +2105,8 @@ new file mode 100644
 +	Window		xWindow;
 +	bool		topLevel;
 +	bool		mapped;
++	// Visible only once the window has content to show.
++	bool		shown;
 +	bool		dirty;
 +	// Next flush uploads the whole window.
 +	bool		refill;
@@ -2178,6 +2180,7 @@ new file mode 100644
 +void			VWindowPropertyChanged(WindowPtr pWin, Atom prop);
 +void			VSyncWindowTitle(VWindowPriv* priv);
 +void			VApplyWindowState(VWindowPriv* priv);
++void			VShowSurface(VWindowPriv* priv);
 +void			VSendDeleteWindow(WindowPtr pWin);
 +void			VSyncWindowFrame(VWindowPriv* priv);
 +void			VUploadWindowDamage(VWindowPriv* priv, int x1, int y1,
@@ -2624,7 +2627,7 @@ diff --git a/hw/vitruvian/vWindow.cpp b/hw/vitruvian/vWindow.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vWindow.cpp
-@@ -0,0 +1,1643 @@
+@@ -0,0 +1,1656 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -3405,8 +3408,20 @@ new file mode 100644
 +			y2 - offY - 1));
 +	}
 +
-+	if (region.CountRects() > 0)
++	if (region.CountRects() > 0) {
++		VShowSurface(priv);
 +		priv->surface->Present(region);
++	}
++}
++
++
++void
++VShowSurface(VWindowPriv* priv)
++{
++	if (priv->shown || !priv->mapped)
++		return;
++	priv->shown = true;
++	priv->surface->Show();
 +}
 +
 +
@@ -4168,7 +4183,8 @@ new file mode 100644
 +			&& !priv->maxV)
 +			vClampToWorkArea(priv);
 +
-+		priv->surface->Show();
++		// Shown by the first upload: an empty buffer is not presentable.
++		priv->shown = false;
 +		priv->mapped = true;
 +		VWindowAttribute(pWin);
 +
@@ -6036,7 +6052,7 @@ diff --git a/hw/vitruvian/vDri3.cpp b/hw/vitruvian/vDri3.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vDri3.cpp
-@@ -0,0 +1,1140 @@
+@@ -0,0 +1,1141 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -6557,6 +6573,7 @@ new file mode 100644
 +				box->y2 - 1));
 +		}
 +	}
++	VShowSurface(priv);
 +	if (!priv->surface->PresentExternal(slot, damage)) {
 +		*why = kDeclinePresent;
 +		return FALSE;
