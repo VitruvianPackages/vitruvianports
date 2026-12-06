@@ -2568,7 +2568,7 @@ new file mode 100644
 +	vPutInt(data, "Gtk/ButtonImages", 1);
 +	vPutInt(data, "Gtk/EnableAnimations", 1);
 +	vPutInt(data, "Gtk/ApplicationPreferDarkTheme", dark ? 1 : 0);
-+	vPutString(data, "Gtk/DecorationLayout", "");
++	vPutString(data, "Gtk/DecorationLayout", ":minimize,maximize,close");
 +
 +	Atom property = vSettingAtom("_XSETTINGS_SETTINGS");
 +	dixChangeWindowProperty(serverClient, sOwner, property, property, 8,
