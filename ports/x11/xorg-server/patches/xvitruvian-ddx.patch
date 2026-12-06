@@ -981,7 +981,7 @@ diff --git a/hw/vitruvian/vInput.cpp b/hw/vitruvian/vInput.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vInput.cpp
-@@ -0,0 +1,995 @@
+@@ -0,0 +1,998 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -1660,9 +1660,12 @@ new file mode 100644
 +			msg.FindInt32("buttons", &buttons);
 +			// Listener copies reach every surface; only the surface under
 +			// the pointer (it carries _view_token) starts a press, so a click
-+			// on a native window above never reaches X. Releases always pass.
++			// on a native window above never reaches X, unless a grab holds
++			// the pointer for an X client. Releases always pass.
 +			if (msg.what == B_MOUSE_DOWN && sLastButtons == 0
-+				&& !msg.HasInt32("_view_token")) {
++				&& !msg.HasInt32("_view_token")
++				&& (inputInfo.pointer == NULL
++					|| inputInfo.pointer->deviceGrab.grab == NULL)) {
 +				return;
 +			}
 +			uint32 changed = (uint32)buttons ^ sLastButtons;
