@@ -1,0 +1,55 @@
+Description: Derive the pressed and released button from the change in the buttons mask and always report the full current state, so overlapping buttons and chorded releases reach Qt correctly.
+Author: Numerio <b.vitruvio@gmail.com>
+Origin: vendor
+Forwarded: not-needed
+---
+--- a/platforms/qhaikuplatform/haiku/qhaikuview.cpp
++++ b/platforms/qhaikuplatform/haiku/qhaikuview.cpp
+@@ -62,6 +62,7 @@ QHaikuSurfaceView::QHaikuSurfaceView(BRect rect)
+ 	: QObject()
+ 	, BView(rect, "QHaikuSurfaceView", B_FOLLOW_ALL, B_WILL_DRAW),
+ 	lastMouseState(Qt::NoButton),
++	lastHostButtons(0),
+ 	lastMouseButton(Qt::NoButton)
+ {
+     qRegisterMetaType<QEvent::Type>();
+@@ -154,8 +155,10 @@ QHaikuSurfaceView::MouseDown(BPoint point)
+ 	SetMouseEventMask(B_POINTER_EVENTS, B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
+ 
+ 	uint32 buttons = Window()->CurrentMessage()->FindInt32("buttons");
++	uint32 pressed = buttons & ~lastHostButtons;
++	lastHostButtons = buttons;
+ 	lastMouseState = hostToQtButtons(buttons);
+-	lastMouseButton = hostToQtButton(buttons);
++	lastMouseButton = hostToQtButton(pressed != 0 ? pressed : buttons);
+ 
+ 	Q_EMIT mouseEvent(localPoint, globalPoint, lastMouseState, lastMouseButton, QEvent::MouseButtonPress,
+ 		hostToQtModifiers(modifiers()), Qt::MouseEventNotSynthesized);
+@@ -175,9 +178,15 @@ QHaikuSurfaceView::MouseUp(BPoint point)
+ 	uint32 buttons;
+ 	GetMouse(&pointer, &buttons);
+ 
+-	Qt::MouseButtons state = hostToQtButton(buttons);
++	uint32 released = lastHostButtons & ~buttons;
++	lastHostButtons = buttons;
++	Qt::MouseButtons state = hostToQtButtons(buttons);
++	Qt::MouseButton button = hostToQtButton(released != 0 ? released : lastHostButtons);
++	if (button == Qt::NoButton)
++		button = lastMouseButton;
++	lastMouseButton = button;
+ 
+-	Q_EMIT mouseEvent(localPoint, globalPoint, state, lastMouseButton, QEvent::MouseButtonRelease,
++	Q_EMIT mouseEvent(localPoint, globalPoint, state, button, QEvent::MouseButtonRelease,
+ 		hostToQtModifiers(modifiers()), Qt::MouseEventNotSynthesized);
+ }
+ 
+--- a/platforms/qhaikuplatform/haiku/qhaikuview.h
++++ b/platforms/qhaikuplatform/haiku/qhaikuview.h
+@@ -77,6 +77,7 @@ class QHaikuSurfaceView : public QObject, public BView
+  private:
+ 		bool isSizeGripperContains(BPoint);
+ 		Qt::MouseButtons lastMouseState;
++		uint32 lastHostButtons;
+ 		Qt::MouseButton lastMouseButton;
+  Q_SIGNALS:
+ 		void mouseEvent(const QPoint &localPosition,

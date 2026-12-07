@@ -1,0 +1,41 @@
+Description: Close the popups owned by Qt itself when a window moves, deactivates or the tray menu is dismissed.
+Author: Numerio <b.vitruvio@gmail.com>
+Origin: vendor
+Forwarded: not-needed
+---
+--- a/src/platform/qhaikusystemtrayicon.cpp
++++ b/src/platform/qhaikusystemtrayicon.cpp
+@@ -42,6 +42,7 @@
+ #include <QCoreApplication>
+ #include <QGuiApplication>
+ #include <QWindow>
++#include <private/qguiapplication_p.h>
+ #include "QDebug"
+ #include <QSettings>
+ #include <QRegularExpression>
+@@ -283,6 +284,7 @@ QHaikuSystemTrayIcon::haikuEvents(BMessage *message)
+ 		if (trayMenuClickCounter == 1) {
+ 			while (QApplication::activePopupWidget())
+ 				QApplication::activePopupWidget()->close();
++			QGuiApplicationPrivate::closeAllPopups();
+ 		}
+ 		trayMenuClickCounter--;
+ 	}
+--- a/src/platform/qhaikuwindow.cpp
++++ b/src/platform/qhaikuwindow.cpp
+@@ -1051,6 +1051,7 @@ void QHaikuWindow::platformWindowMoved(const QPoint &pos)
+ 	if (window()->isTopLevel() && window()->type() == Qt::Window) {
+ 		while (QApplication::activePopupWidget())
+ 			QApplication::activePopupWidget()->close();
++		QGuiApplicationPrivate::closeAllPopups();
+     }
+ 
+     if (m_visible) {
+@@ -1081,6 +1082,7 @@ void QHaikuWindow::platformWindowActivated(bool activated)
+ 	    if (window()->isTopLevel() && window()->type() == Qt::Window) {
+ 			while (QApplication::activePopupWidget())
+ 				QApplication::activePopupWidget()->close();
++			QGuiApplicationPrivate::closeAllPopups();
+ 	    }
+ 		if (window() == QGuiApplication::focusWindow()
+             && !focusWindowChangeQueued(window())) {

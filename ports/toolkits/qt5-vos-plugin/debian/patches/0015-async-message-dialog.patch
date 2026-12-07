@@ -1,0 +1,161 @@
+Description: Show the native message dialog without blocking in BAlert::Go(): the result arrives through an invoker and the exec() path spins an event loop, as the file dialog does.
+Author: Numerio <b.vitruvio@gmail.com>
+Origin: vendor
+Forwarded: not-needed
+---
+--- a/platforms/qhaikuplatform/haiku/qhaikuplatformdialoghelpers.cpp
++++ b/platforms/qhaikuplatform/haiku/qhaikuplatformdialoghelpers.cpp
+@@ -46,6 +46,7 @@
+ #include <QTextDocument>
+ #include <QFileDialog>
+ #include <QHash>
++#include <QPointer>
+ #include <QList>
+ #include <QUrl>
+ 
+@@ -67,17 +68,66 @@ enum {
+ 	kMsgFilterDisable = 'foff'
+ };
+ 
++enum {
++	kMsgAlertDone = 'aldn'
++};
++
++class AlertLooper : public BLooper {
++public:
++	AlertLooper(QHaikuPlatformMessageDialogHelper *helper)
++		: BLooper("QtAlertLooper"), m_helper(helper) {}
++
++	void MessageReceived(BMessage *msg) override
++	{
++		if (msg->what != kMsgAlertDone) {
++			BLooper::MessageReceived(msg);
++			return;
++		}
++		int32 which = msg->FindInt32("which");
++		QMetaObject::invokeMethod(m_helper.data(), [this, which]() {
++			if (m_helper)
++				m_helper->alertDone(which);
++		}, Qt::QueuedConnection);
++	}
++
++private:
++	QPointer<QHaikuPlatformMessageDialogHelper> m_helper;
++};
++
+ QHaikuPlatformMessageDialogHelper::QHaikuPlatformMessageDialogHelper()
+     :m_buttonId(-1)
+     ,m_shown(false)
++    ,m_looper(NULL)
+ {
+ 	qRegisterMetaType<QList<QUrl> >();
+ }
+ 
++QHaikuPlatformMessageDialogHelper::~QHaikuPlatformMessageDialogHelper()
++{
++	if (m_looper != NULL && m_looper->Lock())
++		m_looper->Quit();
++}
++
+ void QHaikuPlatformMessageDialogHelper::exec()
+ {
+     if (!m_shown)
+         show(Qt::Dialog, Qt::ApplicationModal, 0);
++    if (m_shown)
++        m_eventloop.exec(QEventLoop::DialogExec);
++}
++
++void QHaikuPlatformMessageDialogHelper::alertDone(int32 which)
++{
++    if (!m_shown)
++        return;
++
++    uint32 buttonId = m_buttons.value(which);
++    QPlatformDialogHelper::StandardButton standardButton = static_cast<QPlatformDialogHelper::StandardButton>(buttonId);
++    QPlatformDialogHelper::ButtonRole role = QPlatformDialogHelper::buttonRole(standardButton);
++    emit clicked(standardButton, role);
++
++    if (m_eventloop.isRunning())
++        m_eventloop.exit();
+ }
+ 
+ bool QHaikuPlatformMessageDialogHelper::show(Qt::WindowFlags, Qt::WindowModality, QWindow *)
+@@ -116,7 +166,8 @@ bool QHaikuPlatformMessageDialogHelper::show(Qt::WindowFlags, Qt::WindowModality
+ 
+ 	int32 buttonsCount = 0;
+ 
+-	QHash<int32, uint32> buttonsHash;
++	QHash<int32, uint32> &buttonsHash = m_buttons;
++	buttonsHash.clear();
+ 
+ 	uint32 defButtonsPrio[]={
+ 			QPlatformDialogHelper::Ok,
+@@ -168,20 +219,25 @@ bool QHaikuPlatformMessageDialogHelper::show(Qt::WindowFlags, Qt::WindowModality
+ 	
+ 	alert->SetShortcut(buttonsHash.key(escapeButtonId, 0), B_ESCAPE);
+ 
+-    int32 alertButton = alert->Go();
+-	uint32 buttonId = buttonsHash[alertButton];
+-
+-    QPlatformDialogHelper::StandardButton standardButton = static_cast<QPlatformDialogHelper::StandardButton>(buttonId);
+-    QPlatformDialogHelper::ButtonRole role = QPlatformDialogHelper::buttonRole(standardButton);
+-    emit clicked(standardButton, role);
++	if (m_looper == NULL) {
++		m_looper = new AlertLooper(this);
++		m_looper->Run();
++	}
+ 
++	m_alert = BMessenger(alert);
+ 	m_shown = true;
++	alert->Go(new BInvoker(new BMessage(kMsgAlertDone), BMessenger(m_looper)));
+     return true;
+ }
+ 
+ void QHaikuPlatformMessageDialogHelper::hide()
+ {
+     m_shown = false;
++    if (m_alert.IsValid())
++        m_alert.SendMessage(B_QUIT_REQUESTED);
++    m_alert = BMessenger();
++    if (m_eventloop.isRunning())
++        m_eventloop.exit();
+ }
+ 
+ 
+--- a/platforms/qhaikuplatform/haiku/qhaikuplatformdialoghelpers.h
++++ b/platforms/qhaikuplatform/haiku/qhaikuplatformdialoghelpers.h
+@@ -43,6 +43,10 @@
+ 
+ #include <qpa/qplatformdialoghelper.h>
+ #include <QEventLoop>
++#include <QHash>
++
++#include <Looper.h>
++#include <Messenger.h>
+ 
+ #include <FilePanel.h>
+ #include <Directory.h>
+@@ -63,6 +67,7 @@ class QHaikuPlatformMessageDialogHelper: public QPlatformMessageDialogHelper
+     Q_OBJECT
+ public:
+     QHaikuPlatformMessageDialogHelper();
++    ~QHaikuPlatformMessageDialogHelper();
+     void exec();
+     bool show(Qt::WindowFlags windowFlags,
+                           Qt::WindowModality windowModality,
+@@ -70,8 +75,15 @@ public:
+     void hide();
+     
+ private:
++    friend class AlertLooper;
++    void alertDone(int32 which);
++
+     int m_buttonId;
+     bool m_shown;
++    QHash<int32, uint32> m_buttons;
++    BLooper *m_looper;
++    BMessenger m_alert;
++    QEventLoop m_eventloop;
+ };
+ 
+ 

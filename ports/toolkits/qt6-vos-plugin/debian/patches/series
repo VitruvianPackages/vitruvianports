@@ -9,3 +9,7 @@
 0009-fallbacksforfamily-extended-script.patch
 0010-configure-file-panel-before-show.patch
 0011-defer-application-inactive.patch
+0012-mouse-button-transitions.patch
+0013-key-state-tracking.patch
+0014-close-qt-popups.patch
+0015-async-message-dialog.patch
