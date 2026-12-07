@@ -2766,7 +2766,7 @@ diff --git a/hw/vitruvian/vWindow.cpp b/hw/vitruvian/vWindow.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vWindow.cpp
-@@ -0,0 +1,1878 @@
+@@ -0,0 +1,1952 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -3952,6 +3952,32 @@ new file mode 100644
 +}
 +
 +
++// The native frame is drawn outside the X window, so the window is its own
++// frame. Toolkits written for reparenting window managers (Java) ignore
++// ConfigureNotify and keep their guessed layout until they see the
++// ReparentNotify that says a frame was added.
++static void
++vSendReparentNotify(WindowPtr pWin)
++{
++	ClientPtr client = wClient(pWin);
++	if (client == NULL || client == serverClient || pWin->overrideRedirect)
++		return;
++	if ((pWin->eventMask & StructureNotifyMask) == 0)
++		return;
++
++	xEvent event;
++	memset(&event, 0, sizeof(event));
++	event.u.u.type = ReparentNotify | 0x80;
++	event.u.reparent.event = pWin->drawable.id;
++	event.u.reparent.window = pWin->drawable.id;
++	event.u.reparent.parent = pWin->drawable.id;
++	event.u.reparent.x = 0;
++	event.u.reparent.y = 0;
++	event.u.reparent.override = FALSE;
++	WriteEventsToClient(client, 1, &event);
++}
++
++
 +static void
 +vPublishExtents(WindowPtr pWin, const int32* extents)
 +{
@@ -4187,6 +4213,51 @@ new file mode 100644
 +static int (*sRealSendEvent)(ClientPtr client) = NULL;
 +
 +
++static int (*sRealConfigureWindow)(ClientPtr) = NULL;
++
++
++// ICCCM 4.1.2.3: with an explicit NorthWest win_gravity a top-level's
++// requested position is that of its frame; the client lands inside it.
++// The native frame is outside the X window, so shift by the left and top
++// extents (Java lays out on this assumption and learns the result from the
++// ConfigureNotify).
++static int
++vConfigureWindow(ClientPtr client)
++{
++	REQUEST(xConfigureWindowReq);
++	if (!client->swapped && client != serverClient && gVScreen != NULL
++		&& client->req_len >= bytes_to_int32(sizeof(xConfigureWindowReq))
++		&& (stuff->mask & (CWX | CWY)) != 0) {
++		WindowPtr pWin = vLookupWindow(stuff->window);
++		CARD32 hints[18];
++		if (pWin != NULL && pWin->parent == gVScreen->root
++			&& !pWin->overrideRedirect
++			&& client->req_len >= bytes_to_int32(sizeof(xConfigureWindowReq))
++				+ Ones(stuff->mask)
++			&& vReadCards(pWin, XA_WM_NORMAL_HINTS, hints, 18) >= 18
++			&& (hints[0] & (1 << 9)) != 0 && hints[17] == NorthWestGravity
++			&& !vWindowHasAtom(pWin, vAtom("_NET_WM_STATE"),
++				vAtom("_NET_WM_STATE_FULLSCREEN"))) {
++			VStyle style;
++			vComputeStyle(pWin, &style);
++			CARD32* values = (CARD32*)&stuff[1];
++			int index = 0;
++			if ((stuff->mask & CWX) != 0) {
++				values[index] = (CARD32)(int32)((INT16)values[index]
++					+ style.extents[0]);
++				index++;
++			}
++			if ((stuff->mask & CWY) != 0) {
++				values[index] = (CARD32)(int32)((INT16)values[index]
++					+ style.extents[2]);
++			}
++		}
++	}
++
++	return sRealConfigureWindow(client);
++}
++
++
 +// There is no window manager: requests clients address to the root are
 +// answered here.
 +static int
@@ -4279,6 +4350,8 @@ new file mode 100644
 +		hooked = true;
 +		sRealSendEvent = ProcVector[X_SendEvent];
 +		ProcVector[X_SendEvent] = vSendEvent;
++		sRealConfigureWindow = ProcVector[X_ConfigureWindow];
++		ProcVector[X_ConfigureWindow] = vConfigureWindow;
 +	}
 +
 +	VSettingsUpdate();
@@ -4544,6 +4617,7 @@ new file mode 100644
 +			(void*)(uintptr_t)priv->xWindow);
 +		priv->mapped = true;
 +		VWindowAttribute(pWin);
++		vSendReparentNotify(pWin);
 +		vSendConfigureNotify(pWin);
 +
 +		if (!sHandlerRegistered) {
