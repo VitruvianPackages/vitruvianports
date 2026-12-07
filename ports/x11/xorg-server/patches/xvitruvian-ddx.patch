@@ -2695,7 +2695,7 @@ diff --git a/hw/vitruvian/vWindow.cpp b/hw/vitruvian/vWindow.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vWindow.cpp
-@@ -0,0 +1,1656 @@
+@@ -0,0 +1,1711 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -2910,22 +2910,79 @@ new file mode 100644
 +	int maxItems);
 +
 +
++static const char* const kPopupTypes[] = { "MENU", "DROPDOWN_MENU",
++	"POPUP_MENU", "TOOLTIP", "COMBO", "DND", NULL };
++
++
++// Popups reserve a transparent margin for their shadow; only the bounding
++// box of _NET_WM_OPAQUE_REGION is shown. Gives the margins around it.
++static bool
++vReadPopupCrop(WindowPtr pWin, int32* out)
++{
++	if (!pWin->overrideRedirect) {
++		Atom types[16];
++		int count = vReadAtomList(pWin, vAtom("_NET_WM_WINDOW_TYPE"), types,
++			16);
++		bool popup = false;
++		for (int i = 0; i < count && !popup; i++) {
++			for (int k = 0; kPopupTypes[k] != NULL; k++) {
++				char name[64];
++				snprintf(name, sizeof(name), "_NET_WM_WINDOW_TYPE_%s",
++					kPopupTypes[k]);
++				if (types[i] == vAtom(name))
++					popup = true;
++			}
++		}
++		if (!popup)
++			return false;
++	}
++
++	CARD32 cards[64];
++	int count = vReadCards(pWin, vAtom("_NET_WM_OPAQUE_REGION"), cards, 64);
++	count -= count % 4;
++	int32 width = pWin->drawable.width;
++	int32 height = pWin->drawable.height;
++	int32 left = width, top = height, right = 0, bottom = 0;
++	for (int i = 0; i + 3 < count; i += 4) {
++		int32 x = vMaxI(0, (int32)cards[i]);
++		int32 y = vMaxI(0, (int32)cards[i + 1]);
++		int32 w = (int32)cards[i + 2];
++		int32 h = (int32)cards[i + 3];
++		if (w <= 0 || h <= 0)
++			continue;
++		left = vMinI(left, x);
++		top = vMinI(top, y);
++		right = vMaxI(right, vMinI(x + w, width));
++		bottom = vMaxI(bottom, vMinI(y + h, height));
++	}
++	if (left >= right || top >= bottom)
++		return false;
++	out[0] = left;
++	out[1] = width - right;
++	out[2] = top;
++	out[3] = height - bottom;
++	return true;
++}
++
++
 +// Shadow margins a client-decorated window reserves around its content
-+// (_GTK_FRAME_EXTENTS: left, right, top, bottom). Only the inset part
-+// is shown on the surface; a fullscreen window keeps all of it.
++// (_GTK_FRAME_EXTENTS: left, right, top, bottom), or the margins around a
++// popup's opaque region. Only the inset part is shown on the surface; a
++// fullscreen window keeps all of it.
 +static void
 +vReadCsdExtents(WindowPtr pWin, int32* out)
 +{
 +	out[0] = out[1] = out[2] = out[3] = 0;
-+	CARD32 cards[4];
-+	if (vReadCards(pWin, vAtom("_GTK_FRAME_EXTENTS"), cards, 4) < 4)
-+		return;
 +	if (vWindowHasAtom(pWin, vAtom("_NET_WM_STATE"),
 +			vAtom("_NET_WM_STATE_FULLSCREEN")))
 +		return;
++	CARD32 cards[4];
 +	int32 values[4];
-+	for (int i = 0; i < 4; i++)
-+		values[i] = vMinI((int32)cards[i], 1024);
++	if (vReadCards(pWin, vAtom("_GTK_FRAME_EXTENTS"), cards, 4) >= 4) {
++		for (int i = 0; i < 4; i++)
++			values[i] = vMinI((int32)cards[i], 1024);
++	} else if (!vReadPopupCrop(pWin, values))
++		return;
 +	if (values[0] + values[1] >= (int32)pWin->drawable.width
 +		|| values[2] + values[3] >= (int32)pWin->drawable.height)
 +		return;
@@ -3598,8 +3655,6 @@ new file mode 100644
 +	bool borderless = false;
 +	Atom types[16];
 +	int count = vReadAtomList(pWin, vAtom("_NET_WM_WINDOW_TYPE"), types, 16);
-+	static const char* const kPopupTypes[] = { "MENU", "DROPDOWN_MENU",
-+		"POPUP_MENU", "TOOLTIP", "COMBO", "DND", NULL };
 +	bool done = false;
 +	for (int i = 0; i < count && !done; i++) {
 +		done = true;
@@ -3811,9 +3866,6 @@ new file mode 100644
 +	priv->resizable = style.resizable;
 +	priv->styled = true;
 +
-+	if (pWin->overrideRedirect)
-+		return;
-+
 +	int32 csd[4];
 +	vReadCsdExtents(pWin, csd);
 +	if (memcmp(priv->csd, csd, sizeof(csd)) != 0) {
@@ -3823,6 +3875,9 @@ new file mode 100644
 +			pWin->drawable.x + (int32)pWin->drawable.width,
 +			pWin->drawable.y + (int32)pWin->drawable.height);
 +	}
++
++	if (pWin->overrideRedirect)
++		return;
 +
 +	if (extentsChanged)
 +		vPublishExtents(pWin, style.extents);
@@ -3866,7 +3921,8 @@ new file mode 100644
 +		VSyncWindowTitle(priv);
 +	else if (prop == state || prop == vAtom("_NET_WM_WINDOW_TYPE")
 +		|| prop == vAtom("_MOTIF_WM_HINTS")
-+		|| prop == vAtom("_GTK_FRAME_EXTENTS") || prop == XA_WM_NORMAL_HINTS
++		|| prop == vAtom("_GTK_FRAME_EXTENTS")
++		|| prop == vAtom("_NET_WM_OPAQUE_REGION") || prop == XA_WM_NORMAL_HINTS
 +		|| prop == XA_WM_TRANSIENT_FOR)
 +		VApplyWindowState(priv);
 +	else if (prop == vAtom("_NET_WM_PID"))
@@ -4175,8 +4231,7 @@ new file mode 100644
 +		priv->height = pWin->drawable.height;
 +		priv->serial = atomic_add(&sWindowSerial, 1) + 1;
 +
-+		if (!pWin->overrideRedirect)
-+			vReadCsdExtents(pWin, priv->csd);
++		vReadCsdExtents(pWin, priv->csd);
 +		BRect frame(priv->x + priv->csd[0], priv->y + priv->csd[2],
 +			priv->x + priv->width - priv->csd[1] - 1,
 +			priv->y + priv->height - priv->csd[3] - 1);
