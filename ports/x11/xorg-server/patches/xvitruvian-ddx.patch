@@ -2766,7 +2766,7 @@ diff --git a/hw/vitruvian/vWindow.cpp b/hw/vitruvian/vWindow.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vWindow.cpp
-@@ -0,0 +1,1826 @@
+@@ -0,0 +1,1878 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -3266,6 +3266,9 @@ new file mode 100644
 +
 +
 +// Runs on the server thread from the notify fd; nothing here needs a lock.
++static void vSendConfigureNotify(WindowPtr pWin);
++
++
 +static void
 +vSurfaceNotify(int fd, int ready, void* data)
 +{
@@ -3303,6 +3306,7 @@ new file mode 100644
 +							|| (int32)values[1] != pWin->drawable.y - bw))
 +						VBreakPopupGrabs();
 +					ConfigureWindow(pWin, CWX | CWY, values, wClient(pWin));
++					vSendConfigureNotify(pWin);
 +				}
 +				break;
 +			}
@@ -3323,6 +3327,7 @@ new file mode 100644
 +					ConfigureWindow(pWin, CWWidth | CWHeight, values,
 +						wClient(pWin));
 +					vPaintGrown(priv, pWin, oldWidth, oldHeight);
++					vSendConfigureNotify(pWin);
 +					// A rounded size can equal the current X size, so no
 +					// PositionWindow follows; correct the native frame here.
 +					if (width != requestedWidth || height != requestedHeight) {
@@ -3912,11 +3917,54 @@ new file mode 100644
 +}
 +
 +
++// ICCCM 4.1.5: a window manager tells the client where its window is
++// after placing it. Toolkits that lay out inside the frame (Java) only
++// settle their content offset on this event.
++static void
++vSendConfigureNotify(WindowPtr pWin)
++{
++	ClientPtr client = wClient(pWin);
++	if (client == NULL || client == serverClient || pWin->overrideRedirect)
++		return;
++
++	bool wanted = (pWin->eventMask & StructureNotifyMask) != 0;
++	for (OtherClientsPtr other = wOtherClients(pWin); other != NULL && !wanted;
++			other = other->next) {
++		wanted = SameClient(other, client)
++			&& (other->mask & StructureNotifyMask) != 0;
++	}
++	if (!wanted)
++		return;
++
++	xEvent event;
++	memset(&event, 0, sizeof(event));
++	event.u.u.type = ConfigureNotify | 0x80;
++	event.u.configureNotify.event = pWin->drawable.id;
++	event.u.configureNotify.window = pWin->drawable.id;
++	event.u.configureNotify.aboveSibling = None;
++	event.u.configureNotify.x = pWin->drawable.x - wBorderWidth(pWin);
++	event.u.configureNotify.y = pWin->drawable.y - wBorderWidth(pWin);
++	event.u.configureNotify.width = pWin->drawable.width;
++	event.u.configureNotify.height = pWin->drawable.height;
++	event.u.configureNotify.borderWidth = wBorderWidth(pWin);
++	event.u.configureNotify.override = FALSE;
++	WriteEventsToClient(client, 1, &event);
++}
++
++
 +static void
 +vPublishExtents(WindowPtr pWin, const int32* extents)
 +{
 +	CARD32 values[4] = { (CARD32)extents[0], (CARD32)extents[1],
 +		(CARD32)extents[2], (CARD32)extents[3] };
++	// A rewrite of the same value still sends PropertyNotify; Java takes it
++	// for new insets after its first paint and lays out twice.
++	PropertyPtr current = NULL;
++	if (dixLookupProperty(&current, pWin, vAtom("_NET_FRAME_EXTENTS"),
++			serverClient, DixReadAccess) == Success && current != NULL
++		&& current->format == 32 && current->size == 4
++		&& memcmp(current->data, values, sizeof(values)) == 0)
++		return;
 +	dixChangeWindowProperty(serverClient, pWin,
 +		vAtom("_NET_FRAME_EXTENTS"), XA_CARDINAL, 32, PropModeReplace, 4,
 +		values, TRUE);
@@ -4044,8 +4092,11 @@ new file mode 100644
 +	if (pWin->overrideRedirect)
 +		return;
 +
-+	if (extentsChanged)
++	if (extentsChanged) {
 +		vPublishExtents(pWin, style.extents);
++		if (priv->mapped)
++			vSendConfigureNotify(pWin);
++	}
 +	if (actionsChanged)
 +		vPublishActions(pWin, style.resizable);
 +
@@ -4493,6 +4544,7 @@ new file mode 100644
 +			(void*)(uintptr_t)priv->xWindow);
 +		priv->mapped = true;
 +		VWindowAttribute(pWin);
++		vSendConfigureNotify(pWin);
 +
 +		if (!sHandlerRegistered) {
 +			RegisterBlockAndWakeupHandlers(vFlushDamage, vWakeupNop, NULL);
