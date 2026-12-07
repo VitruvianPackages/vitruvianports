@@ -1,0 +1,18 @@
+Description: Use the software Qt Quick backend when OpenGL is disabled.
+Author: Numerio <b.vitruvio@gmail.com>
+Origin: vendor
+
+diff --git a/src/platform/qhaikuintegration.cpp b/src/platform/qhaikuintegration.cpp
+index bb4299e..c35b401 100644
+--- a/src/platform/qhaikuintegration.cpp
++++ b/src/platform/qhaikuintegration.cpp
+@@ -95,6 +95,9 @@ QHaikuIntegration::QHaikuIntegration(const QStringList &parameters, int &argc, c
+ 	m_haikuSystemLocale = new QHaikuSystemLocale;
+ 	m_drag = new QSimpleDrag();
+ 	m_openGlEnabled = isOpenGLEnabled();
++	// Without GL, Qt Quick must not try the OpenGL scene graph.
++	if (!m_openGlEnabled && qEnvironmentVariableIsEmpty("QT_QUICK_BACKEND"))
++		qputenv("QT_QUICK_BACKEND", "software");
+ }
+ 
+ QHaikuIntegration::~QHaikuIntegration()
