@@ -6,7 +6,7 @@ diff --git a/hw/vitruvian/vInit.cpp b/hw/vitruvian/vInit.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vInit.cpp
-@@ -0,0 +1,970 @@
+@@ -0,0 +1,972 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -898,6 +898,8 @@ new file mode 100644
 +{
 +	static const PixmapFormatRec kFormats[] = {
 +		{ 1, 1, BITMAP_SCANLINE_PAD },
++		// libXrender hides Render from clients if depth 4 is missing.
++		{ 4, 8, BITMAP_SCANLINE_PAD },
 +		{ 8, 8, BITMAP_SCANLINE_PAD },
 +		{ 16, 16, BITMAP_SCANLINE_PAD },
 +		{ 24, 32, BITMAP_SCANLINE_PAD },
