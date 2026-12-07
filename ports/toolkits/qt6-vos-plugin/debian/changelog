@@ -1,3 +1,9 @@
+qt6-vos-plugin (0.0+git20251228-2) unstable; urgency=medium
+
+  * Configure the file panel before showing it; defer the inactive state on window switches.
+
+ -- The Vitruvian Project <packages@v-os.dev>  Mon, 07 Dec 2026 10:00:00 +0000
+
 qt6-vos-plugin (0.0+git20251228-1) unstable; urgency=medium
 
   * Initial package.

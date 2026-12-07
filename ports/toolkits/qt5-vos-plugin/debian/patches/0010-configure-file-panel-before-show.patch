@@ -1,0 +1,69 @@
+Description: Apply the name filter and finish configuring the file panel before it is shown, and refresh only a visible panel, so the panel does not populate twice while the application windows are repainting.
+Author: Numerio <b.vitruvio@gmail.com>
+Origin: vendor
+Forwarded: not-needed
+---
+--- a/platforms/qhaikuplatform/haiku/qhaikuplatformdialoghelpers.cpp
++++ b/platforms/qhaikuplatform/haiku/qhaikuplatformdialoghelpers.cpp
+@@ -313,6 +313,7 @@ QHaikuFileDialogHelper::QHaikuFileDialogHelper()
+ 
+     d->shown = false;
+     d->m_panelLooper = NULL;
++    d->m_filePanel = NULL;
+     d->m_fileRefFilter = NULL;
+     d->m_typeMenu = NULL;
+ }
+@@ -409,6 +410,7 @@ bool QHaikuFileDialogHelper::show(Qt::WindowFlags windowFlags, Qt::WindowModalit
+ 		        case QFileDialogOptions::DirectoryOnly:
+ 		        {
+ 					createFilePanel(B_OPEN_PANEL, B_DIRECTORY_NODE);
++					selectNameFilter(d->m_filter);
+ 					d->m_filePanel->Show();
+ 					d->shown = true;
+ 					break;
+@@ -418,6 +420,7 @@ bool QHaikuFileDialogHelper::show(Qt::WindowFlags windowFlags, Qt::WindowModalit
+ 		        case QFileDialogOptions::ExistingFiles:
+ 		        {
+ 					createFilePanel(B_OPEN_PANEL);
++					selectNameFilter(d->m_filter);
+ 					d->m_filePanel->Show();
+ 					d->shown = true;
+ 					break;
+@@ -441,17 +444,14 @@ bool QHaikuFileDialogHelper::show(Qt::WindowFlags windowFlags, Qt::WindowModalit
+ 				textControl->Window()->UnlockLooper();
+ 			}
+ 
++			selectNameFilter(d->m_filter);
+ 			d->m_filePanel->Show();
+-			d->m_filePanel->Refresh();
+ 
+ 			d->shown = true;
+ 			break;
+ 		}
+     }
+ 
+-    if (d->shown)
+-		selectNameFilter(d->m_filter);
+-
+     return d->shown;
+ }
+ 
+@@ -514,7 +514,7 @@ void QHaikuFileDialogHelper::selectNameFilter(const QString &filter)
+ 	Q_D(QHaikuFileDialogHelper);
+ 	d->m_filter = filter;
+ 
+-	if (!d->shown)
++	if (d->m_filePanel == NULL)
+ 		return;
+ 
+ 	if (d->m_fileRefFilter != NULL) {
+@@ -541,7 +541,8 @@ void QHaikuFileDialogHelper::selectNameFilter(const QString &filter)
+ 		}
+ 	}
+ 
+-	d->m_filePanel->Refresh();
++	if (d->m_filePanel->IsShowing())
++		d->m_filePanel->Refresh();
+ }
+ 
+ void QHaikuFileDialogHelper::selectFile(const QUrl &saveFileName)

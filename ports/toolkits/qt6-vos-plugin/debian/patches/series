@@ -7,3 +7,5 @@
 0007-ctrl-mode-modifiers-and-legacy-key-codes.patch
 0008-alt-jumps-words.patch
 0009-fallbacksforfamily-extended-script.patch
+0010-configure-file-panel-before-show.patch
+0011-defer-application-inactive.patch

@@ -1,0 +1,30 @@
+Description: Defer the application-inactive state change when a window loses activation, so moving between windows of the application (a native panel, another Qt window) does not flip the application state and repaint every window.
+Author: Numerio <b.vitruvio@gmail.com>
+Origin: vendor
+Forwarded: not-needed
+---
+diff --git a/src/platform/qhaikuwindow.cpp b/src/platform/qhaikuwindow.cpp
+index 2f8bfad..cc7bf72 100644
+--- a/src/platform/qhaikuwindow.cpp
++++ b/src/platform/qhaikuwindow.cpp
+@@ -56,6 +56,7 @@
+ #include <qsizegrip.h>
+ 
+ #include <QMimeData>
++#include <QTimer>
+ #include <QDragMoveEvent>
+ 
+ #include <private/qwindow_p.h>
+@@ -1059,7 +1060,11 @@ void QHaikuWindow::platformWindowActivated(bool activated)
+             && !focusWindowChangeQueued(window())) {
+             QWindowSystemInterface::handleFocusWindowChanged(0);
+ 		}
+-		QWindowSystemInterface::handleApplicationStateChanged(Qt::ApplicationInactive);
++		// another window of the application usually activates right after
++		QTimer::singleShot(50, this, []() {
++			if (!QGuiApplication::focusWindow())
++				QWindowSystemInterface::handleApplicationStateChanged(Qt::ApplicationInactive);
++		});
+ 		return;
+ 	}
+ 	QWindowSystemInterface::handleApplicationStateChanged(Qt::ApplicationActive);
