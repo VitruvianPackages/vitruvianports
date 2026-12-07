@@ -2048,7 +2048,7 @@ diff --git a/hw/vitruvian/vPriv.h b/hw/vitruvian/vPriv.h
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vPriv.h
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,261 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -2177,6 +2177,13 @@ new file mode 100644
 +	bool		dirty;
 +	// Next flush uploads the whole window.
 +	bool		refill;
++	// Hidden until the first frame after a map, or a timeout.
++	bool		hold;
++	int			holdUploads;
++	void*		holdTimer;
++	// Frame counter value at map, for clients that sync frames.
++	int64_t		holdBase;
++	bool		holdSync;
 +	// Frame sync: when the client's frame counter was opened, and the
 +	// value a resize waits to see change.
 +	CARD32		frameOpenSince;
@@ -2248,6 +2255,8 @@ new file mode 100644
 +void			VSyncWindowTitle(VWindowPriv* priv);
 +void			VApplyWindowState(VWindowPriv* priv);
 +void			VShowSurface(VWindowPriv* priv);
++void			VReleaseHold(VWindowPriv* priv);
++void			VCancelHold(VWindowPriv* priv);
 +void			VSendDeleteWindow(WindowPtr pWin);
 +void			VSyncWindowFrame(VWindowPriv* priv);
 +void			VUploadWindowDamage(VWindowPriv* priv, int x1, int y1,
@@ -2695,7 +2704,7 @@ diff --git a/hw/vitruvian/vWindow.cpp b/hw/vitruvian/vWindow.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vWindow.cpp
-@@ -0,0 +1,1711 @@
+@@ -0,0 +1,1782 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -3458,6 +3467,15 @@ new file mode 100644
 +
 +
 +void
++VCancelHold(VWindowPriv* priv)
++{
++	// Cancelled, not freed: this runs from the timer callback too.
++	if (priv->holdTimer != NULL)
++		TimerCancel((OsTimerPtr)priv->holdTimer);
++}
++
++
++void
 +VUploadWindowRegion(VWindowPriv* priv, const BoxRec* rects, int n, int dx,
 +	int dy)
 +{
@@ -3534,9 +3552,55 @@ new file mode 100644
 +	}
 +
 +	if (region.CountRects() > 0) {
++		// Frame-synced clients are shown after their first finished
++		// frame; for others the first upload is only the background.
++		if (priv->hold) {
++			bool ready;
++			SyncCounter* counter = priv->holdSync
++				? vSyncCounterOf(vLookupWindow(priv->xWindow)) : NULL;
++			if (counter != NULL)
++				ready = (counter->value & 1) == 0
++					&& counter->value != priv->holdBase;
++			else
++				ready = priv->holdUploads++ > 0;
++			if (!ready)
++				return;
++			priv->hold = false;
++			VCancelHold(priv);
++			region.Set(BRect(0, 0, bw - 1, bh - 1));
++		}
 +		VShowSurface(priv);
 +		priv->surface->Present(region);
 +	}
++}
++
++
++static CARD32
++vHoldExpire(OsTimerPtr timer, CARD32 now, void* arg)
++{
++	VWindowPriv* priv = VWindowPrivFor(vLookupWindow((Window)(uintptr_t)arg));
++	if (priv != NULL && priv->hold)
++		VReleaseHold(priv);
++	return 0;
++}
++
++
++// Shows the window even if the client has drawn nothing yet.
++void
++VReleaseHold(VWindowPriv* priv)
++{
++	if (!priv->hold)
++		return;
++	priv->hold = false;
++	VCancelHold(priv);
++
++	WindowPtr pWin = vLookupWindow(priv->xWindow);
++	if (pWin == NULL || priv->surface == NULL || !priv->mapped)
++		return;
++	BoxRec whole = { 0, 0, (short)pWin->drawable.width,
++		(short)pWin->drawable.height };
++	VUploadWindowRegion(priv, &whole, 1, pWin->drawable.x,
++		pWin->drawable.y);
 +}
 +
 +
@@ -4182,6 +4246,10 @@ new file mode 100644
 +	VWindowPriv* priv = vPriv(pWin);
 +	if (priv != NULL) {
 +		vForgetDirty(priv);
++		if (priv->holdTimer != NULL) {
++			TimerFree((OsTimerPtr)priv->holdTimer);
++			priv->holdTimer = NULL;
++		}
 +		VFlipForget(priv);
 +		if (priv->damage != NULL) {
 +			DamageUnregister((DamagePtr)priv->damage);
@@ -4306,8 +4374,18 @@ new file mode 100644
 +			&& !priv->maxV)
 +			vClampToWorkArea(priv);
 +
-+		// Shown by the first upload: an empty buffer is not presentable.
++		// Shown by the first frame after the background upload, or by
++		// the timeout: an empty buffer is not presentable.
 +		priv->shown = false;
++		priv->hold = true;
++		priv->holdUploads = 0;
++		SyncCounter* holdCounter = vSyncCounterOf(pWin);
++		priv->holdSync = holdCounter != NULL;
++		if (holdCounter != NULL)
++			priv->holdBase = holdCounter->value;
++		VCancelHold(priv);
++		priv->holdTimer = TimerSet((OsTimerPtr)priv->holdTimer, 0, 500, vHoldExpire,
++			(void*)(uintptr_t)priv->xWindow);
 +		priv->mapped = true;
 +		VWindowAttribute(pWin);
 +
@@ -4331,6 +4409,8 @@ new file mode 100644
 +	VWindowPriv* priv = vPriv(pWin);
 +	if (priv != NULL && priv->surface != NULL) {
 +		priv->mapped = false;
++		priv->hold = false;
++		VCancelHold(priv);
 +		VFlipForget(priv);
 +		priv->surface->Hide();
 +	}
@@ -6175,7 +6255,7 @@ diff --git a/hw/vitruvian/vDri3.cpp b/hw/vitruvian/vDri3.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vDri3.cpp
-@@ -0,0 +1,1141 @@
+@@ -0,0 +1,1143 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -6696,6 +6776,8 @@ new file mode 100644
 +				box->y2 - 1));
 +		}
 +	}
++	priv->hold = false;
++	VCancelHold(priv);
 +	VShowSurface(priv);
 +	if (!priv->surface->PresentExternal(slot, damage)) {
 +		*why = kDeclinePresent;
