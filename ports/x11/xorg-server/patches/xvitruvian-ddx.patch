@@ -2376,7 +2376,7 @@ diff --git a/hw/vitruvian/vSettings.cpp b/hw/vitruvian/vSettings.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vSettings.cpp
-@@ -0,0 +1,385 @@
+@@ -0,0 +1,386 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -2574,7 +2574,8 @@ new file mode 100644
 +	font_style style;
 +	be_plain_font->GetFamilyAndStyle(&family, &style);
 +	BString font;
-+	font.SetToFormat("%s %d", family, (int)(be_plain_font->Size() + 0.5f));
++	// The size is in pixels (as for Qt); GTK takes points at 96 dpi.
++	font.SetToFormat("%s %g", family, be_plain_font->Size() * 72.0f / 96.0f);
 +	VLook look;
 +	look.font = font;
 +	look.plainFamily = family;
