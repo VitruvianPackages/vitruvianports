@@ -116,10 +116,10 @@ index 8d8002f..ce74c5e 100644
      &Wayland_preferred_bootstrap,
 diff --git a/src/video/vos/SDL_vosapi.h b/src/video/vos/SDL_vosapi.h
 new file mode 100644
-index 0000000..eb18d4b
+index 0000000..1111111
 --- /dev/null
 +++ b/src/video/vos/SDL_vosapi.h
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,52 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -131,6 +131,7 @@ index 0000000..eb18d4b
 +extern "C" {
 +#endif
 +#include "../SDL_sysvideo.h"
++#include "../../events/SDL_dropevents_c.h"
 +#include "../../events/SDL_events_c.h"
 +#include "../../events/SDL_keyboard_c.h"
 +#include "../../events/SDL_mouse_c.h"
@@ -158,6 +159,10 @@ index 0000000..eb18d4b
 +    __typeof__(&SDL_SetDesktopDisplayMode) SetDesktopDisplayMode;
 +    __typeof__(&SDL_SetKeyboardFocus) SetKeyboardFocus;
 +    __typeof__(&SDL_SetMouseFocus) SetMouseFocus;
++    __typeof__(&SDL_SendDropFile) SendDropFile;
++    __typeof__(&SDL_SendDropPosition) SendDropPosition;
++    __typeof__(&SDL_SendDropText) SendDropText;
++    __typeof__(&SDL_SendDropComplete) SendDropComplete;
 +} VOS_HostAPI;
 +
 +typedef SDL_VideoDevice *(*VOS_ModuleCreateFunc)(const VOS_HostAPI *api);
@@ -526,10 +531,10 @@ index 0000000..99d78b2
 +#endif
 diff --git a/src/video/vos/SDL_vosstub.c b/src/video/vos/SDL_vosstub.c
 new file mode 100644
-index 0000000..3f645d3
+index 0000000..1111111
 --- /dev/null
 +++ b/src/video/vos/SDL_vosstub.c
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,64 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -567,6 +572,10 @@ index 0000000..3f645d3
 +        SDL_SetDesktopDisplayMode,
 +        SDL_SetKeyboardFocus,
 +        SDL_SetMouseFocus,
++        SDL_SendDropFile,
++        SDL_SendDropPosition,
++        SDL_SendDropText,
++        SDL_SendDropComplete,
 +    };
 +
 +    if (access("/dev/nexus", R_OK | W_OK) != 0) {
@@ -592,10 +601,10 @@ index 0000000..3f645d3
 +#endif // SDL_VIDEO_DRIVER_VOS
 diff --git a/src/video/vos/SDL_vosvideo.cc b/src/video/vos/SDL_vosvideo.cc
 new file mode 100644
-index 0000000..3b048b6
+index 0000000..1111111
 --- /dev/null
 +++ b/src/video/vos/SDL_vosvideo.cc
-@@ -0,0 +1,994 @@
+@@ -0,0 +1,1165 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -615,6 +624,9 @@ index 0000000..3b048b6
 +#include <File.h>
 +#include <Clipboard.h>
 +#include <Cursor.h>
++#include <Entry.h>
++#include <Path.h>
++#include <PointerGrab.h>
 +
 +#include <errno.h>
 +#include <poll.h>
@@ -651,10 +663,9 @@ index 0000000..3b048b6
 +    return BRect(x, y, x + w - 1, y + h - 1);
 +}
 +
-+static void UpdateEventMask(SDL_WindowData *data, bool grab)
++static void UpdateEventMask(SDL_WindowData *data, bool grab, bool relative)
 +{
-+    SDL_Mouse *mouse = SDL_GetMouse();
-+    bool want = grab || (mouse && mouse->relative_mode);
++    bool want = grab || relative || data->mouseCapture;
 +    if (want == data->pointerEvents) {
 +        return;
 +    }
@@ -670,12 +681,24 @@ index 0000000..3b048b6
 +
 +static void ScreenMode(SDL_DisplayMode *mode)
 +{
-+    BRect frame = BScreen(B_MAIN_SCREEN_ID).Frame();
++    BScreen screen(B_MAIN_SCREEN_ID);
++    BRect frame = screen.Frame();
++    float rate = 0;
++    display_mode current;
++    if (screen.GetMode(&current) == B_OK) {
++        float total = (float)current.timing.h_total * current.timing.v_total;
++        if (total > 0) {
++            rate = current.timing.pixel_clock * 1000.0f / total;
++        }
++    }
++    if (rate < 1.0f || rate > 1000.0f) {
++        rate = 60.0f;
++    }
 +    SDL_zerop(mode);
 +    mode->format = SDL_PIXELFORMAT_XRGB8888;
 +    mode->w = (int)frame.IntegerWidth() + 1;
 +    mode->h = (int)frame.IntegerHeight() + 1;
-+    mode->refresh_rate = 60.0f;
++    mode->refresh_rate = rate;
 +}
 +
 +static bool VOS_InitModes(SDL_VideoDevice *_this)
@@ -712,6 +735,55 @@ index 0000000..3b048b6
 +
 +static void ApplyCurrentCursor(SDL_WindowData *data);
 +
++static bool IsPopup(SDL_Window *window)
++{
++    return (window->flags & (SDL_WINDOW_POPUP_MENU | SDL_WINDOW_TOOLTIP)) != 0;
++}
++
++static void WindowStyle(SDL_Window *window, window_look *look, window_feel *feel, uint32 *flags)
++{
++    *flags = 0;
++    if (!(window->flags & SDL_WINDOW_RESIZABLE)) {
++        *flags |= B_NOT_RESIZABLE | B_NOT_ZOOMABLE;
++    }
++    *look = (window->flags & SDL_WINDOW_BORDERLESS) ? B_NO_BORDER_WINDOW_LOOK : B_TITLED_WINDOW_LOOK;
++    *feel = B_NORMAL_WINDOW_FEEL;
++    if (IsPopup(window)) {
++        *look = B_NO_BORDER_WINDOW_LOOK;
++        *feel = B_FLOATING_ALL_WINDOW_FEEL;
++        *flags |= B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_AVOID_FOCUS;
++    } else if (window->flags & SDL_WINDOW_UTILITY) {
++        if (!(window->flags & SDL_WINDOW_BORDERLESS)) {
++            *look = B_FLOATING_WINDOW_LOOK;
++        }
++        *feel = B_FLOATING_APP_WINDOW_FEEL;
++    } else if (window->flags & SDL_WINDOW_MODAL) {
++        *feel = B_MODAL_APP_WINDOW_FEEL;
++    }
++    if ((window->flags & SDL_WINDOW_ALWAYS_ON_TOP) && *feel == B_NORMAL_WINDOW_FEEL) {
++        *feel = B_FLOATING_ALL_WINDOW_FEEL;
++    }
++    if (window->flags & SDL_WINDOW_NOT_FOCUSABLE) {
++        *flags |= B_AVOID_FOCUS;
++    }
++}
++
++// Popups are positioned relative to their parent; the surface wants screen
++// coordinates.
++static BPoint ScreenPosition(SDL_Window *window, int x, int y)
++{
++    if (IsPopup(window)) {
++        for (SDL_Window *w = window->parent; w; w = w->parent) {
++            x += w->x;
++            y += w->y;
++            if (!IsPopup(w)) {
++                break;
++            }
++        }
++    }
++    return BPoint(x, y);
++}
++
 +static bool VOS_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID create_props)
 +{
 +    SDL_WindowData *data = new (std::nothrow) SDL_WindowData();
@@ -720,21 +792,18 @@ index 0000000..3b048b6
 +    }
 +    data->fd = -1;
 +    data->buttons = 0;
-+    data->zoomed = data->fullscreen = data->pointerEvents = false;
++    data->zoomed = data->fullscreen = data->pointerEvents = data->mouseCapture = false;
 +    data->lastX = data->lastY = 0;
 +    data->window = window;
 +    data->pbuffer = NULL;
 +    data->pbufferW = data->pbufferH = 0;
 +
-+    uint32 flags = 0;
-+    if (!(window->flags & SDL_WINDOW_RESIZABLE)) {
-+        flags |= B_NOT_RESIZABLE | B_NOT_ZOOMABLE;
-+    }
-+    data->look = (window->flags & SDL_WINDOW_BORDERLESS) ? B_NO_BORDER_WINDOW_LOOK : B_TITLED_WINDOW_LOOK;
++    WindowStyle(window, &data->look, &data->feel, &data->flags);
++    BPoint origin = ScreenPosition(window, window->x, window->y);
 +
-+    data->surface = new (std::nothrow) BSurface(FrameFor(window->x, window->y, window->w, window->h),
++    data->surface = new (std::nothrow) BSurface(FrameFor((int)origin.x, (int)origin.y, window->w, window->h),
 +                                                window->title ? window->title : "", data->look,
-+                                                B_NORMAL_WINDOW_FEEL, flags);
++                                                data->feel, data->flags);
 +    if (!data->surface || data->surface->InitCheck() != B_OK) {
 +        delete data->surface;
 +        delete data;
@@ -771,7 +840,7 @@ index 0000000..3b048b6
 +
 +static bool VOS_SetWindowPosition(SDL_VideoDevice *_this, SDL_Window *window)
 +{
-+    window->internal->surface->MoveTo(BPoint(window->floating.x, window->floating.y));
++    window->internal->surface->MoveTo(ScreenPosition(window, window->floating.x, window->floating.y));
 +    return true;
 +}
 +
@@ -804,7 +873,9 @@ index 0000000..3b048b6
 +
 +static void VOS_RaiseWindow(SDL_VideoDevice *_this, SDL_Window *window)
 +{
-+    window->internal->surface->Activate(true);
++    if (!IsPopup(window) && !(window->internal->flags & B_AVOID_FOCUS)) {
++        window->internal->surface->Activate(true);
++    }
 +}
 +
 +static void Zoom(SDL_WindowData *data)
@@ -858,8 +929,31 @@ index 0000000..3b048b6
 +
 +static void VOS_SetWindowResizable(SDL_VideoDevice *_this, SDL_Window *window, bool resizable)
 +{
-+    uint32 flags = resizable ? 0 : (B_NOT_RESIZABLE | B_NOT_ZOOMABLE);
-+    window->internal->surface->SetFlags(flags);
++    SDL_WindowData *data = window->internal;
++    const uint32 resizeBits = B_NOT_RESIZABLE | B_NOT_ZOOMABLE;
++    data->flags = resizable ? (data->flags & ~resizeBits) : (data->flags | resizeBits);
++    data->surface->SetFlags(data->flags);
++}
++
++static void VOS_SetWindowAlwaysOnTop(SDL_VideoDevice *_this, SDL_Window *window, bool onTop)
++{
++    SDL_WindowData *data = window->internal;
++    if (onTop && data->feel == B_NORMAL_WINDOW_FEEL) {
++        data->feel = B_FLOATING_ALL_WINDOW_FEEL;
++    } else if (!onTop && data->feel == B_FLOATING_ALL_WINDOW_FEEL && !IsPopup(window)) {
++        data->feel = B_NORMAL_WINDOW_FEEL;
++    }
++    if (!data->fullscreen) {
++        data->surface->SetFeel(data->feel);
++    }
++}
++
++static bool VOS_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window, bool focusable)
++{
++    SDL_WindowData *data = window->internal;
++    data->flags = focusable ? (data->flags & ~B_AVOID_FOCUS) : (data->flags | B_AVOID_FOCUS);
++    data->surface->SetFlags(data->flags);
++    return true;
 +}
 +
 +static void ReportFrame(SDL_WindowData *data)
@@ -889,6 +983,8 @@ index 0000000..3b048b6
 +        ApplyLimits(window);
 +        BRect screen = BScreen(B_MAIN_SCREEN_ID).Frame();
 +        surface->SetLook(B_NO_BORDER_WINDOW_LOOK);
++        // Above the Deskbar, which floats over every window.
++        surface->SetFeel(B_MODAL_ALL_WINDOW_FEEL);
 +        surface->MoveTo(screen.LeftTop());
 +        surface->ResizeTo(screen.Width(), screen.Height());
 +        ReportFrame(data);
@@ -897,6 +993,7 @@ index 0000000..3b048b6
 +            data->fullscreen = false;
 +            ApplyLimits(window);
 +            surface->SetLook(data->restoreLook);
++            surface->SetFeel(data->feel);
 +            surface->MoveTo(data->restoreFrame.LeftTop());
 +            surface->ResizeTo(data->restoreFrame.Width(), data->restoreFrame.Height());
 +            ReportFrame(data);
@@ -907,7 +1004,35 @@ index 0000000..3b048b6
 +
 +static bool VOS_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window *window, bool grabbed)
 +{
-+    UpdateEventMask(window->internal, grabbed);
++    UpdateEventMask(window->internal, grabbed, SDL_GetMouse() && SDL_GetMouse()->relative_mode);
++    return true;
++}
++
++// Held on a button press so a drag outside the window still gets its release.
++static bool VOS_CaptureMouse(SDL_Window *window)
++{
++    SDL_VideoDevice *_this = SDL_GetVideoDevice();
++    SDL_Mouse *mouse = SDL_GetMouse();
++    for (SDL_Window *w = _this ? _this->windows : NULL; w; w = w->next) {
++        if (w->internal) {
++            w->internal->mouseCapture = (w == window);
++            UpdateEventMask(w->internal, (w->flags & SDL_WINDOW_MOUSE_GRABBED) != 0,
++                            mouse && mouse->relative_mode);
++        }
++    }
++    return true;
++}
++
++static bool VOS_WarpMouseGlobal(float x, float y)
++{
++    warp_pointer(BPoint(x, y));
++    return true;
++}
++
++static bool VOS_WarpMouse(SDL_Window *window, float x, float y)
++{
++    BPoint origin = window->internal->surface->Frame().LeftTop();
++    warp_pointer(BPoint(origin.x + x, origin.y + y));
 +    return true;
 +}
 +
@@ -916,22 +1041,30 @@ index 0000000..3b048b6
 +    SDL_VideoDevice *_this = SDL_GetVideoDevice();
 +    for (SDL_Window *w = _this ? _this->windows : NULL; w; w = w->next) {
 +        if (w->internal) {
-+            bool grab = (w->flags & SDL_WINDOW_MOUSE_GRABBED) != 0;
-+            bool want = grab || enabled;
-+            if (want != w->internal->pointerEvents) {
-+                w->internal->pointerEvents = want;
-+                if (want) {
-+                    w->internal->surface->SetEventMask(B_POINTER_EVENTS, B_NO_POINTER_HISTORY);
-+                } else {
-+                    w->internal->surface->SetEventMask(0, 0);
-+                }
-+            }
++            UpdateEventMask(w->internal, (w->flags & SDL_WINDOW_MOUSE_GRABBED) != 0, enabled);
 +        }
 +    }
 +    return true;
 +}
 +
 +//  MARK: - Events
++
++static void SyncModifiers()
++{
++    uint32 m = modifiers();
++    SDL_Keymod mod = SDL_KMOD_NONE;
++    if (m & B_LEFT_SHIFT_KEY) mod |= SDL_KMOD_LSHIFT;
++    if (m & B_RIGHT_SHIFT_KEY) mod |= SDL_KMOD_RSHIFT;
++    if (m & B_LEFT_CONTROL_KEY) mod |= SDL_KMOD_LCTRL;
++    if (m & B_RIGHT_CONTROL_KEY) mod |= SDL_KMOD_RCTRL;
++    if (m & B_LEFT_COMMAND_KEY) mod |= SDL_KMOD_LALT;
++    if (m & B_RIGHT_COMMAND_KEY) mod |= SDL_KMOD_RALT;
++    if (m & B_LEFT_OPTION_KEY) mod |= SDL_KMOD_LGUI;
++    if (m & B_RIGHT_OPTION_KEY) mod |= SDL_KMOD_RGUI;
++    if (m & B_CAPS_LOCK) mod |= SDL_KMOD_CAPS;
++    if (m & B_NUM_LOCK) mod |= SDL_KMOD_NUM;
++    SDL_SetModState(mod);
++}
 +
 +static void HandleKey(SDL_WindowData *data, BMessage &msg, bool down)
 +{
@@ -1023,6 +1156,44 @@ index 0000000..3b048b6
 +    data->buttons = buttons;
 +}
 +
++static void HandleDrop(SDL_WindowData *data, BMessage &msg)
++{
++    SDL_Window *window = data->window;
++    BPoint where;
++    if (msg.FindPoint("_drop_point_", &where) == B_OK) {
++        where -= data->surface->Frame().LeftTop();
++        SDL_SendDropPosition(window, where.x, where.y);
++    }
++
++    bool dropped = false;
++    entry_ref ref;
++    for (int32 i = 0; msg.FindRef("refs", i, &ref) == B_OK; i++) {
++        BPath path(&ref);
++        if (path.InitCheck() == B_OK) {
++            SDL_SendDropFile(window, NULL, path.Path());
++            dropped = true;
++        }
++    }
++    if (!dropped) {
++        const char *bytes = NULL;
++        ssize_t length = 0;
++        if (msg.FindData("text/plain", B_MIME_TYPE, (const void **)&bytes, &length) == B_OK
++                && length > 0) {
++            char *text = (char *)SDL_malloc(length + 1);
++            if (text) {
++                SDL_memcpy(text, bytes, length);
++                text[length] = '\0';
++                SDL_SendDropText(window, text);
++                SDL_free(text);
++                dropped = true;
++            }
++        }
++    }
++    if (dropped) {
++        SDL_SendDropComplete(window);
++    }
++}
++
 +static void DispatchEvent(SDL_WindowData *data, BMessage &msg)
 +{
 +    SDL_Window *window = data->window;
@@ -1052,6 +1223,7 @@ index 0000000..3b048b6
 +    }
 +    case B_WINDOW_ACTIVATED:
 +        if (msg.GetBool("active", false)) {
++            SyncModifiers();
 +            SDL_SetKeyboardFocus(window);
 +            SDL_SetMouseFocus(window);
 +        } else {
@@ -1062,6 +1234,9 @@ index 0000000..3b048b6
 +                SDL_SetMouseFocus(NULL);
 +            }
 +        }
++        break;
++    case B_SIMPLE_DATA:
++        HandleDrop(data, msg);
 +        break;
 +    case B_WINDOW_MOVED:
 +    {
@@ -1482,6 +1657,9 @@ index 0000000..3b048b6
 +    SDL_Mouse *mouse = SDL_GetMouse();
 +    if (mouse) {
 +        mouse->SetRelativeMouseMode = VOS_SetRelativeMouseMode;
++        mouse->CaptureMouse = VOS_CaptureMouse;
++        mouse->WarpMouse = VOS_WarpMouse;
++        mouse->WarpMouseGlobal = VOS_WarpMouseGlobal;
 +        mouse->CreateCursor = VOS_CreateCursor;
 +        mouse->CreateSystemCursor = VOS_CreateSystemCursor;
 +        mouse->ShowCursor = VOS_ShowCursor;
@@ -1551,6 +1729,8 @@ index 0000000..3b048b6
 +    device->RestoreWindow = VOS_RestoreWindow;
 +    device->SetWindowBordered = VOS_SetWindowBordered;
 +    device->SetWindowResizable = VOS_SetWindowResizable;
++    device->SetWindowAlwaysOnTop = VOS_SetWindowAlwaysOnTop;
++    device->SetWindowFocusable = VOS_SetWindowFocusable;
 +    device->SetWindowMinimumSize = VOS_SetWindowMinMaxSize;
 +    device->SetWindowMaximumSize = VOS_SetWindowMinMaxSize;
 +    device->SetWindowFullscreen = VOS_SetWindowFullscreen;
@@ -1592,10 +1772,10 @@ index 0000000..3b048b6
 +#endif // SDL_VIDEO_DRIVER_VOS
 diff --git a/src/video/vos/SDL_vosvideo.h b/src/video/vos/SDL_vosvideo.h
 new file mode 100644
-index 0000000..0608978
+index 0000000..1111111
 --- /dev/null
 +++ b/src/video/vos/SDL_vosvideo.h
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,101 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -1630,10 +1810,14 @@ index 0000000..0608978
 +    int32 buttons;
 +    BRect restoreFrame; // zoom and fullscreen
 +    window_look restoreLook;
++    window_feel restoreFeel;
 +    window_look look;
++    window_feel feel;
++    uint32 flags; // B_* window flags
 +    bool zoomed;
 +    bool fullscreen;
 +    bool pointerEvents;
++    bool mouseCapture; // SDL_CaptureMouse, also taken on a button press
 +    float lastX, lastY;
 +    SDL_Window *window;
 +    void *pbuffer; // EGL surface, see SDL_vosopengl.cc
@@ -1687,5 +1871,9 @@ index 0000000..0608978
 +#define SDL_SetDesktopDisplayMode VOS_host->SetDesktopDisplayMode
 +#define SDL_SetKeyboardFocus VOS_host->SetKeyboardFocus
 +#define SDL_SetMouseFocus VOS_host->SetMouseFocus
++#define SDL_SendDropFile VOS_host->SendDropFile
++#define SDL_SendDropPosition VOS_host->SendDropPosition
++#define SDL_SendDropText VOS_host->SendDropText
++#define SDL_SendDropComplete VOS_host->SendDropComplete
 +
 +#endif
