@@ -2764,7 +2764,7 @@ diff --git a/hw/vitruvian/vWindow.cpp b/hw/vitruvian/vWindow.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vWindow.cpp
-@@ -0,0 +1,1786 @@
+@@ -0,0 +1,1826 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -2793,6 +2793,7 @@ new file mode 100644
 +#include <Screen.h>
 +#include <String.h>
 +#include <Surface.h>
++#include <InterfaceDefs.h>
 +
 +#include <stdio.h>
 +#include <stdlib.h>
@@ -3228,6 +3229,40 @@ new file mode 100644
 +}
 +
 +
++// Without a background, or under a client buffer, the area a resize grew
++// keeps stale pixels until the client redraws: paint it in the panel color.
++static void
++vPaintGrown(VWindowPriv* priv, WindowPtr pWin, int32 oldWidth,
++	int32 oldHeight)
++{
++	int32 width = pWin->drawable.width;
++	int32 height = pWin->drawable.height;
++	if ((pWin->backgroundState != None && !priv->flipped) || !priv->mapped
++		|| (width <= oldWidth && height <= oldHeight))
++		return;
++
++	GCPtr gc = GetScratchGC(pWin->drawable.depth, pWin->drawable.pScreen);
++	if (gc == NULL)
++		return;
++	rgb_color c = ui_color(B_PANEL_BACKGROUND_COLOR);
++	ChangeGCVal val;
++	val.val = 0xff000000u | ((CARD32)c.red << 16) | ((CARD32)c.green << 8)
++		| c.blue;
++	ChangeGC(NullClient, gc, GCForeground, &val);
++	ValidateGC(&pWin->drawable, gc);
++	xRectangle rects[2];
++	int n = 0;
++	if (width > oldWidth)
++		rects[n++] = { (short)oldWidth, 0, (unsigned short)(width - oldWidth),
++			(unsigned short)height };
++	if (height > oldHeight)
++		rects[n++] = { 0, (short)oldHeight, (unsigned short)width,
++			(unsigned short)(height - oldHeight) };
++	gc->ops->PolyFillRect(&pWin->drawable, gc, n, rects);
++	FreeScratchGC(gc);
++}
++
++
 +// Runs on the server thread from the notify fd; nothing here needs a lock.
 +static void
 +vSurfaceNotify(int fd, int ready, void* data)
@@ -3281,8 +3316,11 @@ new file mode 100644
 +					int32 requestedHeight = height;
 +					vApplySizeHints(pWin, &width, &height);
 +					XID values[2] = { (XID)width, (XID)height };
++					int32 oldWidth = pWin->drawable.width;
++					int32 oldHeight = pWin->drawable.height;
 +					ConfigureWindow(pWin, CWWidth | CWHeight, values,
 +						wClient(pWin));
++					vPaintGrown(priv, pWin, oldWidth, oldHeight);
 +					// A rounded size can equal the current X size, so no
 +					// PositionWindow follows; correct the native frame here.
 +					if (width != requestedWidth || height != requestedHeight) {
@@ -3380,11 +3418,12 @@ new file mode 100644
 +	if (dixLookupProperty(&prop, pWin,
 +			vAtom("_NET_WM_SYNC_REQUEST_COUNTER"), serverClient,
 +			DixReadAccess) != Success || prop == NULL
-+		|| prop->format != 32 || prop->size < 1)
++		|| prop->format != 32 || prop->size < 2)
 +		return NULL;
 +
-+	// One id is the basic counter, two the extended pair.
-+	XID id = ((CARD32*)prop->data)[prop->size > 1 ? 1 : 0];
++	// Only the extended counter tracks frames; the basic one moves only on
++	// a sync request, which is never sent.
++	XID id = ((CARD32*)prop->data)[1];
 +	void* counter = NULL;
 +	if (dixLookupResourceByType(&counter, id, counterType, serverClient,
 +			DixReadAccess) != Success)
@@ -4546,9 +4585,10 @@ new file mode 100644
 +	priv->refill = true;
 +	SyncCounter* counter = vSyncCounterOf(pWin);
 +	if (counter != NULL) {
++		// A drag resizes faster than the client draws: keep the first
++		// wait's start so a frame shows at least every 100 ms.
 +		priv->syncBase = counter->value;
 +		priv->syncHold = true;
-+		priv->frameOpenSince = 0;
 +	}
 +}
 diff --git a/hw/vitruvian/xvitruvian-session.sh b/hw/vitruvian/xvitruvian-session.sh
@@ -6919,13 +6959,13 @@ new file mode 100644
 +	VDmabuf* buf = shown != NULL ? vDmabuf(shown) : NULL;
 +	if (buf != NULL && (buf->map != NULL || buf->bo != NULL)) {
 +		PixmapPtr dst = (*gVScreen->GetWindowPixmap)(window);
-+		if (dst != NULL && dst->devPrivate.ptr != NULL
-+			&& dst->drawable.width == shown->drawable.width
-+			&& dst->drawable.height == shown->drawable.height) {
-+			// Keep what X just drew, restore the rest.
++		if (dst != NULL && dst->devPrivate.ptr != NULL) {
++			// Keep what X just drew, restore the rest. After a resize only
++			// the overlap is known; the rest waits for the client's frame.
 +			RegionRec rest;
-+			BoxRec box = { 0, 0, (short)dst->drawable.width,
-+				(short)dst->drawable.height };
++			BoxRec box = { 0, 0,
++				(short)min_c(dst->drawable.width, shown->drawable.width),
++				(short)min_c(dst->drawable.height, shown->drawable.height) };
 +			RegionInit(&rest, &box, 1);
 +			RegionSubtract(&rest, &rest, damage);
 +			if (buf->bo != NULL)
