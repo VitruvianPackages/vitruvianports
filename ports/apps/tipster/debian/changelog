@@ -1,3 +1,9 @@
+tipster (0+git20251215-2) unstable; urgency=medium
+
+  * Link as a runnable add-on so the replicant loads.
+
+ -- The Vitruvian Project <packages@v-os.dev>  Wed, 09 Dec 2026 12:00:00 +0000
+
 tipster (0+git20251215-1) unstable; urgency=medium
 
   * Initial package.
