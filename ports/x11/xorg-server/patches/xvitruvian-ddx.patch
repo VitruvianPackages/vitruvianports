@@ -983,7 +983,7 @@ diff --git a/hw/vitruvian/vInput.cpp b/hw/vitruvian/vInput.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vInput.cpp
-@@ -0,0 +1,1121 @@
+@@ -0,0 +1,1146 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -1109,35 +1109,59 @@ new file mode 100644
 +
 +
 +static BLocker sRoleLock("xv roles");
++
++// Physical modifier keys (evdev) and their legacy codes; the masks hold the
++// side bits native reports for each, from the keymap's modifier roles.
++static const int32 kModifierKeys[] = { 42, 54, 29, 97, 56, 100, 125, 126 };
++static const uint32 kModifierLegacy[]
++	= { 0x4b, 0x56, 0x5c, 0x60, 0x5d, 0x5f, 0x66, 0x67 };
++static uint32 sModifierMasks[8] = { B_LEFT_SHIFT_KEY, B_RIGHT_SHIFT_KEY };
 +static char sRoleOptions[64];
 +
 +
 +// Application thread: reads the modifier roles from input_server (never
-+// from the X thread) and caches the xkb option input_server's own xkb
-+// state uses for them (look_up_xkb_modifier_options()).
++// from the X thread). X Control goes on the key native Command uses, so
++// copy, paste and the rest sit on the same key in X, Qt and native apps.
 +void
 +VKeymapRefresh()
 +{
++	uint32 masks[8] = { B_LEFT_SHIFT_KEY, B_RIGHT_SHIFT_KEY };
 +	char options[sizeof(sRoleOptions)] = "";
 +	key_map* map = NULL;
 +	char* chars = NULL;
 +	get_key_map(&map, &chars);
 +	if (map != NULL) {
-+		if (map->left_command_key == 0x5c && map->left_control_key == 0x5d)
++		for (int i = 2; i < 8; i++) {
++			uint32 code = kModifierLegacy[i];
++			if (map->left_control_key == code)
++				masks[i] |= B_LEFT_CONTROL_KEY;
++			if (map->right_control_key == code)
++				masks[i] |= B_RIGHT_CONTROL_KEY;
++			if (map->left_command_key == code)
++				masks[i] |= B_LEFT_COMMAND_KEY;
++			if (map->right_command_key == code)
++				masks[i] |= B_RIGHT_COMMAND_KEY;
++			if (map->left_option_key == code)
++				masks[i] |= B_LEFT_OPTION_KEY;
++			if (map->right_option_key == code)
++				masks[i] |= B_RIGHT_OPTION_KEY;
++		}
++		if (map->left_command_key == 0x5d)
 +			strlcpy(options, "ctrl:swap_lalt_lctl", sizeof(options));
-+		else if (map->left_command_key == 0x66 && map->left_option_key == 0x5d)
-+			strlcpy(options, "altwin:swap_alt_win", sizeof(options));
++		else if (map->left_command_key == 0x66)
++			strlcpy(options, "ctrl:swap_lwin_lctl", sizeof(options));
 +	}
 +	free(map);
 +	free(chars);
 +
 +	BAutolock locker(sRoleLock);
++	memcpy(sModifierMasks, masks, sizeof(masks));
 +	strlcpy(sRoleOptions, options, sizeof(sRoleOptions));
 +}
 +
 +
-+// Replaces any role option in the layout's options with the current one:
-+// the cache keeps the swap from the last time it was written.
++// Replaces any role swap in the layout's options with the current one:
++// the layout carries the swap native uses for its own xkb state.
 +static void
 +vMergeRoleOptions(char* options, size_t size)
 +{
@@ -1151,6 +1175,7 @@ new file mode 100644
 +	for (const char* p = options; *p != '\0';) {
 +		size_t length = strcspn(p, ",");
 +		if (length > 0 && strncmp(p, "ctrl:swap_lalt_lctl", length) != 0
++			&& strncmp(p, "ctrl:swap_lwin_lctl", length) != 0
 +			&& strncmp(p, "altwin:swap_alt_win", length) != 0) {
 +			if (kept[0] != '\0')
 +				strlcat(kept, ",", sizeof(kept));
@@ -1162,13 +1187,6 @@ new file mode 100644
 +	strlcpy(options, kept, size);
 +	if (role[0] == '\0')
 +		return;
-+
-+	for (const char* p = options; *p != '\0';) {
-+		size_t length = strcspn(p, ",");
-+		if (length == strlen(role) && strncmp(p, role, length) == 0)
-+			return;
-+		p += length + (p[length] == ',' ? 1 : 0);
-+	}
 +	if (options[0] != '\0')
 +		strlcat(options, ",", size);
 +	strlcat(options, role, size);
@@ -1581,36 +1599,40 @@ new file mode 100644
 +static void
 +vReleaseStaleModifiers(DeviceIntPtr dev, uint32 modifiers)
 +{
-+	static const struct { uint32 mask; int32 code; } kKeys[] = {
-+		{ B_SHIFT_KEY, 42 }, { B_SHIFT_KEY, 54 },
-+		{ B_CONTROL_KEY, 29 }, { B_CONTROL_KEY, 97 },
-+		{ B_COMMAND_KEY | B_OPTION_KEY, 56 },
-+		{ B_COMMAND_KEY | B_OPTION_KEY, 100 },
-+		{ B_COMMAND_KEY | B_OPTION_KEY, 125 },
-+		{ B_COMMAND_KEY | B_OPTION_KEY, 126 }
-+	};
 +	if (inputInfo.keyboard == NULL || inputInfo.keyboard->key == NULL)
 +		return;
-+	for (size_t i = 0; i < sizeof(kKeys) / sizeof(kKeys[0]); i++) {
-+		int32 keycode = kKeys[i].code + 8;
-+		if ((modifiers & kKeys[i].mask) == 0
++	uint32 masks[8];
++	{
++		BAutolock locker(sRoleLock);
++		memcpy(masks, sModifierMasks, sizeof(masks));
++	}
++	for (int i = 0; i < 8; i++) {
++		int32 keycode = kModifierKeys[i] + 8;
++		// A key with no role has no native state to follow.
++		if (masks[i] != 0 && (modifiers & masks[i]) == 0
 +			&& BitIsOn(inputInfo.keyboard->key->down, keycode))
 +			QueueKeyboardEvents(dev, KeyRelease, keycode);
 +	}
 +}
 +
 +
-+void
-+VSyncKeyboardState()
++static void
++vSyncKeyboardState(uint32 modifiers)
 +{
 +	if (sKeyboardMaster == NULL)
 +		return;
-+	uint32 modifiers = ::modifiers();
 +	input_lock();
 +	vReleaseStaleModifiers(sKeyboardMaster, modifiers);
 +	vSyncLocks(sKeyboardMaster, modifiers);
 +	input_unlock();
 +	vPokeEQ();
++}
++
++
++void
++VSyncKeyboardState()
++{
++	vSyncKeyboardState(::modifiers());
 +}
 +
 +
@@ -1885,7 +1907,10 @@ new file mode 100644
 +			vHandleKey(msg);
 +			break;
 +		case B_MODIFIERS_CHANGED:
-+			VSyncKeyboardState();
++			// The tap runs before input_server stores the new state, so
++			// ::modifiers() can still answer the old one: use the event's.
++			vSyncKeyboardState((uint32)msg.GetInt32("modifiers",
++				(int32)::modifiers()));
 +			break;
 +		case B_MOUSE_MOVED:
 +		case B_MOUSE_DOWN:
