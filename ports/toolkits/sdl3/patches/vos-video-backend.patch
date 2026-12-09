@@ -604,7 +604,7 @@ new file mode 100644
 index 0000000..dd25515
 --- /dev/null
 +++ b/src/video/vos/SDL_vosvideo.cc
-@@ -0,0 +1,1226 @@
+@@ -0,0 +1,1260 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -1119,14 +1119,48 @@ index 0000000..dd25515
 +    SDL_SetModState(mod);
 +}
 +
++// Legacy key codes (<= 0x7f) to evdev; well-known keys only.
++static int32 LegacyToEvdev(int32 legacy)
++{
++    static const struct {
++        int32 legacy;
++        int32 evdev;
++    } kMap[] = {
++        { 0x01, 0x01 }, { 0x02, 0x3b }, { 0x03, 0x3c }, { 0x04, 0x3d },
++        { 0x05, 0x3e }, { 0x06, 0x3f }, { 0x07, 0x40 }, { 0x08, 0x41 },
++        { 0x09, 0x42 }, { 0x0a, 0x43 }, { 0x0b, 0x44 }, { 0x0c, 0x57 },
++        { 0x0d, 0x58 }, { 0x0e, 0x63 }, { 0x0f, 0x46 }, { 0x10, 0x77 },
++        { 0x11, 0x29 }, { 0x1e, 0x0e }, { 0x1f, 0x6e }, { 0x20, 0x66 },
++        { 0x21, 0x68 }, { 0x22, 0x45 }, { 0x26, 0x0f }, { 0x34, 0x6f },
++        { 0x35, 0x6b }, { 0x36, 0x6d }, { 0x3b, 0x3a }, { 0x47, 0x1c },
++        { 0x4b, 0x2a }, { 0x56, 0x36 }, { 0x57, 0x67 }, { 0x5b, 0x60 },
++        { 0x5c, 0x1d }, { 0x5d, 0x38 }, { 0x5e, 0x39 }, { 0x5f, 0x64 },
++        { 0x60, 0x61 }, { 0x61, 0x69 }, { 0x62, 0x6c }, { 0x63, 0x6a },
++        { 0x66, 0x7d }, { 0x67, 0x7e },
++    };
++    for (size_t i = 0; i < sizeof(kMap) / sizeof(kMap[0]); i++) {
++        if (kMap[i].legacy == legacy)
++            return kMap[i].evdev;
++    }
++    return 0;
++}
++
 +static void HandleKey(SDL_WindowData *data, BMessage &msg, bool down)
 +{
 +    int32 code;
 +    if (msg.FindInt32("be:evdev_code", &code) != B_OK) {
-+        return;
++        // Synthetic events carry only "key": >= 0x80 is evdev already.
++        int32 key;
++        if (msg.FindInt32("key", &key) != B_OK) {
++            return;
++        }
++        // Unknown codes still deliver their text below.
++        code = key >= 0x80 ? key : LegacyToEvdev(key);
 +    }
-+    SDL_Scancode scancode = SDL_GetScancodeFromTable(SDL_SCANCODE_TABLE_LINUX, code);
-+    SDL_SendKeyboardKey(0, SDL_DEFAULT_KEYBOARD_ID, code, scancode, down);
++    if (code != 0) {
++        SDL_Scancode scancode = SDL_GetScancodeFromTable(SDL_SCANCODE_TABLE_LINUX, code);
++        SDL_SendKeyboardKey(0, SDL_DEFAULT_KEYBOARD_ID, code, scancode, down);
++    }
 +
 +    // SDL toggles its own locks; the native ones also change outside this
 +    // window, so take them from the event.
