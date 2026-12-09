@@ -983,7 +983,7 @@ diff --git a/hw/vitruvian/vInput.cpp b/hw/vitruvian/vInput.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vInput.cpp
-@@ -0,0 +1,1146 @@
+@@ -0,0 +1,1167 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -1202,11 +1202,32 @@ new file mode 100644
 +	static char variant[128];
 +	static char options[256];
 +
-+	// Same order as input_server: the Keymap preflet's cache, then the
-+	// system default written at first boot.
++	// Same order as input_server: the layout setting (a synthetic
++	// xkb:<layout>[:<variant>] id), the preflet's cache, then the system
++	// default written at first boot.
 +	BPath cache;
-+	if (find_directory(B_USER_SETTINGS_DIRECTORY, &cache) == B_OK
-+		&& cache.Append("input/xkb_layout") == B_OK) {
++	BPath setting;
++	if (find_directory(B_USER_SETTINGS_DIRECTORY, &setting) == B_OK
++		&& setting.Append("input/layout") == B_OK) {
++		FILE* file = fopen(setting.Path(), "r");
++		if (file != NULL) {
++			char name[128] = "";
++			if (fgets(name, sizeof(name), file) != NULL) {
++				name[strcspn(name, "\n")] = '\0';
++				if (strncmp(name, "xkb:", 4) == 0) {
++					char* colon = strchr(name + 4, ':');
++					if (colon != NULL)
++						*colon++ = '\0';
++					snprintf(layout, sizeof(layout), "%s", name + 4);
++					snprintf(variant, sizeof(variant), "%s",
++						colon != NULL ? colon : "");
++				}
++			}
++			fclose(file);
++		}
++	}
++	if (layout[0] == '\0' && find_directory(B_USER_SETTINGS_DIRECTORY, &cache)
++			== B_OK && cache.Append("input/xkb_layout") == B_OK) {
 +		vReadXkbSetting(cache.Path(), "model", model, sizeof(model));
 +		vReadXkbSetting(cache.Path(), "layout", layout, sizeof(layout));
 +		vReadXkbSetting(cache.Path(), "variant", variant, sizeof(variant));
