@@ -1,0 +1,110 @@
+Description: Find icon themes in /usr/share/icons, default to breeze; follow colour and font changes live.
+Author: Numerio <b.vitruvio@gmail.com>
+Origin: vendor
+
+diff --git a/platforms/qhaikuplatform/haiku/qhaikutheme.cpp b/platforms/qhaikuplatform/haiku/qhaikutheme.cpp
+index 85548f0..63dfa4a 100644
+--- a/platforms/qhaikuplatform/haiku/qhaikutheme.cpp
++++ b/platforms/qhaikuplatform/haiku/qhaikutheme.cpp
+@@ -138,6 +138,13 @@ QHaikuTheme::~QHaikuTheme()
+     qDeleteAll(m_fonts);
+ }
+ 
++void QHaikuTheme::refresh()
++{
++	nativeColorSettings(m_defaultPalette);
++	qDeleteAll(m_fonts);
++	m_fonts.clear();
++}
++
+ bool QHaikuTheme::usePlatformNativeDialog(DialogType type) const
+ {
+ 	QSettings settings(QT_SETTINGS_FILENAME, QSettings::NativeFormat);
+@@ -184,14 +191,16 @@ QVariant QHaikuTheme::themeHint(ThemeHint hint) const
+ 
+ 	switch (hint) {
+ 	case QPlatformTheme::SystemIconThemeName:
+-		return QVariant(settings.value("icons_iconset", "haiku").toString());
++		return QVariant(settings.value("icons_iconset", "breeze").toString());
+     case QPlatformTheme::SystemIconFallbackThemeName:
+-        return QVariant(QString(QStringLiteral("breeze")));
++        return QVariant(QString(QStringLiteral("hicolor")));
+     case QPlatformTheme::IconThemeSearchPaths:
+     	{
+     		QStringList paths;
+     		paths << "/system/data/icons";
+     		paths << "/boot/home/config/non-packaged/data/icons";
++    		paths << "/usr/share/icons";
++    		paths << "/usr/local/share/icons";
+         	return paths;
+     	}
+     case QPlatformTheme::DialogButtonBoxButtonsHaveIcons:
+diff --git a/platforms/qhaikuplatform/haiku/qhaikutheme.h b/platforms/qhaikuplatform/haiku/qhaikutheme.h
+index ad0c682..f3504ed 100644
+--- a/platforms/qhaikuplatform/haiku/qhaikutheme.h
++++ b/platforms/qhaikuplatform/haiku/qhaikutheme.h
+@@ -74,6 +74,8 @@ public:
+ 
+     const QPalette *palette(Palette type = SystemPalette) const;
+ 
++    void refresh();
++
+     virtual QPixmap standardPixmap(StandardPixmap sp, const QSizeF &size) const;
+     virtual QIcon fileIcon(const QFileInfo &fileInfo, QPlatformTheme::IconOptions iconOptions = { }) const;
+ 
+diff --git a/platforms/qhaikuplatform/haiku/qhaikuwindow.cpp b/platforms/qhaikuplatform/haiku/qhaikuwindow.cpp
+index 0dce1ab..2c60e9a 100644
+--- a/platforms/qhaikuplatform/haiku/qhaikuwindow.cpp
++++ b/platforms/qhaikuplatform/haiku/qhaikuwindow.cpp
+@@ -43,6 +43,7 @@
+ #include "qhaikuwindow.h"
+ #include "qhaikukeymap.h"
+ #include "qhaikusettings.h"
++#include "qhaikutheme.h"
+ 
+ #include <private/qguiapplication_p.h>
+ #include <private/qwindow_p.h>
+@@ -65,6 +66,8 @@
+ 
+ #include <qdebug.h>
+ 
++#include <atomic>
++
+ QT_BEGIN_NAMESPACE
+ 
+ // V\OS input_server sends raw evdev codes in "key", legacy sends keymap codes.
+@@ -262,6 +265,22 @@ void QtHaikuWindow::DispatchMessage(BMessage *msg, BHandler *handler)
+ }
+ 
+ 
++// Every window gets the update; refresh the theme once, on the Qt thread.
++static std::atomic<bool> sThemeRefreshPending{false};
++
++static void scheduleThemeRefresh()
++{
++	if (sThemeRefreshPending.exchange(true))
++		return;
++	QMetaObject::invokeMethod(QCoreApplication::instance(), [] {
++		sThemeRefreshPending = false;
++		if (QHaikuTheme* theme = static_cast<QHaikuTheme*>(QGuiApplicationPrivate::platformTheme()))
++			theme->refresh();
++		QWindowSystemInterface::handleThemeChange(nullptr);
++	}, Qt::QueuedConnection);
++}
++
++
+ void QtHaikuWindow::MessageReceived(BMessage* msg)
+ {
+ 	if (msg->WasDropped()) {
+@@ -315,6 +334,11 @@ void QtHaikuWindow::MessageReceived(BMessage* msg)
+ 					-shift_x * 120, Qt::Horizontal, fView->hostToQtModifiers(modifiers()));
+ 			 break;
+ 		}
++		case B_COLORS_UPDATED:
++		case B_FONTS_UPDATED:
++			scheduleThemeRefresh();
++			BWindow::MessageReceived(msg);
++			break;
+ 	default:
+ 		BWindow::MessageReceived(msg);
+ 		break;
