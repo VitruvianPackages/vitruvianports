@@ -2,3 +2,4 @@
 0002-StreamIO-read-HTTP-ICY-through-the-network-kit.patch
 0003-Station-probe-the-audio-header-off-the-probe-bytes.patch
 0004-StreamPlayer-re-target-playback-to-media2.patch
+0005-MainWindow-read-a-pasted-station-URL-safely.patch

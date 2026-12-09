@@ -1,3 +1,9 @@
+streamradio (0.0+git20261018-2) unstable; urgency=medium
+
+  * Read a pasted station URL safely and report when no station is found.
+
+ -- The Vitruvian Project <packages@v-os.dev>  Wed, 09 Dec 2026 12:00:00 +0000
+
 streamradio (0.0+git20261018-1) unstable; urgency=medium
 
   * Initial package.

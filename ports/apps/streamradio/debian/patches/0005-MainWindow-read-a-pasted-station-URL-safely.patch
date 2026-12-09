@@ -1,0 +1,77 @@
+Description: MainWindow: read a pasted station URL safely, report a miss
+ The clipboard data was used after unlocking, the text was terminated by
+ writing past its buffer, and a URL without a station gave no message.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: vendor, V\OS packaging
+
+diff --git a/source/MainWindow.cpp b/source/MainWindow.cpp
+index 2682cdf..b680a07 100644
+--- a/source/MainWindow.cpp
++++ b/source/MainWindow.cpp
+@@ -162,30 +162,41 @@ MainWindow::MessageReceived(BMessage* message)
+ 
+ 		case MSG_PASTE_URL:
+ 		{
+-			be_clipboard->Lock();
+-			BMessage* data = be_clipboard->Data();
+-			be_clipboard->Unlock();
+-
+-			char* url;
+-			ssize_t numBytes;
+-			if (data->FindData("text/plain", B_MIME_TYPE, (const void**)&url, &numBytes) == B_OK)
+-				url[numBytes] = 0;
+-
+-			BString sUrl(url);
+-			Station* station = Station::LoadIndirectUrl(sUrl);
+-			if (station != NULL) {
+-				status_t probeStatus = station->Probe();
+-				if (probeStatus == B_OK) {
+-					fSettings->Stations->AddItem(station);
+-					fStationList->Sync(fSettings->Stations);
+-					fSettings->Stations->Save();
+-				} else {
+-					BString msg;
+-					msg.SetToFormat(B_TRANSLATE("Station %s did not respond correctly and "
+-												"could not be added"),
+-						station->Name()->String());
+-					(new BAlert(B_TRANSLATE("Add station failed"), msg, B_TRANSLATE("OK")))->Go();
+-				}
++			// Copy the text while the clipboard is locked; it is not
++			// terminated and belongs to the clipboard.
++			BString sUrl;
++			if (be_clipboard->Lock()) {
++				BMessage* data = be_clipboard->Data();
++				const char* text;
++				ssize_t numBytes;
++				if (data != NULL && data->FindData("text/plain", B_MIME_TYPE,
++						(const void**)&text, &numBytes) == B_OK)
++					sUrl.SetTo(text, numBytes);
++				be_clipboard->Unlock();
++			}
++			sUrl.Trim();
++
++			Station* station = sUrl.IsEmpty()
++				? NULL : Station::LoadIndirectUrl(sUrl);
++			if (station == NULL) {
++				BString msg;
++				msg.SetToFormat(B_TRANSLATE("No station found at \"%s\"."),
++					sUrl.String());
++				(new BAlert(B_TRANSLATE("Add station failed"), msg,
++					B_TRANSLATE("OK")))->Go();
++				break;
++			}
++			status_t probeStatus = station->Probe();
++			if (probeStatus == B_OK) {
++				fSettings->Stations->AddItem(station);
++				fStationList->Sync(fSettings->Stations);
++				fSettings->Stations->Save();
++			} else {
++				BString msg;
++				msg.SetToFormat(B_TRANSLATE("Station %s did not respond correctly and "
++											"could not be added"),
++					station->Name()->String());
++				(new BAlert(B_TRANSLATE("Add station failed"), msg, B_TRANSLATE("OK")))->Go();
+ 			}
+ 
+ 			break;
