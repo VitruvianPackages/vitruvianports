@@ -1,0 +1,27 @@
+Description: Find icon themes in /usr/share/icons, default to breeze.
+Author: Numerio <b.vitruvio@gmail.com>
+Origin: vendor
+
+diff --git a/src/platform/qhaikutheme.cpp b/src/platform/qhaikutheme.cpp
+index 056a297..94621e9 100644
+--- a/src/platform/qhaikutheme.cpp
++++ b/src/platform/qhaikutheme.cpp
+@@ -184,14 +184,16 @@ QVariant QHaikuTheme::themeHint(ThemeHint hint) const
+ 
+ 	switch (hint) {
+ 	case QPlatformTheme::SystemIconThemeName:
+-		return QVariant(settings.value("icons_iconset", "haiku").toString());
++		return QVariant(settings.value("icons_iconset", "breeze").toString());
+     case QPlatformTheme::SystemIconFallbackThemeName:
+-        return QVariant(QString(QStringLiteral("breeze")));
++        return QVariant(QString(QStringLiteral("hicolor")));
+     case QPlatformTheme::IconThemeSearchPaths:
+     	{
+     		QStringList paths;
+     		paths << "/system/data/icons";
+     		paths << "/boot/home/config/non-packaged/data/icons";
++    		paths << "/usr/share/icons";
++    		paths << "/usr/local/share/icons";
+         	return paths;
+     	}
+     case QPlatformTheme::DialogButtonBoxButtonsHaveIcons:

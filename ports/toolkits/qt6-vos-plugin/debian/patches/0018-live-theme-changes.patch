@@ -1,0 +1,98 @@
+Description: Follow colour and font preference changes live, report the colour scheme.
+Author: Numerio <b.vitruvio@gmail.com>
+Origin: vendor
+
+diff --git a/src/platform/qhaikutheme.cpp b/src/platform/qhaikutheme.cpp
+index 056a297..0bc8a53 100644
+--- a/src/platform/qhaikutheme.cpp
++++ b/src/platform/qhaikutheme.cpp
+@@ -138,6 +138,20 @@ QHaikuTheme::~QHaikuTheme()
+     qDeleteAll(m_fonts);
+ }
+ 
++void QHaikuTheme::refresh()
++{
++	nativeColorSettings(m_defaultPalette);
++	qDeleteAll(m_fonts);
++	m_fonts.clear();
++}
++
++Qt::ColorScheme QHaikuTheme::colorScheme() const
++{
++	rgb_color c = ui_color(B_PANEL_BACKGROUND_COLOR);
++	int luma = (c.red * 299 + c.green * 587 + c.blue * 114) / 1000;
++	return luma < 128 ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light;
++}
++
+ bool QHaikuTheme::usePlatformNativeDialog(DialogType type) const
+ {
+ 	QSettings settings(QT_SETTINGS_FILENAME, QSettings::NativeFormat);
+diff --git a/src/platform/qhaikutheme.h b/src/platform/qhaikutheme.h
+index b45fa7a..4f7a648 100644
+--- a/src/platform/qhaikutheme.h
++++ b/src/platform/qhaikutheme.h
+@@ -72,6 +72,8 @@ public:
+     const QFont *font(Font type = SystemFont) const override;
+ 
+     const QPalette *palette(Palette type = SystemPalette) const override;
++    void refresh();
++    Qt::ColorScheme colorScheme() const override;
+ 
+     virtual QPixmap standardPixmap(StandardPixmap sp, const QSizeF &size) const override;
+     virtual QIcon fileIcon(const QFileInfo &fileInfo, QPlatformTheme::IconOptions iconOptions = {}) const override;
+diff --git a/src/platform/qhaikuwindow.cpp b/src/platform/qhaikuwindow.cpp
+index 326558d..056b50e 100644
+--- a/src/platform/qhaikuwindow.cpp
++++ b/src/platform/qhaikuwindow.cpp
+@@ -41,6 +41,7 @@
+ #include "qhaikuwindow.h"
+ #include "qhaikukeymap.h"
+ #include "qhaikusettings.h"
++#include "qhaikutheme.h"
+ 
+ #include <private/qguiapplication_p.h>
+ #include <private/qwindow_p.h>
+@@ -63,6 +64,8 @@
+ 
+ #include <qdebug.h>
+ 
++#include <atomic>
++
+ QT_BEGIN_NAMESPACE
+ 
+ // Vitruvian's input_server delivers raw evdev codes in B_KEY_DOWN's "key"
+@@ -261,6 +264,22 @@ void QtHaikuWindow::DispatchMessage(BMessage *msg, BHandler *handler)
+ }
+ 
+ 
++// Every window gets the update; refresh the theme once, on the Qt thread.
++static std::atomic<bool> sThemeRefreshPending{false};
++
++static void scheduleThemeRefresh()
++{
++	if (sThemeRefreshPending.exchange(true))
++		return;
++	QMetaObject::invokeMethod(QCoreApplication::instance(), [] {
++		sThemeRefreshPending = false;
++		if (QHaikuTheme* theme = static_cast<QHaikuTheme*>(QGuiApplicationPrivate::platformTheme()))
++			theme->refresh();
++		QWindowSystemInterface::handleThemeChange<QWindowSystemInterface::SynchronousDelivery>();
++	}, Qt::QueuedConnection);
++}
++
++
+ void QtHaikuWindow::MessageReceived(BMessage* msg)
+ {
+ 	if (msg->WasDropped()) {
+@@ -314,6 +333,11 @@ void QtHaikuWindow::MessageReceived(BMessage* msg)
+ 					-shift_x * 120, Qt::Horizontal, fView->hostToQtModifiers(modifiers()));
+ 			 break;
+ 		}
++		case B_COLORS_UPDATED:
++		case B_FONTS_UPDATED:
++			scheduleThemeRefresh();
++			BWindow::MessageReceived(msg);
++			break;
+ 	default:
+ 		BWindow::MessageReceived(msg);
+ 		break;

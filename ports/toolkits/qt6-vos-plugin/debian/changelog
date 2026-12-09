@@ -1,3 +1,9 @@
+qt6-vos-plugin (0.0+git20251228-4) unstable; urgency=medium
+
+  * Icon themes from /usr/share/icons with breeze by default; live colour and font changes.
+
+ -- The Vitruvian Project <packages@v-os.dev>  Wed, 09 Dec 2026 12:00:00 +0000
+
 qt6-vos-plugin (0.0+git20251228-3) unstable; urgency=medium
 
   * Mouse button transitions, held-key and modifier tracking, popup closing, non-blocking message dialog.
