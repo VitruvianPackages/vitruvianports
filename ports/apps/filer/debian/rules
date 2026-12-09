@@ -1,3 +1,17 @@
 #!/usr/bin/make -f
+
+# Link as a shared object that is still executable, so the Deskbar can load the replicant.
+export VOS_RUNNABLE_ADDON := 1
+include /usr/share/dh-vos/runnable-addon.mk
+
 %:
 	dh $@ --with vos --buildsystem=vos_makefile_engine
+
+# AutoFiler has its own makefile.
+override_dh_auto_build:
+	dh_auto_build
+	dh_auto_build -- -f Makefile_AutoFiler
+
+override_dh_auto_install:
+	dh_auto_install
+	install -D -m 0755 obj/AutoFiler debian/filer/system/apps/AutoFiler
