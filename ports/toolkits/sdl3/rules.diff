@@ -12,7 +12,8 @@
 +++ b/debian/rules
 @@ -97,6 +97,16 @@
  	sed -i -e 's/^const uint32_t/static &/' src/render/vulkan/VULKAN_*.h
- 	dh_auto_configure -- $(confflags)
+-	dh_auto_configure -- $(confflags)
++	dh_auto_configure -- $(confflags) -DCMAKE_SUPPRESS_REGENERATION=ON
  
 +# The tests link libbe, which needs the V\OS kernel interface.
 +override_dh_auto_test:
