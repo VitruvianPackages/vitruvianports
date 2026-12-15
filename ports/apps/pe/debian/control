@@ -1,0 +1,18 @@
+Source: pe
+Section: editors
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, bison, flex, libpcre2-dev, pkgconf
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/Pe
+
+Package: pe
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: programmer's text editor for V\OS
+ Pe is the programmer's editor of BeOS and Haiku, by Maarten Hekkelman:
+ syntax highlighting and a function menu for many languages, regular
+ expression search and replace, grep, diff, projects of Makefiles and
+ Jamfiles, and extensions. It is installed in /system/apps/Pe with its
+ language add-ons, extensions and documentation.

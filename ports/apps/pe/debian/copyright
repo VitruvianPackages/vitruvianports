@@ -1,0 +1,17 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Pe
+Source: https://github.com/HaikuArchives/Pe
+
+Files: *
+Copyright: 1996-2002 Maarten Hekkelman
+License: Pe
+ Pe has been released as open source under a BSD style license.
+ .
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the conditions of the
+ licence granted by the author, Maarten Hekkelman, are met. See License.txt
+ in the source for the text the author gave.
+
+Files: compat-vitruvian/* addons.mk gen-addons.py Makefile.vitruvian debian/*
+Copyright: 2026 ablyssx74
+License: Pe

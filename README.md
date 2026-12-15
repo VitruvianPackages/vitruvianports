@@ -150,6 +150,7 @@ header: `Description` (a short subject, then the reason), `Author`,
 | netpulse | Network activity tray monitor for V\OS |
 | opentargetfolder | Open-target-folder Tracker add-on for V\OS |
 | paladin | Project-based IDE for writing V\OS applications |
+| pe | Programmer's text editor for V\OS |
 | pecorename | Batch file renamer for V\OS |
 | ponpokodiff | Two-file visual diff viewer for V\OS |
 | rename | Batch-rename Tracker add-on for V\OS |
