@@ -1,0 +1,1039 @@
+Description: Add a Makefile and compatibility headers for building on V\OS
+ Pe builds with Jam and the Haiku tool chain. Makefile.vitruvian builds rez
+ (bison and flex), the resources, libhekkel.so, Pe and the language and
+ extension add-ons with Make, gcc and the V\OS buildtools. addons.mk holds
+ the rules for the add-ons and is generated from the Jamfiles by
+ gen-addons.py. compat-vitruvian/ has: a PCRE 1 API over PCRE2 (Debian has
+ no PCRE 1), a Haiku-like strdup that takes NULL (Pe relies on it, glibc's
+ crashes), and stubs for the Haiku mail, NetPositive and Tracker private
+ headers.
+Author: ablyssx74 <noreply@users.noreply.github.com>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-15
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+---
+diff --git a/Makefile.vitruvian b/Makefile.vitruvian
+new file mode 100644
+index 0000000..0f2635c
+--- /dev/null
++++ b/Makefile.vitruvian
+@@ -0,0 +1,74 @@
++# Pe on Vitruvian: make -f Makefile.vitruvian (then ./package-vitruvian.sh). The Jam build of Haiku is not used: rez (the
++# resource compiler of Pe) is built first, then the resources, libhekkel, Pe, and its language and extension add-ons.
++# Needs bison, flex, libpcre2-dev.
++OUT := out-vitruvian
++VOSFLAGS := $$(pkg-config --cflags vos)
++VOSLIBS := $$(pkg-config --libs vos) -lbe
++CXXFLAGS = -std=c++17 -O2 -Wall -Wno-multichar -Wno-sign-compare -Wno-overloaded-virtual -Wno-unknown-pragmas -Wno-format \
++	-fpermissive -fPIC -DPE_VITRUVIAN -D__HAIKU__ -DBONE_BUILD -include compat-vitruvian/pe_compat.h -Icompat-vitruvian -ISources $(VOSFLAGS)
++
++LIBSRC := HAppResFile.cpp HButtonBar.cpp HColorControl.cpp HColorPicker2.cpp HColorUtils.cpp HDialog.cpp HDialogViews.cpp \
++	HError.cpp HHelpWindow.cpp HLazyObject.cpp HPreferences.cpp HStream.cpp HTabSheet.cpp MAlert.cpp MTextAddOn.cpp MThread.cpp
++APPSRC := CCharObject.cpp CDiff.cpp CDiffWindow.cpp CDoc.cpp CDocIO.cpp CDocWindow.cpp CFilterChoiceDialog.cpp CFindDialog.cpp \
++	CFtpDialog.cpp CFtpListItem.cpp CFtpStream.cpp CGlossary.cpp CGoToLine.cpp CGrepBox.cpp CHtmlBar.cpp CInfoDialog.cpp \
++	CKeyCapturer.cpp CKeyMapper.cpp CLanguageInterface.cpp CLanguageAddOn.cpp CLineObject.cpp CListBox.cpp CLogin.cpp \
++	CMenuItem.cpp CMessageItem.cpp CMimeBox.cpp COpenSelection.cpp CPathsBox.cpp CPrefsDialog.cpp CProjectFile.cpp \
++	CProjectJamFile.cpp CProjectMakeFile.cpp CProjectRoster.cpp CRegex.cpp CStdErrBox.cpp CStdErrParser.cpp CUrlOpener.cpp \
++	CFontStyle.cpp Editorconfig.cpp MTextAddOnImpl.cpp PAbout.cpp PAddOn.cpp PApp.cpp PCmd.cpp PDoc.cpp PErrorWindow.cpp \
++	PFindFunctionDialog.cpp PGlossyWindow.cpp PGroupWindow.cpp PItalicMenuItem.cpp PJumpToProcedure.cpp PKeyDownFilter.cpp \
++	PLongAction.cpp PMessageWindow.cpp PProjectWindow.cpp PScrollBar.cpp PSplitter.cpp PStatus.cpp PText.cpp PTextBuffer.cpp \
++	PToolBar.cpp PTypeAHeadList.cpp Sstdio.cpp utf-support.cpp Utils.cpp
++RESRC := Bindings Cursor Dialog-Colorpicker Dialog-FontTabs Dialog-Ftp Dialog-Info Dialog-Login Dialog-Open Dialog-Preferences \
++	Dialog-Wrap HtmlPalette Icons Menus MimeInfo Now ToolBarIcons ToolBars UTF-Mappings UTF-Tables WordBreakTable
++
++LIBOBJ := $(addprefix $(OUT)/lib/,$(LIBSRC:.cpp=.o))
++APPOBJ := $(addprefix $(OUT)/app/,$(APPSRC:.cpp=.o))
++RSRC := $(addprefix $(OUT)/res/,$(addsuffix .rsrc,$(RESRC)))
++
++.DEFAULT_GOAL := all
++include addons.mk
++
++all: $(OUT)/Pe $(LANGUAGES) $(EXTENSIONS)
++
++# ---- rez
++REZOBJ := $(addprefix $(OUT)/rez/,RState.o SymbolTable.o rez.o REval.o RElem.o rez_parser.o rez_scanner.o)
++
++$(OUT)/rez/rez_parser.cpp: rez/Sources/rez_parser.y
++	mkdir -p $(OUT)/rez
++	bison --defines=$(OUT)/rez/rez_parser.cpp.h -o $@ $<
++
++$(OUT)/rez/rez_scanner.cpp: rez/Sources/rez_scanner.l $(OUT)/rez/rez_parser.cpp
++	flex -i -o $@ $<
++
++$(OUT)/rez/%.o: rez/Sources/%.cpp $(OUT)/rez/rez_parser.cpp
++	$(CXX) $(CXXFLAGS) -Wno-uninitialized -Wno-unused -Irez/Sources -I$(OUT)/rez -c $< -o $@
++
++$(OUT)/rez/%.o: $(OUT)/rez/%.cpp
++	$(CXX) $(CXXFLAGS) -Wno-uninitialized -Wno-unused -Irez/Sources -I$(OUT)/rez -c $< -o $@
++
++$(OUT)/rez/rez: $(REZOBJ)
++	$(CXX) -o $@ $(REZOBJ) $(VOSLIBS)
++
++# ---- resources
++$(OUT)/res/%.rsrc: Resources/%.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/res
++	gcc -E -x c -ISources -IResources -o $(OUT)/res/$*.i $<
++	$(OUT)/rez/rez -t -ISources -IResources -o $@ $(OUT)/res/$*.i
++
++# ---- libhekkel and Pe
++$(OUT)/lib/%.o: Sources/%.cpp
++	mkdir -p $(OUT)/lib
++	$(CXX) $(CXXFLAGS) -DH_BUILDING_LIBHEKKEL -c $< -o $@
++
++$(OUT)/app/%.o: Sources/%.cpp
++	mkdir -p $(OUT)/app
++	$(CXX) $(CXXFLAGS) -c $< -o $@
++
++$(OUT)/libhekkel.so: $(LIBOBJ)
++	$(CXX) -shared -o $@ $(LIBOBJ) $(VOSLIBS)
++
++$(OUT)/Pe: $(APPOBJ) $(OUT)/libhekkel.so $(RSRC)
++	$(CXX) -rdynamic -o $@ $(APPOBJ) -L$(OUT) -Wl,-rpath,'$$ORIGIN' -lhekkel $(VOSLIBS) -ltracker -ltextencoding -lpcre2-8
++	xres -o $@ $(RSRC)
++
++.PHONY: all
+diff --git a/addons.mk b/addons.mk
+new file mode 100644
+index 0000000..de091bc
+--- /dev/null
++++ b/addons.mk
+@@ -0,0 +1,638 @@
++# generated by gen-addons.py: the language and extension add-ons of Pe
++
++LANGUAGES := $(OUT)/Languages/AntlrExt $(OUT)/Languages/AsmExt $(OUT)/Languages/CMakeExt $(OUT)/Languages/CppExt $(OUT)/Languages/DExt $(OUT)/Languages/DiffExt $(OUT)/Languages/HtmlExt $(OUT)/Languages/HtmlJSExt $(OUT)/Languages/HtmlCssJsPhpExt $(OUT)/Languages/JamExt $(OUT)/Languages/JavaExt $(OUT)/Languages/LoutExt $(OUT)/Languages/LuaExt $(OUT)/Languages/MathematicaExt $(OUT)/Languages/OberonExt $(OUT)/Languages/PascalExt $(OUT)/Languages/PerlExt $(OUT)/Languages/PythonExt $(OUT)/Languages/RecipeExt $(OUT)/Languages/RezExt $(OUT)/Languages/RubyExt $(OUT)/Languages/RustExt $(OUT)/Languages/ShellExt $(OUT)/Languages/SQLExt $(OUT)/Languages/TexExt $(OUT)/Languages/XMLExt
++EXTENSIONS := $(OUT)/Extensions/PrefixLines $(OUT)/Extensions/BeBookFetch $(OUT)/Extensions/BeHappy $(OUT)/Extensions/Copy\ lines\ containing $(OUT)/Extensions/Cut\ lines\ containing $(OUT)/Extensions/Expand\ tabs $(OUT)/Extensions/Replace\ as\ tabs $(OUT)/Extensions/HeaderGuard $(OUT)/Extensions/HeaderHeader $(OUT)/Extensions/ImageToC $(OUT)/Extensions/Pipe $(OUT)/Extensions/HTMLImage $(OUT)/Extensions/HTMLAnchor $(OUT)/Extensions/ROT13 $(OUT)/Extensions/drieuxCaps $(OUT)/Extensions/WebPaste
++
++$(OUT)/Languages/AntlrExt: $(OUT)/lang/Antlr_Language.o $(OUT)/lang/Antlr_Popup.o $(OUT)/langres/keywords.g.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Antlr_Language.o $(OUT)/lang/Antlr_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.g.rsrc
++
++
++$(OUT)/Languages/AsmExt: $(OUT)/lang/Asm_Language.o $(OUT)/langres/keywords.asm.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Asm_Language.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.asm.rsrc
++
++
++$(OUT)/Languages/CMakeExt: $(OUT)/lang/CMake_Language.o $(OUT)/langres/keywords.cmake.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/CMake_Language.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.cmake.rsrc
++
++
++$(OUT)/Languages/CppExt: $(OUT)/lang/Cpp_Language.o $(OUT)/lang/Cpp_Popup.o $(OUT)/langres/keywords.cpp.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Cpp_Language.o $(OUT)/lang/Cpp_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.cpp.rsrc
++
++
++$(OUT)/Languages/DExt: $(OUT)/lang/D_Language.o $(OUT)/lang/D_Popup.o $(OUT)/langres/keywords.d.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/D_Language.o $(OUT)/lang/D_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.d.rsrc
++
++
++$(OUT)/Languages/DiffExt: $(OUT)/lang/Diff_Language.o $(OUT)/langres/keywords.diff.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Diff_Language.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.diff.rsrc
++
++
++$(OUT)/Languages/HtmlExt: $(OUT)/lang/Html_Language.o $(OUT)/lang/Html_Popup.o $(OUT)/langres/keywords.html.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Html_Language.o $(OUT)/lang/Html_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.html.rsrc
++
++
++$(OUT)/Languages/HtmlJSExt: $(OUT)/lang/HtmlJs_Language.o $(OUT)/lang/HtmlJs_Popup.o $(OUT)/langres/keywords.html-js.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/HtmlJs_Language.o $(OUT)/lang/HtmlJs_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.html-js.rsrc
++
++
++$(OUT)/Languages/HtmlCssJsPhpExt: $(OUT)/lang/HtmlCssJsPhp_Language.o $(OUT)/lang/HtmlCssJsPhp_Popup.o $(OUT)/langres/keywords.html-css-js-php.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/HtmlCssJsPhp_Language.o $(OUT)/lang/HtmlCssJsPhp_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.html-css-js-php.rsrc
++
++
++$(OUT)/Languages/JamExt: $(OUT)/lang/Jam_Language.o $(OUT)/langres/keywords.jam.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Jam_Language.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.jam.rsrc
++
++
++$(OUT)/Languages/JavaExt: $(OUT)/lang/Java_Language.o $(OUT)/lang/Java_Popup.o $(OUT)/langres/keywords.java.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Java_Language.o $(OUT)/lang/Java_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.java.rsrc
++
++
++$(OUT)/Languages/LoutExt: $(OUT)/lang/Lout_Language.o $(OUT)/lang/Lout_Popup.o $(OUT)/langres/keywords.lt.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Lout_Language.o $(OUT)/lang/Lout_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.lt.rsrc
++
++
++$(OUT)/Languages/LuaExt: $(OUT)/lang/Lua_Language.o $(OUT)/lang/Lua_Popup.o $(OUT)/langres/keywords.lua.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Lua_Language.o $(OUT)/lang/Lua_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.lua.rsrc
++
++
++$(OUT)/Languages/MathematicaExt: $(OUT)/lang/Mathematica_Language.o $(OUT)/lang/Mathematica_Popup.o $(OUT)/langres/keywords.m.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Mathematica_Language.o $(OUT)/lang/Mathematica_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.m.rsrc
++
++
++$(OUT)/Languages/OberonExt: $(OUT)/lang/Oberon_Language.o $(OUT)/lang/Oberon_Popup.o $(OUT)/langres/keywords.ob2.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Oberon_Language.o $(OUT)/lang/Oberon_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.ob2.rsrc
++
++
++$(OUT)/Languages/PascalExt: $(OUT)/lang/Pascal_Language.o $(OUT)/lang/Pascal_Popup.o $(OUT)/langres/keywords.pas.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Pascal_Language.o $(OUT)/lang/Pascal_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.pas.rsrc
++
++
++$(OUT)/Languages/PerlExt: $(OUT)/lang/Perl_Language.o $(OUT)/lang/Perl_Popup.o $(OUT)/langres/keywords.pl.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Perl_Language.o $(OUT)/lang/Perl_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.pl.rsrc
++
++
++$(OUT)/Languages/PythonExt: $(OUT)/lang/Python_Language.o $(OUT)/lang/Python_Popup.o $(OUT)/langres/keywords.py.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Python_Language.o $(OUT)/lang/Python_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.py.rsrc
++
++
++$(OUT)/Languages/RecipeExt: $(OUT)/lang/Recipe_Language.o $(OUT)/langres/keywords.recipe.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Recipe_Language.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.recipe.rsrc
++
++
++$(OUT)/Languages/RezExt: $(OUT)/lang/Rez_Language.o $(OUT)/lang/Rez_Popup.o $(OUT)/langres/keywords.rez.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Rez_Language.o $(OUT)/lang/Rez_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.rez.rsrc
++
++
++$(OUT)/Languages/RubyExt: $(OUT)/lang/Ruby_Language.o $(OUT)/langres/keywords.rb.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Ruby_Language.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.rb.rsrc
++
++
++$(OUT)/Languages/RustExt: $(OUT)/lang/Rust_Language.o $(OUT)/lang/Rust_Popup.o $(OUT)/langres/keywords.rs.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Rust_Language.o $(OUT)/lang/Rust_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.rs.rsrc
++
++
++$(OUT)/Languages/ShellExt: $(OUT)/lang/Shell_Language.o $(OUT)/langres/keywords.sh.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Shell_Language.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.sh.rsrc
++
++
++$(OUT)/Languages/SQLExt: $(OUT)/lang/Sql_Language.o $(OUT)/langres/keywords.sql.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Sql_Language.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.sql.rsrc
++
++
++$(OUT)/Languages/TexExt: $(OUT)/lang/Tex_Language.o $(OUT)/lang/Tex_Popup.o $(OUT)/langres/keywords.tex.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Tex_Language.o $(OUT)/lang/Tex_Popup.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.tex.rsrc
++
++
++$(OUT)/Languages/XMLExt: $(OUT)/lang/Xml_Language.o $(OUT)/langres/keywords.xml.rsrc
++	mkdir -p $(OUT)/Languages
++	$(CXX) -shared -o $@ $(OUT)/lang/Xml_Language.o $(VOSLIBS)
++	xres -o $@ $(OUT)/langres/keywords.xml.rsrc
++
++
++$(OUT)/Extensions/PrefixLines: $(OUT)/ext/PrefixLines/PrefixLines.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/PrefixLines/PrefixLines.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/PrefixLines/PrefixLines.o: Extensions/PrefixLines.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/ext/prefix.r.h: Extensions/prefix.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/ext
++	$(OUT)/rez/rez -h -ISources -IExtensions -o $@ $<
++
++$(OUT)/Extensions/BeBookFetch: $(OUT)/ext/BeBookFetch/BeBookFetch.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/BeBookFetch/BeBookFetch.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/BeBookFetch/BeBookFetch.o: Extensions/BeBookFetch.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/Extensions/BeHappy: $(OUT)/ext/BeHappy/BeHappy.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/BeHappy/BeHappy.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/BeHappy/BeHappy.o: Extensions/BeHappy.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/Extensions/Copy\ lines\ containing: $(OUT)/ext/Copy_lines_containing/CopyContaining.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/Copy_lines_containing/CopyContaining.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) -lpcre2-posix -lpcre2-8
++
++$(OUT)/ext/Copy_lines_containing/CopyContaining.o: Extensions/CopyContaining.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/ext/copycon.r.h: Extensions/copycon.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/ext
++	$(OUT)/rez/rez -h -ISources -IExtensions -o $@ $<
++
++$(OUT)/Extensions/Cut\ lines\ containing: $(OUT)/ext/Cut_lines_containing/CutContaining.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/Cut_lines_containing/CutContaining.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) -lpcre2-posix -lpcre2-8
++
++$(OUT)/ext/Cut_lines_containing/CutContaining.o: Extensions/CutContaining.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/Extensions/Expand\ tabs: $(OUT)/ext/Expand_tabs/ConvertTabs.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/Expand_tabs/ConvertTabs.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/Expand_tabs/ConvertTabs.o: Extensions/ConvertTabs.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/Extensions/Replace\ as\ tabs: $(OUT)/ext/Replace_as_tabs/ConvertTabs.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/Replace_as_tabs/ConvertTabs.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/Replace_as_tabs/ConvertTabs.o: Extensions/ConvertTabs.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/Extensions/HeaderGuard: $(OUT)/ext/HeaderGuard/HeaderGuard.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/HeaderGuard/HeaderGuard.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/HeaderGuard/HeaderGuard.o: Extensions/HeaderGuard.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/Extensions/HeaderHeader: $(OUT)/ext/HeaderHeader/HeaderHeader.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/HeaderHeader/HeaderHeader.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) -ltracker
++
++$(OUT)/ext/HeaderHeader/HeaderHeader.o: Extensions/HeaderHeader.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/Extensions/ImageToC: $(OUT)/ext/ImageToC/ImageToC.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/ImageToC/ImageToC.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) -ltranslation
++
++$(OUT)/ext/ImageToC/ImageToC.o: Extensions/ImageToC.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/Extensions/Pipe: $(OUT)/ext/Pipe/Pipe.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/Pipe/Pipe.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/Pipe/Pipe.o: Extensions/Pipe.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/ext/Pipe.dlog.r.h: Extensions/Pipe.dlog.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/ext
++	$(OUT)/rez/rez -h -ISources -IExtensions -o $@ $<
++
++$(OUT)/Extensions/HTMLImage: $(OUT)/ext/HTMLImage/HTMLImage.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/HTMLImage/HTMLImage.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/HTMLImage/HTMLImage.o: Extensions/HTMLImage.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/ext/HTMLImage.dlog.r.h: Extensions/HTMLImage.dlog.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/ext
++	$(OUT)/rez/rez -h -ISources -IExtensions -o $@ $<
++
++$(OUT)/Extensions/HTMLAnchor: $(OUT)/ext/HTMLAnchor/HTMLAnchor.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/HTMLAnchor/HTMLAnchor.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/HTMLAnchor/HTMLAnchor.o: Extensions/HTMLAnchor.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/ext/HTMLAnchor.dlog.r.h: Extensions/HTMLAnchor.dlog.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/ext
++	$(OUT)/rez/rez -h -ISources -IExtensions -o $@ $<
++
++$(OUT)/Extensions/ROT13: $(OUT)/ext/ROT13/ROT13.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/ROT13/ROT13.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/ROT13/ROT13.o: Extensions/ROT13.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/Extensions/drieuxCaps: $(OUT)/ext/drieuxCaps/drieuxCaps.o $(OUT)/ext/drieuxCaps/JRandom.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/drieuxCaps/drieuxCaps.o $(OUT)/ext/drieuxCaps/JRandom.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/drieuxCaps/drieuxCaps.o: Extensions/drieuxCaps.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/ext/drieuxCaps/JRandom.o: Extensions/JRandom.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/Extensions/WebPaste: $(OUT)/ext/WebPaste/WebPaste.o
++	mkdir -p $(OUT)/Extensions
++	$(CXX) -shared -o "$@" $(OUT)/ext/WebPaste/WebPaste.o -L$(OUT) -lhekkel -Wl,-rpath,'$$ORIGIN/..' $(VOSLIBS) 
++
++$(OUT)/ext/WebPaste/WebPaste.o: Extensions/WebPaste.cpp $(OUT)/ext/prefix.r.h $(OUT)/ext/copycon.r.h $(OUT)/ext/Pipe.dlog.r.h $(OUT)/ext/HTMLImage.dlog.r.h $(OUT)/ext/HTMLAnchor.dlog.r.h
++	mkdir -p $(dir $@)
++	$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"
++
++$(OUT)/lang/Antlr_Language.o: Languages/Sources/Antlr_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Antlr_Popup.o: Languages/Sources/Antlr_Popup.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Asm_Language.o: Languages/Sources/Asm_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/CMake_Language.o: Languages/Sources/CMake_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Cpp_Language.o: Languages/Sources/Cpp_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Cpp_Popup.o: Languages/Sources/Cpp_Popup.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/D_Language.o: Languages/Sources/D_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/D_Popup.o: Languages/Sources/D_Popup.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Diff_Language.o: Languages/Sources/Diff_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Html_Language.o: Languages/Sources/Html_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Html_Popup.o: Languages/Sources/Html_Popup.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/HtmlJs_Language.o: Languages/Sources/HtmlJs_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/HtmlJs_Popup.o: Languages/Sources/HtmlJs_Popup.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/HtmlCssJsPhp_Language.o: Languages/Sources/HtmlCssJsPhp_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/HtmlCssJsPhp_Popup.o: Languages/Sources/HtmlCssJsPhp_Popup.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Jam_Language.o: Languages/Sources/Jam_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Java_Language.o: Languages/Sources/Java_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Java_Popup.cpp: Languages/Sources/Java_Popup.l
++	mkdir -p $(OUT)/lang
++	flex -i -o $@ $<
++
++$(OUT)/lang/Java_Popup.o: $(OUT)/lang/Java_Popup.cpp
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Lout_Language.o: Languages/Sources/Lout_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Lout_Popup.cpp: Languages/Sources/Lout_Popup.l
++	mkdir -p $(OUT)/lang
++	flex -i -o $@ $<
++
++$(OUT)/lang/Lout_Popup.o: $(OUT)/lang/Lout_Popup.cpp
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Lua_Language.o: Languages/Sources/Lua_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Lua_Popup.o: Languages/Sources/Lua_Popup.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Mathematica_Language.o: Languages/Sources/Mathematica_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Mathematica_Popup.cpp: Languages/Sources/Mathematica_Popup.l
++	mkdir -p $(OUT)/lang
++	flex -i -o $@ $<
++
++$(OUT)/lang/Mathematica_Popup.o: $(OUT)/lang/Mathematica_Popup.cpp
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Oberon_Language.o: Languages/Sources/Oberon_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Oberon_Popup.cpp: Languages/Sources/Oberon_Popup.l
++	mkdir -p $(OUT)/lang
++	flex -i -o $@ $<
++
++$(OUT)/lang/Oberon_Popup.o: $(OUT)/lang/Oberon_Popup.cpp
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Pascal_Language.o: Languages/Sources/Pascal_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Pascal_Popup.o: Languages/Sources/Pascal_Popup.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Perl_Language.o: Languages/Sources/Perl_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Perl_Popup.cpp: Languages/Sources/Perl_Popup.l
++	mkdir -p $(OUT)/lang
++	flex -i -o $@ $<
++
++$(OUT)/lang/Perl_Popup.o: $(OUT)/lang/Perl_Popup.cpp
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Python_Language.o: Languages/Sources/Python_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Python_Popup.cpp: Languages/Sources/Python_Popup.l
++	mkdir -p $(OUT)/lang
++	flex -i -o $@ $<
++
++$(OUT)/lang/Python_Popup.o: $(OUT)/lang/Python_Popup.cpp
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Recipe_Language.o: Languages/Sources/Recipe_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Rez_Language.o: Languages/Sources/Rez_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Rez_Popup.cpp: Languages/Sources/Rez_Popup.l
++	mkdir -p $(OUT)/lang
++	flex -i -o $@ $<
++
++$(OUT)/lang/Rez_Popup.o: $(OUT)/lang/Rez_Popup.cpp
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Ruby_Language.o: Languages/Sources/Ruby_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Rust_Language.o: Languages/Sources/Rust_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Rust_Popup.o: Languages/Sources/Rust_Popup.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Shell_Language.o: Languages/Sources/Shell_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Sql_Language.o: Languages/Sources/Sql_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Tex_Language.o: Languages/Sources/Tex_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Tex_Popup.cpp: Languages/Sources/Tex_Popup.l
++	mkdir -p $(OUT)/lang
++	flex -i -o $@ $<
++
++$(OUT)/lang/Tex_Popup.o: $(OUT)/lang/Tex_Popup.cpp
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/lang/Xml_Language.o: Languages/Sources/Xml_Language.cpp
++	mkdir -p $(OUT)/lang
++	$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@
++
++$(OUT)/langres/keywords.asm.rsrc: Languages/Resources/keywords.asm.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.asm.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.asm.rsrc.i
++
++$(OUT)/langres/keywords.cmake.rsrc: Languages/Resources/keywords.cmake.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.cmake.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.cmake.rsrc.i
++
++$(OUT)/langres/keywords.cpp.rsrc: Languages/Resources/keywords.cpp.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.cpp.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.cpp.rsrc.i
++
++$(OUT)/langres/keywords.d.rsrc: Languages/Resources/keywords.d.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.d.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.d.rsrc.i
++
++$(OUT)/langres/keywords.diff.rsrc: Languages/Resources/keywords.diff.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.diff.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.diff.rsrc.i
++
++$(OUT)/langres/keywords.g.rsrc: Languages/Resources/keywords.g.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.g.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.g.rsrc.i
++
++$(OUT)/langres/keywords.html-css-js-php.rsrc: Languages/Resources/keywords.html-css-js-php.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.html-css-js-php.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.html-css-js-php.rsrc.i
++
++$(OUT)/langres/keywords.html-js.rsrc: Languages/Resources/keywords.html-js.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.html-js.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.html-js.rsrc.i
++
++$(OUT)/langres/keywords.html.rsrc: Languages/Resources/keywords.html.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.html.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.html.rsrc.i
++
++$(OUT)/langres/keywords.jam.rsrc: Languages/Resources/keywords.jam.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.jam.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.jam.rsrc.i
++
++$(OUT)/langres/keywords.java.rsrc: Languages/Resources/keywords.java.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.java.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.java.rsrc.i
++
++$(OUT)/langres/keywords.lt.rsrc: Languages/Resources/keywords.lt.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.lt.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.lt.rsrc.i
++
++$(OUT)/langres/keywords.lua.rsrc: Languages/Resources/keywords.lua.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.lua.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.lua.rsrc.i
++
++$(OUT)/langres/keywords.m.rsrc: Languages/Resources/keywords.m.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.m.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.m.rsrc.i
++
++$(OUT)/langres/keywords.ob2.rsrc: Languages/Resources/keywords.ob2.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.ob2.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.ob2.rsrc.i
++
++$(OUT)/langres/keywords.pas.rsrc: Languages/Resources/keywords.pas.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.pas.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.pas.rsrc.i
++
++$(OUT)/langres/keywords.pl.rsrc: Languages/Resources/keywords.pl.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.pl.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.pl.rsrc.i
++
++$(OUT)/langres/keywords.py.rsrc: Languages/Resources/keywords.py.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.py.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.py.rsrc.i
++
++$(OUT)/langres/keywords.rb.rsrc: Languages/Resources/keywords.rb.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.rb.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.rb.rsrc.i
++
++$(OUT)/langres/keywords.recipe.rsrc: Languages/Resources/keywords.recipe.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.recipe.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.recipe.rsrc.i
++
++$(OUT)/langres/keywords.rez.rsrc: Languages/Resources/keywords.rez.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.rez.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.rez.rsrc.i
++
++$(OUT)/langres/keywords.rs.rsrc: Languages/Resources/keywords.rs.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.rs.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.rs.rsrc.i
++
++$(OUT)/langres/keywords.sh.rsrc: Languages/Resources/keywords.sh.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.sh.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.sh.rsrc.i
++
++$(OUT)/langres/keywords.sql.rsrc: Languages/Resources/keywords.sql.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.sql.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.sql.rsrc.i
++
++$(OUT)/langres/keywords.tex.rsrc: Languages/Resources/keywords.tex.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.tex.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.tex.rsrc.i
++
++$(OUT)/langres/keywords.xml.rsrc: Languages/Resources/keywords.xml.r $(OUT)/rez/rez
++	mkdir -p $(OUT)/langres
++	gcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/keywords.xml.rsrc.i $<
++	$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/keywords.xml.rsrc.i
+diff --git a/compat-vitruvian/DirMenu.h b/compat-vitruvian/DirMenu.h
+new file mode 100644
+index 0000000..771431b
+--- /dev/null
++++ b/compat-vitruvian/DirMenu.h
+@@ -0,0 +1,52 @@
++// A pop-up menu of the folders from a file's folder up to the root; choosing one sends its entry_ref to a target (Tracker, to
++// open it). Haiku's own is a private part of its Tracker kit.
++#ifndef PE_COMPAT_DIRMENU_H
++#define PE_COMPAT_DIRMENU_H
++
++#include <Entry.h>
++#include <Menu.h>
++#include <MenuItem.h>
++#include <Message.h>
++#include <Messenger.h>
++#include <PopUpMenu.h>
++#include <Window.h>
++
++namespace BPrivate {
++
++class BDirMenu : public BPopUpMenu {
++public:
++	BDirMenu(BMenu*, BMessenger target, uint32 what)
++		:
++		BPopUpMenu("directories", false, false),
++		fTarget(target),
++		fWhat(what)
++	{
++	}
++
++	void Populate(const BEntry* start, BWindow*, bool, bool, bool, bool, bool)
++	{
++		BEntry entry(*start);
++		BEntry parent;
++		while (entry.GetParent(&parent) == B_OK) {
++			entry_ref ref;
++			if (parent.GetRef(&ref) != B_OK)
++				break;
++			BMessage* message = new BMessage(fWhat);
++			message->AddRef("refs", &ref);
++			BMenuItem* item = new BMenuItem(ref.name, message);
++			item->SetTarget(fTarget);
++			AddItem(item);
++			entry = parent;
++		}
++	}
++
++private:
++	BMessenger fTarget;
++	uint32 fWhat;
++};
++
++}	// namespace BPrivate
++
++using BPrivate::BDirMenu;
++
++#endif
+diff --git a/compat-vitruvian/E-mail.h b/compat-vitruvian/E-mail.h
+new file mode 100644
+index 0000000..847f737
+--- /dev/null
++++ b/compat-vitruvian/E-mail.h
+@@ -0,0 +1,16 @@
++// What Pe takes from Haiku's mail kit: the address and name of the first mail account, for the password of an anonymous FTP
++// login and the "$name$" of a glossary. Vitruvian has no mail kit, so there is no account.
++#ifndef PE_COMPAT_EMAIL_H
++#define PE_COMPAT_EMAIL_H
++
++#include <SupportDefs.h>
++
++struct mail_pop_account {
++	char real_name[128];
++	char reply_to[128];
++};
++
++static inline int32 count_pop_accounts() { return 0; }
++static inline status_t get_pop_account(mail_pop_account*, int32 = 0) { return B_ERROR; }
++
++#endif
+diff --git a/compat-vitruvian/be_apps/NetPositive/NetPositive.h b/compat-vitruvian/be_apps/NetPositive/NetPositive.h
+new file mode 100644
+index 0000000..b2996c4
+--- /dev/null
++++ b/compat-vitruvian/be_apps/NetPositive/NetPositive.h
+@@ -0,0 +1 @@
++// (Haiku has this header for NetPositive's messages; Pe opens web addresses through the roster, and needs nothing from it.)
+diff --git a/compat-vitruvian/pcre.h b/compat-vitruvian/pcre.h
+new file mode 100644
+index 0000000..665a4e7
+--- /dev/null
++++ b/compat-vitruvian/pcre.h
+@@ -0,0 +1,73 @@
++// The old PCRE (the one Haiku has) interface Pe uses, over PCRE2 (Debian has no PCRE 1 any more).
++#ifndef PE_COMPAT_PCRE_H
++#define PE_COMPAT_PCRE_H
++
++#define PCRE2_CODE_UNIT_WIDTH 8
++#include <pcre2.h>
++#include <stdlib.h>
++#include <string.h>
++
++typedef pcre2_code pcre;
++typedef void pcre_extra;
++
++#define PCRE_ERROR_NOMATCH PCRE2_ERROR_NOMATCH
++#define PCRE_NOTBOL PCRE2_NOTBOL
++#define PCRE_NOTEOL PCRE2_NOTEOL
++#define PCRE_MULTILINE PCRE2_MULTILINE
++#define PCRE_CASELESS PCRE2_CASELESS
++#define PCRE_UTF8 PCRE2_UTF
++#define PCRE_UTF PCRE2_UTF
++#define PCRE_INFO_CAPTURECOUNT 2
++
++static inline pcre*
++pcre_compile(const char* pattern, int options, const char** errorText, int* errorOffset, const unsigned char*)
++{
++	static char message[256];
++	int code = 0;
++	PCRE2_SIZE offset = 0;
++	pcre* result = pcre2_compile((PCRE2_SPTR)pattern, PCRE2_ZERO_TERMINATED, (uint32_t)options, &code, &offset, NULL);
++	if (result == NULL) {
++		pcre2_get_error_message(code, (PCRE2_UCHAR*)message, sizeof(message));
++		*errorText = message;
++		*errorOffset = (int)offset;
++	}
++	return result;
++}
++
++static inline int
++pcre_fullinfo(const pcre* code, const pcre_extra*, int what, void* where)
++{
++	if (what != PCRE_INFO_CAPTURECOUNT)
++		return -1;
++	uint32_t count = 0;
++	int result = pcre2_pattern_info(code, PCRE2_INFO_CAPTURECOUNT, &count);
++	*(int*)where = (int)count;
++	return result;
++}
++
++// vectorSize is a multiple of 3, as in PCRE 1; the pairs of offsets come first
++static inline int
++pcre_exec(const pcre* code, const pcre_extra*, const char* subject, int length, int offset, int options, int* vector,
++	int vectorSize)
++{
++	pcre2_match_data* data = pcre2_match_data_create_from_pattern(code, NULL);
++	if (data == NULL)
++		return -1;
++	int result = pcre2_match(code, (PCRE2_SPTR)subject, (PCRE2_SIZE)length, (PCRE2_SIZE)offset, (uint32_t)options, data,
++		NULL);
++	if (result > 0) {
++		const PCRE2_SIZE* found = pcre2_get_ovector_pointer(data);
++		for (int i = 0; i < result * 2 && i < vectorSize; i++)
++			vector[i] = (int)found[i];
++	}
++	pcre2_match_data_free(data);
++	return result;
++}
++
++static inline void
++pcre_free(void* code)
++{
++	pcre2_code_free((pcre2_code*)code);
++}
++
++#endif
+diff --git a/compat-vitruvian/pcreposix.h b/compat-vitruvian/pcreposix.h
+new file mode 100644
+index 0000000..f40a32a
+--- /dev/null
++++ b/compat-vitruvian/pcreposix.h
+@@ -0,0 +1,2 @@
++// PCRE 1 had its POSIX interface in pcreposix.h; PCRE2 calls it pcre2posix.h
++#include <pcre2posix.h>
+diff --git a/compat-vitruvian/pe_compat.h b/compat-vitruvian/pe_compat.h
+new file mode 100644
+index 0000000..59ee661
+--- /dev/null
++++ b/compat-vitruvian/pe_compat.h
+@@ -0,0 +1,23 @@
++// Included in every file of Pe (-include). Haiku's strdup() takes NULL and gives NULL, as Pe relies on (an unset preference
++// is a NULL default); glibc's crashes. This one does as Haiku's.
++#ifndef PE_COMPAT_H
++#define PE_COMPAT_H
++
++#include <stdlib.h>
++#include <string.h>
++
++static inline char*
++pe_strdup(const char* string)
++{
++	if (string == NULL)
++		return NULL;
++	size_t length = strlen(string) + 1;
++	char* copy = (char*)malloc(length);
++	if (copy != NULL)
++		memcpy(copy, string, length);
++	return copy;
++}
++
++#define strdup pe_strdup
++
++#endif
+diff --git a/compat-vitruvian/tracker_private.h b/compat-vitruvian/tracker_private.h
+new file mode 100644
+index 0000000..883b88f
+--- /dev/null
++++ b/compat-vitruvian/tracker_private.h
+@@ -0,0 +1,4 @@
++#ifndef PE_COMPAT_TRACKER_PRIVATE_H
++#define PE_COMPAT_TRACKER_PRIVATE_H
++#define kTrackerSignature "application/x-vnd.Be-TRAK"
++#endif
+diff --git a/gen-addons.py b/gen-addons.py
+new file mode 100644
+index 0000000..bfeb8ec
+--- /dev/null
++++ b/gen-addons.py
+@@ -0,0 +1,81 @@
++# Writes addons.mk (the rules for Pe's language and extension add-ons) from the Jamfiles of Languages/Sources and Extensions.
++import re
++
++SKIP_EXT = {'HTMLUpdate'}   # needs Haiku's mail library
++
++def entries(path, kind):
++    text = open(path).read()
++    out = []
++    for m in re.finditer(r'%s\s+(.+?)\n\t:(.*?)\n\t:(.*?)(?:\n\t:(.*?))?\n\t;' % kind, text, re.S):
++        name = m.group(1).strip().replace('\\ ', ' ')
++        srcs = m.group(2).split()
++        libs = [l for l in m.group(3).split() if l not in ('be', '$(STDC++LIB)', '$(RX_LIB)', 'pcreposix', 'mail', 'libhekkel.so',
++                                                             '<nogrist>Pe')]
++        if 'pcreposix' in m.group(3):
++            libs = libs + ['pcre2-posix', 'pcre2-8']
++        uses_hekkel = 'libhekkel.so' in m.group(3)
++        uses_pe = '<nogrist>Pe' in m.group(3)
++        rsrc = (m.group(4) or '').split()
++        out.append((name, srcs, libs, uses_hekkel, uses_pe, rsrc))
++    return out
++
++mk = ['# generated by gen-addons.py: the language and extension add-ons of Pe', '']
++langs = entries('Languages/Sources/Jamfile', 'PeLanguage')
++exts = [e for e in entries('Extensions/Jamfile', 'PeExtension') if e[0] not in SKIP_EXT]
++
++lang_targets, ext_targets, rsrc_all = [], [], set()
++# some extensions include a header that another one's resource makes (CutContaining.cpp uses copycon.r.h)
++all_hdrs = ' '.join('$(OUT)/ext/%s' % r.replace('.r', '.r.h') for e in exts for r in e[5])
++rules = []
++for name, srcs, libs, hek, pe, rsrc in langs:
++    objs = []
++    for s in srcs:
++        base = s.rsplit('.', 1)[0]
++        objs.append('$(OUT)/lang/%s.o' % base)
++    target = '$(OUT)/Languages/%s' % name
++    lang_targets.append(target)
++    rs = ' '.join('$(OUT)/langres/%s' % r.replace('.g.rsrc', '.g.rsrc') for r in rsrc)
++    rules.append('%s: %s %s\n\tmkdir -p $(OUT)/Languages\n\t$(CXX) -shared -o $@ %s $(VOSLIBS)\n%s' % (
++        target, ' '.join(objs), rs, ' '.join(objs),
++        ''.join('\txres -o $@ %s\n' % r for r in rs.split())))
++    for r in rsrc:
++        rsrc_all.add(r)
++
++for name, srcs, libs, hek, pe, rsrc in exts:
++    objs = ['$(OUT)/ext/%s/%s.o' % (name.replace(' ', '_'), s.rsplit('.', 1)[0]) for s in srcs]
++    target = '$(OUT)/Extensions/%s' % name.replace(' ', '\\ ')
++    ext_targets.append(target)
++    extra = ' '.join('-l' + l for l in libs)
++    rules.append('%s: %s\n\tmkdir -p $(OUT)/Extensions\n\t$(CXX) -shared -o "$@" %s -L$(OUT) -lhekkel -Wl,-rpath,\'$$ORIGIN/..\' $(VOSLIBS) %s' % (
++        target, ' '.join(objs), ' '.join(objs), extra))
++    for s, o in zip(srcs, objs):
++        hdr = ' ' + all_hdrs
++        rules.append('%s: Extensions/%s%s\n\tmkdir -p $(dir $@)\n\t$(CXX) $(CXXFLAGS) -I$(OUT)/ext -IExtensions -c "$<" -o "$@"' % (o, s, hdr))
++    for r in rsrc:
++        mk_hdr = '$(OUT)/ext/%s' % r.replace('.r', '.r.h')
++        rules.append('%s: Extensions/%s $(OUT)/rez/rez\n\tmkdir -p $(OUT)/ext\n\t$(OUT)/rez/rez -h -ISources -IExtensions -o $@ $<' % (mk_hdr, r))
++
++# language objects (C++ and lex)
++seen = set()
++for name, srcs, libs, hek, pe, rsrc in langs:
++    for s in srcs:
++        base, ext = s.rsplit('.', 1)
++        if base in seen:
++            continue
++        seen.add(base)
++        if ext == 'l':
++            rules.append('$(OUT)/lang/%s.cpp: Languages/Sources/%s\n\tmkdir -p $(OUT)/lang\n\tflex -i -o $@ $<' % (base, s))
++            rules.append('$(OUT)/lang/%s.o: $(OUT)/lang/%s.cpp\n\t$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@' % (base, base))
++        else:
++            rules.append('$(OUT)/lang/%s.o: Languages/Sources/%s\n\tmkdir -p $(OUT)/lang\n\t$(CXX) $(CXXFLAGS) -include Languages/Sources/LanguageIncludes.h -ILanguages/Sources -Wno-unused -c $< -o $@' % (base, s))
++
++for r in sorted(rsrc_all):
++    src = r.replace('.rsrc', '.r')
++    rules.append('$(OUT)/langres/%s: Languages/Resources/%s $(OUT)/rez/rez\n\tmkdir -p $(OUT)/langres\n\tgcc -E -x c -ISources -ILanguages/Resources -o $(OUT)/langres/%s.i $<\n\t$(OUT)/rez/rez -t -ISources -ILanguages/Resources -o $@ $(OUT)/langres/%s.i' % (r, src, r, r))
++
++mk.append('LANGUAGES := ' + ' '.join(lang_targets))
++mk.append('EXTENSIONS := ' + ' '.join(ext_targets))
++mk.append('')
++mk.append('\n\n'.join(rules))
++open('addons.mk', 'w').write('\n'.join(mk) + '\n')
++print(len(langs), 'languages', len(exts), 'extensions')

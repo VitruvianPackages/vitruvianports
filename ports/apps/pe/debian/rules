@@ -1,0 +1,18 @@
+#!/usr/bin/make -f
+export PATH := /usr/lib/vos/buildtools:$(PATH)
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_build:
+	$(MAKE) -f Makefile.vitruvian -j$(shell nproc)
+
+override_dh_auto_install:
+	install -d debian/pe/system/apps/Pe/Languages debian/pe/system/apps/Pe/Extensions
+	install -m 755 out-vitruvian/Pe out-vitruvian/libhekkel.so debian/pe/system/apps/Pe/
+	install -m 755 out-vitruvian/Languages/* debian/pe/system/apps/Pe/Languages/
+	install -m 755 out-vitruvian/Extensions/* debian/pe/system/apps/Pe/Extensions/
+	cp -r doc debian/pe/system/apps/Pe/Documentation
+
+override_dh_auto_clean:
+	rm -rf out-vitruvian
