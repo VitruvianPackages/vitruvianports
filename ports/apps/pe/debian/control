@@ -15,4 +15,5 @@ Description: programmer's text editor for V\OS
  syntax highlighting and a function menu for many languages, regular
  expression search and replace, grep, diff, projects of Makefiles and
  Jamfiles, and extensions. It is installed in /system/apps/Pe with its
- language add-ons, extensions and documentation.
+ language add-ons, extensions and documentation. The lpe command opens
+ files in Pe from a terminal and waits until they are closed.

@@ -9,7 +9,7 @@ override_dh_auto_build:
 
 override_dh_auto_install:
 	install -d debian/pe/system/apps/Pe/Languages debian/pe/system/apps/Pe/Extensions
-	install -m 755 out-vitruvian/Pe out-vitruvian/libhekkel.so debian/pe/system/apps/Pe/
+	install -m 755 out-vitruvian/Pe out-vitruvian/lpe out-vitruvian/libhekkel.so debian/pe/system/apps/Pe/
 	install -m 755 out-vitruvian/Languages/* debian/pe/system/apps/Pe/Languages/
 	install -m 755 out-vitruvian/Extensions/* debian/pe/system/apps/Pe/Extensions/
 	cp -r doc debian/pe/system/apps/Pe/Documentation
