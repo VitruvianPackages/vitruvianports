@@ -1,0 +1,121 @@
+Description: Build lpe, which opens files in Pe from a terminal
+ On V\OS lpe asks Pe for the thread of the file's window and polls until it
+ is gone (wait_for_thread() returns at once for another team's thread), and
+ passes its working directory along for --diff. Pe answers for a file that
+ does not exist yet with the window it already opened for it.
+Author: ablyssx74 <noreply@users.noreply.github.com>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-16
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+---
+diff --git a/Makefile.vitruvian b/Makefile.vitruvian
+index 0f2635c..bd84927 100644
+--- a/Makefile.vitruvian
++++ b/Makefile.vitruvian
+@@ -28,7 +28,12 @@ RSRC := $(addprefix $(OUT)/res/,$(addsuffix .rsrc,$(RESRC)))
+ .DEFAULT_GOAL := all
+ include addons.mk
+ 
+-all: $(OUT)/Pe $(LANGUAGES) $(EXTENSIONS)
++all: $(OUT)/Pe $(OUT)/lpe $(LANGUAGES) $(EXTENSIONS)
++
++# ---- lpe, which opens files in Pe from a terminal
++$(OUT)/lpe: lpe/lpe.cpp
++	mkdir -p $(OUT)
++	$(CXX) $(CXXFLAGS) -o $@ $< $(VOSLIBS)
+ 
+ # ---- rez
+ REZOBJ := $(addprefix $(OUT)/rez/,RState.o SymbolTable.o rez.o REval.o RElem.o rez_parser.o rez_scanner.o)
+diff --git a/Sources/PApp.cpp b/Sources/PApp.cpp
+index 3db3472..79774a0 100644
+--- a/Sources/PApp.cpp
++++ b/Sources/PApp.cpp
+@@ -899,8 +899,15 @@ void PApp::MessageReceived(BMessage *msg)
+ 					w = dynamic_cast<CDocWindow*>(OpenWindow(doc));
+ 				else
+ 				{
+-					w = NewWindow(NULL);
+-					w->SetEntryRef(&doc);
++#ifdef PE_VITRUVIAN
++					// lpe asks twice when it has just started Pe: a new file's window is already there the second time
++					w = dynamic_cast<CDocWindow*>(CDoc::FindDoc(doc));
++					if (!w)
++#endif
++					{
++						w = NewWindow(NULL);
++						w->SetEntryRef(&doc);
++					}
+ 				}
+ 
+ 				int32 lineNr;
+diff --git a/lpe/lpe.cpp b/lpe/lpe.cpp
+index 3b511fa..f79aef9 100644
+--- a/lpe/lpe.cpp
++++ b/lpe/lpe.cpp
+@@ -99,6 +99,28 @@ void OpenInPe(entry_ref& doc, int lineNr, int colNr)
+ 		DoError("Could not find Pe!");
+ 	
+ 	status_t err;
++#ifdef PE_VITRUVIAN
++	// The window's thread is what lpe waits for, and Pe names it in its answer to the message. (Looking for it among the
++	// threads of a Pe just started, as on Haiku, finds another window's here.) A Pe that is not running is started with the
++	// message and then asked with the same one: it has the window by then, and answers with it.
++	team_id team = be_roster->TeamFor(&pe);
++	if (team < 0) {
++		err = be_roster->Launch(&pe, &msg, &team);
++		if (err) DoError("Error launching Pe (%s)", strerror(err));
++	}
++
++	int32 tid = -1;
++	for (int tries = 0; tries < 100; tries++) {
++		BMessenger msr(NULL, team);
++		if (msr.IsValid() && msr.SendMessage(&msg, &reply) == B_OK
++			&& reply.FindInt32("thread", &tid) == B_OK)
++			break;
++		snooze(100*1000);
++	}
++	if (tid < 0)
++		DoError("No Thread ID in reply");
++	threads.push_back(tid);
++#else
+ 	if (!be_roster->IsRunning(&pe))
+ 	{
+ 		team_id team;
+@@ -142,6 +164,7 @@ void OpenInPe(entry_ref& doc, int lineNr, int colNr)
+ 		else
+ 			DoError("No Thread ID in reply");
+ 	}
++#endif
+ 
+ } /* OpenInPe */
+ 
+@@ -161,6 +184,12 @@ void OpenInPeDiff(const BString filename1, const BString filename2)
+ 	msg.AddString("argv", "--diff");
+ 	msg.AddString("argv", filename1);
+ 	msg.AddString("argv", filename2);
++#ifdef PE_VITRUVIAN
++	// (Pe looks for relative names from here)
++	char cwd[B_PATH_NAME_LENGTH];
++	if (getcwd(cwd, sizeof(cwd)) != NULL)
++		msg.AddString("cwd", cwd);
++#endif
+ 
+ 	team_id team;
+ 	status_t err = be_roster->Launch(&pe, &msg, &team);
+@@ -368,8 +397,15 @@ int main(int argc, char *argv[])
+ 	
+ 	for (ti = threads.begin(); ti != threads.end(); ti++)
+ 	{
++#ifdef PE_VITRUVIAN
++		// (wait_for_thread() returns at once for another program's thread here)
++		thread_info info;
++		while (get_thread_info(*ti, &info) == B_OK)
++			snooze(200*1000);
++#else
+ 		status_t l;
+ 		wait_for_thread((*ti), &l);
++#endif
+ //		status_t err = wait_for_thread((*ti), &l);
+ //		if (err) DoError("Error waiting for thread: %s", strerror(err));
+ 	}
