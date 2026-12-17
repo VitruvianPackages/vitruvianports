@@ -1,0 +1,23 @@
+Source: projectm4
+Section: libs
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, cmake, libgl-dev, libprojectm-eval-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/projectM-visualizer/projectm
+
+Package: libprojectm-4-4
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Milkdrop-compatible music visualization library, version 4
+ projectM renders Milkdrop presets with OpenGL, following the audio it is
+ given. This is the 4.x library; Debian's libprojectm3 is the older API and
+ can be installed alongside it.
+
+Package: libprojectm-4-dev
+Section: libdevel
+Architecture: any
+Depends: libprojectm-4-4 (= ${binary:Version}), libgl-dev, ${misc:Depends}
+Description: Milkdrop-compatible music visualization library, version 4 (development files)
+ Headers and CMake files for building programs against projectM 4.

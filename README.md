@@ -139,6 +139,7 @@ header: `Description` (a short subject, then the reason), `Author`,
 | fontboy | Font browsing and preview application |
 | ftppositive | FTP client |
 | haiku2048 | 2048 puzzle game |
+| haikusupermusicthingy | Internet radio player for SomaFM's stations, with projectM visuals |
 | hare | Audio ripper and encoder frontend |
 | hexvexed | Hexagonal tile puzzle game |
 | hustler | Musical deskbar companion |
@@ -181,6 +182,8 @@ header: `Description` (a short subject, then the reason), `Author`,
 
 | Port | Description |
 |---|---|
+| projectm-eval | Expression evaluation library for projectM 4 |
+| projectm4 | projectM 4 music visualization library |
 | qt5-vos-plugin | Qt 5 platform plugin for V\OS |
 | qt6-vos-plugin | Qt 6 platform plugin for V\OS |
 | sdl2-compat | Patched Debian package `sdl2-compat` |
