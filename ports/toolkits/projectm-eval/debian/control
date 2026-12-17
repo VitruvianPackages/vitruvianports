@@ -1,0 +1,15 @@
+Source: projectm-eval
+Section: libdevel
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, cmake, bison, flex
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/projectM-visualizer/projectm-eval
+
+Package: libprojectm-eval-dev
+Architecture: any
+Depends: ${misc:Depends}
+Description: expression evaluation library for projectM (development files)
+ projectm-eval parses and runs the expressions found in Milkdrop visualization
+ presets. It is a static library, used to build projectM 4.

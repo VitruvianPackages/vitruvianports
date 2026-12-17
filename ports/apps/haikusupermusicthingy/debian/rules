@@ -1,0 +1,22 @@
+#!/usr/bin/make -f
+export PATH := /usr/lib/vos/buildtools:$(PATH)
+include /usr/share/dpkg/architecture.mk
+
+app  := debian/haikusupermusicthingy/system/apps
+data := debian/haikusupermusicthingy/system/data/HaikuSuperMusicThingy
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_build:
+	$(MAKE) -f Makefile.vitruvian PROJECTM=/usr LIBDIR=/usr/lib/$(DEB_HOST_MULTIARCH)
+
+override_dh_auto_install:
+	install -d $(app) $(data)/milkdrops/presets_stock
+	install -m 755 out-vitruvian/HaikuSuperMusicThingy $(app)/
+	install -m 755 out-vitruvian/SuperMusicTray.so $(data)/
+	install -m 755 out-vitruvian/SuperMusicReplicant.so $(data)/
+	cp -r presets_stock/. $(data)/milkdrops/presets_stock/
+
+override_dh_auto_clean:
+	rm -rf out-vitruvian
