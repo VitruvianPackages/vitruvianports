@@ -171,6 +171,7 @@ header: `Description` (a short subject, then the reason), `Author`,
 | weather | Weather forecast application for V\OS |
 | workspacenumber | Workspace number tray indicator for V\OS |
 | xcalc | XCalc calculator for V\OS |
+| xfwm-themes | Window decorator themes for V\OS, from xfwm4 themes |
 
 ### Linux applications
 

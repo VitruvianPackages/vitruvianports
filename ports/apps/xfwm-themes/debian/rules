@@ -1,0 +1,28 @@
+#!/usr/bin/make -f
+export PATH := /usr/lib/vos/buildtools:$(PATH)
+
+root := debian/xfwm-themes-vitruvian
+add  := $(root)/system/add-ons/decorators
+data := $(root)/system/data/xfwm4-themes
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_build:
+	sh build.sh
+
+# one copy of the add-on per theme: it takes its theme from its file name
+override_dh_auto_install:
+	install -d $(add) $(data)
+	set -e; for dir in themes/*/; do \
+		t=$$(basename "$$dir"); \
+		[ -f "$$dir/themerc" ] || continue; \
+		install -d "$(data)/$$t"; \
+		install -m 644 "$$dir"/themerc "$$dir"/*.xpm "$(data)/$$t/"; \
+		for p in "$$dir"/*.png; do [ ! -f "$$p" ] || install -m 644 "$$p" "$(data)/$$t/"; done; \
+		[ ! -f "$$dir/README" ] || install -m 644 "$$dir/README" "$(data)/$$t/"; \
+		sed "s/\"xfwm4 theme\"/\"xfwm4: $$t\"/" XfwmDecorator/resources.rdef > out/res.rdef; \
+		rc -o out/res.rsrc out/res.rdef; \
+		install -m 755 out/Xfwm-base "$(add)/Xfwm-$$t"; \
+		xres -o "$(add)/Xfwm-$$t" out/res.rsrc; \
+	done
