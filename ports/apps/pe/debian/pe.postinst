@@ -1,0 +1,11 @@
+#!/bin/sh
+old=/system/apps/.Pe-before-4
+if [ -d "$old" ]; then
+	rm -f "$old/Pe" "$old/lpe" "$old/libhekkel.so"
+	for f in /system/data/Pe/Languages/*; do rm -f "$old/Languages/$(basename "$f")"; done
+	for f in /system/add-ons/Pe/*; do rm -f "$old/Extensions/$(basename "$f")"; done
+	( cd /system/data/Pe/Documentation && find . ! -type d ) | while read -r f; do rm -f "$old/Documentation/$f"; done
+	find "$old" -depth -type d -empty -delete
+	if [ -d "$old" ]; then echo "Pe: files that were not Pe's are kept in $old"; fi
+fi
+#DEBHELPER#

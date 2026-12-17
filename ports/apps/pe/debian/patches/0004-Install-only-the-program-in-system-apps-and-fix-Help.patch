@@ -1,0 +1,52 @@
+Description: Look for Pe's data in /system/data/Pe, and fix Help
+ Only the program is installed in /system/apps: languages and documentation go
+ in /system/data/Pe, the extensions in /system/add-ons/Pe and libhekkel in
+ /usr/lib/pe. Help hands NetPlus the manual as a ref; with NetPositive's url
+ field alone NetPlus opened its default page.
+Author: ablyssx74 <noreply@users.noreply.github.com>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-17
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+---
+diff --git a/Makefile.vitruvian b/Makefile.vitruvian
+index bd84927..befd034 100644
+--- a/Makefile.vitruvian
++++ b/Makefile.vitruvian
+@@ -73,7 +73,7 @@ $(OUT)/libhekkel.so: $(LIBOBJ)
+ 	$(CXX) -shared -o $@ $(LIBOBJ) $(VOSLIBS)
+ 
+ $(OUT)/Pe: $(APPOBJ) $(OUT)/libhekkel.so $(RSRC)
+-	$(CXX) -rdynamic -o $@ $(APPOBJ) -L$(OUT) -Wl,-rpath,'$$ORIGIN' -lhekkel $(VOSLIBS) -ltracker -ltextencoding -lpcre2-8
++	$(CXX) -rdynamic -o $@ $(APPOBJ) -L$(OUT) -Wl,-rpath,'$$ORIGIN:/usr/lib/pe' -lhekkel $(VOSLIBS) -ltracker -ltextencoding -lpcre2-8
+ 	xres -o $@ $(RSRC)
+ 
+ .PHONY: all
+diff --git a/Sources/PApp.cpp b/Sources/PApp.cpp
+index 79774a0..5e2d1b7 100644
+--- a/Sources/PApp.cpp
++++ b/Sources/PApp.cpp
+@@ -180,6 +180,12 @@ PApp::PApp()
+ 
+ 		BPath dir;
+ 		FailOSErr(appName.GetParent(&dir));
++#ifdef PE_VITRUVIAN
++		// Installed, only the program is in /system/apps: Languages, Documentation and (as a link to /system/add-ons/Pe) Extensions
++		// are in /system/data/Pe. A build that has its Languages beside it uses those.
++		if (!BEntry((BString(dir.Path()) << "/Languages").String(), true).Exists())
++			dir.SetTo("/system/data/Pe");
++#endif
+ 		FailOSErr(gAppDir.SetTo(dir.Path()));
+ 
+ 		fOpenPanel = new BFilePanel();
+@@ -1096,6 +1102,10 @@ void PApp::DisplayInBrowser(const entry_ref& doc)
+ 		string url = "file://";
+ 		url += path.Path();
+ 
++#ifdef PE_VITRUVIAN
++		// "url" is what NetPositive read; NetPlus takes the file itself
++		msg.AddRef("refs", &doc);
++#endif
+ 		msg.AddString("url", url.c_str());
+ 		if (be_roster->Launch("text/html", &msg) == B_LAUNCH_FAILED)
+ 			THROW(("Could not launch browser"));
