@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+case "$1" in abort-install|abort-upgrade)
+	if [ -d /system/apps/.Pe-before-4 ]; then
+		if [ -f /system/apps/Pe ]; then rm -f /system/apps/Pe; fi
+		if [ ! -e /system/apps/Pe ]; then mv /system/apps/.Pe-before-4 /system/apps/Pe; fi
+	fi
+esac
+#DEBHELPER#

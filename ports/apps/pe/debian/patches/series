@@ -1,3 +1,4 @@
 0001-Sources-adapt-to-V-OS-node_ref-and-entry_ref-accessors.patch
 0002-Add-a-Makefile-and-compatibility-headers-for-V-OS.patch
 0003-Build-lpe.patch
+0004-Install-only-the-program-in-system-apps-and-fix-Help.patch
