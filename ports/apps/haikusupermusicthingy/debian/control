@@ -1,0 +1,17 @@
+Source: haikusupermusicthingy
+Section: sound
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, pkgconf, libmpv-dev, libsdl2-dev, libopenal-dev, libcurl4-openssl-dev, nlohmann-json3-dev, libgl-dev, libprojectm-4-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/ablyssx74/HaikuSuperMusicThingy
+
+Package: haikusupermusicthingy
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libgl1-mesa-dri
+Description: internet radio player for SomaFM's stations, for V\OS
+ SuperMusicThingy plays the internet radio stations of SomaFM, with shuffle,
+ favourites, song notifications, a 15-band equalizer with limiter, spectrum
+ displays and projectM visuals that follow the music. It is an independent
+ program and is not made by SomaFM.
