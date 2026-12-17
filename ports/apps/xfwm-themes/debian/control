@@ -1,0 +1,17 @@
+Source: xfwm-themes-vitruvian
+Section: x11
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libfreetype-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/ablyssx74/haiku/tree/vitruvian/xfwm
+
+Package: xfwm-themes-vitruvian
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, vos (>= 0.7.0+git250), vos (<< 0.8~)
+Description: xfwm4 window frame themes for V\OS
+ 102 window decorators for V\OS, drawn from xfwm4 themes: the themes of
+ Xfce's xfwm4-themes collection and a few more. Choose one in Appearance,
+ under the window decorator, or with setdecor. It only adds files; nothing
+ changes until a theme is chosen.
