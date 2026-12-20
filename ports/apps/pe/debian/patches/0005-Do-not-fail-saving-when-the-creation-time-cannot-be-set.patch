@@ -1,0 +1,28 @@
+Description: Do not fail saving when the creation time cannot be set
+ Saving an existing file first copies it to a backup (file~) and set the
+ backup's creation time, failing the save on any error. On V\OS the creation
+ time is read-only (B_NOT_SUPPORTED), so every save of an existing file ended
+ with "An OS error occurred: Operation not supported". That one result is now
+ ignored.
+Author: ablyssx74 <noreply@users.noreply.github.com>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-20
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+---
+diff --git a/Sources/CDocIO.cpp b/Sources/CDocIO.cpp
+index 642c232..f0e99d5 100644
+--- a/Sources/CDocIO.cpp
++++ b/Sources/CDocIO.cpp
+@@ -189,7 +189,10 @@ static bool CopyFile(BEntry& srcEntry, BEntry& dstEntry)
+ 			dstFile.Write(buf, bytesRead);
+ 		}
+ 		CopyAttributes(srcFile, dstFile);
+-		FailOSErr(dstFile.SetCreationTime(created));
++		// the creation time is read-only on Vitruvian (B_NOT_SUPPORTED): the backup keeps the time it was made
++		status_t crtimeResult = dstFile.SetCreationTime(created);
++		if (crtimeResult != B_OK && crtimeResult != B_NOT_SUPPORTED)
++			FailOSErr(crtimeResult);
+ 		dstFile.Sync();
+ 	}
+ 	catch (HErr& e)
