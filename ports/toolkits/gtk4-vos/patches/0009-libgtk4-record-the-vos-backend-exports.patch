@@ -1,0 +1,95 @@
+Description: libgtk-4: record the vos backend's exports in the symbols template
+ The V\OS gdk backend adds the gdk_vos_* entry points plus the VosGtkView /
+ VosGtkWindow / VosClipboardWatcher stubs to libgtk-4.so.1; dpkg-gensymbols
+ rejects a package exporting symbols the template does not know.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-21
+--- a/debian/libgtk-4-1.symbols.in
++++ b/debian/libgtk-4-1.symbols.in
+@@ -1,5 +1,53 @@
+ libgtk-@APIVER@.so.@SONAME@ @SHARED_PKG@ #MINVER#
+ * Build-Depends-Package: libgtk-4-dev
++ _Z21gdk_drag_vos_get_typev@Base 4.18.6+ds-2+vos1+deb13
++ _Z21gdk_vos_drop_get_typev@Base 4.18.6+ds-2+vos1+deb13
++ _ZN10VosGtkView4DrawE5BRect@Base 4.18.6+ds-2+vos1+deb13
++ _ZN10VosGtkView9SetBitmapEP7BBitmap@Base 4.18.6+ds-2+vos1+deb13
++ _ZN10VosGtkViewC1E5BRectPKc@Base 4.18.6+ds-2+vos1+deb13
++ _ZN10VosGtkViewC2E5BRectPKc@Base 4.18.6+ds-2+vos1+deb13
++ _ZN10VosGtkViewD0Ev@Base 4.18.6+ds-2+vos1+deb13
++ _ZN10VosGtkViewD1Ev@Base 4.18.6+ds-2+vos1+deb13
++ _ZN10VosGtkViewD2Ev@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindow10FrameMovedE6BPoint@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindow11HandleInputEP8BMessage@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindow12FrameResizedEff@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindow13QuitRequestedEv@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindow14HandleDragDropEP8BMessage@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindow15DispatchMessageEP8BMessageP8BHandler@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindow15ToggleMaximizedEv@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindow16HandleDragMotionEP8BMessage@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindow4ZoomE6BPointff@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindow8MinimizeEb@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindowC1E5BRectPKc11window_typej@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindowC2E5BRectPKc11window_typej@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindowD0Ev@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindowD1Ev@Base 4.18.6+ds-2+vos1+deb13
++ _ZN12VosGtkWindowD2Ev@Base 4.18.6+ds-2+vos1+deb13
++ _ZN19VosClipboardWatcher11invoke_syncEPv@Base 4.18.6+ds-2+vos1+deb13
++ _ZN19VosClipboardWatcher15MessageReceivedEP8BMessage@Base 4.18.6+ds-2+vos1+deb13
++ _ZN19VosClipboardWatcherD0Ev@Base 4.18.6+ds-2+vos1+deb13
++ _ZN19VosClipboardWatcherD1Ev@Base 4.18.6+ds-2+vos1+deb13
++ _ZN19VosClipboardWatcherD2Ev@Base 4.18.6+ds-2+vos1+deb13
++ _ZTI10VosGtkView@Base 4.18.6+ds-2+vos1+deb13
++ _ZTI12VosGtkWindow@Base 4.18.6+ds-2+vos1+deb13
++ _ZTI19VosClipboardWatcher@Base 4.18.6+ds-2+vos1+deb13
++ _ZTS10VosGtkView@Base 4.18.6+ds-2+vos1+deb13
++ _ZTS12VosGtkWindow@Base 4.18.6+ds-2+vos1+deb13
++ _ZTS19VosClipboardWatcher@Base 4.18.6+ds-2+vos1+deb13
++ _ZTV10VosGtkView@Base 4.18.6+ds-2+vos1+deb13
++ _ZTV12VosGtkWindow@Base 4.18.6+ds-2+vos1+deb13
++ _ZTV19VosClipboardWatcher@Base 4.18.6+ds-2+vos1+deb13
++ _gdk_vos_display_open@Base 4.18.6+ds-2+vos1+deb13
++ gdk_cairo_context_vos_get_type@Base 4.18.6+ds-2+vos1+deb13
++ gdk_device_vos_get_type@Base 4.18.6+ds-2+vos1+deb13
++ gdk_display_vos_get_type@Base 4.18.6+ds-2+vos1+deb13
++ gdk_keymap_vos_get_type@Base 4.18.6+ds-2+vos1+deb13
++ gdk_monitor_vos_get_type@Base 4.18.6+ds-2+vos1+deb13
++ gdk_popup_vos_get_type@Base 4.18.6+ds-2+vos1+deb13
++ gdk_seat_vos_get_type@Base 4.18.6+ds-2+vos1+deb13
++ gdk_surface_vos_get_type@Base 4.18.6+ds-2+vos1+deb13
++ gdk_toplevel_vos_get_type@Base 4.18.6+ds-2+vos1+deb13
+  (optional)_gtk_resource_data@Base @DEB_VERSION_UPSTREAM@
+  gdk_anchor_hints_get_type@Base 4.0.0
+  gdk_app_launch_context_get_display@Base 4.0.0
+@@ -662,6 +710,30 @@
+  gdk_touchpad_event_get_type@Base 4.0.0
+  gdk_touchpad_gesture_phase_get_type@Base 4.0.0
+  gdk_unicode_to_keyval@Base 4.0.0
++ gdk_vos_clipboard_get_type@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_clipboard_new@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_drag_new@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_drag_start@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_drop_new@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_ensure_app@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_screen_count@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_screen_frame@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_screen_frame_at@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_begin_move@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_destroy@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_drag_payload@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_frame@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_hide@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_minimize@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_move@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_new@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_present@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_resize@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_set_fullscreen@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_set_maximized@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_set_surface@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_set_title@Base 4.18.6+ds-2+vos1+deb13
++ gdk_vos_window_show@Base 4.18.6+ds-2+vos1+deb13
+  gdk_vulkan_context_get_type@Base 4.0.0
+  gdk_vulkan_error_get_type@Base 4.0.0
+  gdk_vulkan_error_quark@Base 4.0.0

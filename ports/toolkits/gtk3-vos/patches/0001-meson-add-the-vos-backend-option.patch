@@ -1,0 +1,92 @@
+Description: meson: add the vos backend options and wire them into the build
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-21
+
+--- a/meson_options.txt
++++ b/meson_options.txt
+@@ -9,6 +9,12 @@
+   description : 'Enable the Windows gdk backend (only when building on Windows)')
+ option('quartz_backend', type: 'boolean', value: true,
+   description : 'Enable the macOS gdk backend (only when building on macOS)')
++option('vos_backend', type: 'boolean', value: false,
++  description : 'Enable the VOS gdk backend (BApplication/BWindow/BView)')
++option('vos_headers', type: 'string', value: '',
++  description : 'Directory holding the VOS InterfaceKit headers')
++option('vos_libdir', type: 'string', value: '',
++  description : 'Directory holding libbe.so for the vos backend')
+ 
+ # Optional dependencies
+ option('xinerama', type: 'combo', choices : ['yes', 'no', 'auto'], value : 'auto',
+--- a/meson.build
++++ b/meson.build
+@@ -137,6 +137,11 @@
+ broadway_enabled       = get_option('broadway_backend')
+ quartz_enabled         = get_option('quartz_backend')
+ win32_enabled          = get_option('win32_backend')
++vos_enabled            = get_option('vos_backend')
++
++if vos_enabled
++  add_languages('cpp', required: true)
++endif
+ 
+ os_unix   = false
+ os_linux  = false
+@@ -348,6 +353,13 @@
+   endforeach
+ endif
+ 
++# The guest libbe.so references ICU symbols that are not present in the
++# host link environment; keep those undefined in shared libraries so that
++# helper binaries linking against libgdk/libgtk still build.
++if vos_enabled
++  common_ldflags += [ '-Wl,--allow-shlib-undefined' ]
++endif
++
+ confinc = include_directories('.')
+ gdkinc = include_directories('gdk')
+ gtkinc = include_directories('gtk')
+--- a/gdk/meson.build
++++ b/gdk/meson.build
+@@ -166,6 +166,7 @@
+ gdkconfig_cdata.set('GDK_WINDOWING_WIN32', win32_enabled)
+ gdkconfig_cdata.set('GDK_WINDOWING_BROADWAY', broadway_enabled)
+ gdkconfig_cdata.set('GDK_WINDOWING_QUARTZ', quartz_enabled)
++gdkconfig_cdata.set('GDK_WINDOWING_VOS', vos_enabled)
+ 
+ gdkconfig = configure_file(
+   input  : 'gdkconfig.h.meson',
+@@ -259,7 +260,7 @@
+ 
+ gdk_backends = []
+ gdk_backends_gen_headers = []  # non-public generated headers
+-foreach backend : ['broadway', 'quartz', 'wayland', 'win32', 'x11']
++foreach backend : ['broadway', 'quartz', 'wayland', 'win32', 'x11', 'vos']
+   if get_variable('@0@_enabled'.format(backend))
+     subdir(backend)
+     gdk_deps += get_variable('gdk_@0@_deps'.format(backend))
+@@ -281,6 +282,13 @@
+ 
+ gdk_link_args = common_ldflags
+ 
++if vos_enabled
++  # libbe.so is taken from the VOS guest, whose glibc is newer than the one
++  # we link against here: its versioned references only resolve at runtime
++  # on the guest, so do not demand them at link time.
++  gdk_link_args += ['-Wl,--allow-shlib-undefined']
++endif
++
+ # Somehow gdk_win32_display_manager_get_type is not being exported as it
+ # seems that it was optimized out by the MSVC linker.  Force-export it here.
+ if cc.get_id() == 'msvc'
+--- a/gdk/gdkconfig.h.meson
++++ b/gdk/gdkconfig.h.meson
+@@ -15,6 +15,7 @@
+ #mesondefine GDK_WINDOWING_WAYLAND
+ #mesondefine GDK_WINDOWING_WIN32
+ #mesondefine GDK_WINDOWING_QUARTZ
++#mesondefine GDK_WINDOWING_VOS
+ 
+ G_END_DECLS
+ 

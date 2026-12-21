@@ -1,0 +1,1115 @@
+Description: gdk: add the V\OS clipboard backend
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-21
+
+new file mode 100644
+--- /dev/null
++++ b/gdk/vos/gdkclipboard-vos.cpp
+@@ -0,0 +1,1048 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#include "config.h"
++#include "gdkconfig.h"
++
++#include "gdkclipboard-vos.h"
++
++#include "gdkclipboardprivate.h"
++#include "gdkcontentdeserializer.h"
++#include "gdkcontentformats.h"
++#include "gdkcontentprovider.h"
++#include "gdkcontentserializer.h"
++#include <gdk/gdkdisplay.h>
++
++#include "gdkvoswindow.h"
++
++#include <Application.h>
++#include <Clipboard.h>
++#include <Entry.h>
++#include <Handler.h>
++#include <Message.h>
++#include <Messenger.h>
++#include <Path.h>
++#include <TypeConstants.h>
++
++#include <gio/gio.h>
++#include <string.h>
++
++/* The single VOS clipboard ("system") behind GdkClipboard.  One instance
++ * serves as both the display clipboard and the primary clipboard, because
++ * VOS only has one system clipboard.  All BClipboard traffic runs on GTask
++ * threads; the GdkClipboard state itself is only touched on the GTK main
++ * thread. */
++
++typedef struct _GdkVosClipboard      GdkVosClipboard;
++typedef struct _GdkVosClipboardClass GdkVosClipboardClass;
++
++struct _GdkVosClipboard
++{
++	GdkClipboard parent;
++
++	BClipboard *clip;
++	BHandler   *watcher;
++
++	/* TRUE once we claimed remote content at least once */
++	gboolean ever_remote;
++};
++
++struct _GdkVosClipboardClass
++{
++	GdkClipboardClass parent_class;
++};
++
++G_DEFINE_TYPE (GdkVosClipboard, gdk_vos_clipboard, GDK_TYPE_CLIPBOARD)
++
++static void gdk_vos_clipboard_queue_sync (GdkVosClipboard *self, gboolean initial);
++
++/* ---------- clipboard change watcher ---------- */
++
++class VosClipboardWatcher : public BHandler
++{
++public:
++				VosClipboardWatcher (GdkVosClipboard *clipboard)
++					: BHandler ("GdkClipboard watcher"),
++					  fClipboard (clipboard)
++				{
++				}
++
++	virtual void	MessageReceived (BMessage *message)
++				{
++					if (message->what == B_CLIPBOARD_CHANGED && fClipboard != NULL)
++						g_main_context_invoke (NULL, invoke_sync,
++								       g_object_ref (fClipboard));
++				}
++
++private:
++	static gboolean	invoke_sync (gpointer data)
++				{
++					gdk_vos_clipboard_queue_sync (GDK_VOS_CLIPBOARD (data), FALSE);
++					g_object_unref (data);
++					return G_SOURCE_REMOVE;
++				}
++
++	GdkVosClipboard *fClipboard;
++};
++
++/* ---------- reading ---------- */
++
++typedef struct
++{
++	GInputStream *stream;
++	char         *mime;
++} VosReadResult;
++
++static void
++vos_read_result_free (VosReadResult *result)
++{
++	if (result == NULL)
++		return;
++	g_clear_object (&result->stream);
++	g_free (result->mime);
++	g_free (result);
++}
++
++static gboolean
++vos_message_find_mime (BMessage      *data,
++		       const char    *mime,
++		       const char   **out_name,
++		       type_code     *out_type)
++{
++	char     *name = NULL;
++	type_code type = B_ANY_TYPE;
++	int32     count = 0;
++
++	for (int32 index = 0;
++	     data->GetInfo (B_ANY_TYPE, index, &name, &type, &count) == B_OK;
++	     index++)
++		{
++			if (type == B_MIME_TYPE && name != NULL && strcmp (name, mime) == 0)
++				{
++					*out_name = name;
++					*out_type = type;
++					return TRUE;
++				}
++		}
++
++	return FALSE;
++}
++
++static gboolean
++vos_message_find_prefix (BMessage      *data,
++			 const char    *prefix,
++			 const char   **out_name,
++			 type_code     *out_type)
++{
++	char     *name = NULL;
++	type_code type = B_ANY_TYPE;
++	int32     count = 0;
++
++	for (int32 index = 0;
++	     data->GetInfo (B_ANY_TYPE, index, &name, &type, &count) == B_OK;
++	     index++)
++		{
++			if (type == B_MIME_TYPE && name != NULL && g_str_has_prefix (name, prefix))
++				{
++					*out_name = name;
++					*out_type = type;
++					return TRUE;
++				}
++		}
++
++	return FALSE;
++}
++
++/* Legacy BeOS "TEXT" fields are plain text under their original name. */
++static gboolean
++vos_message_find_legacy_text (BMessage      *data,
++			     const char   **out_name,
++			     type_code     *out_type)
++{
++	char     *name = NULL;
++	type_code type = B_ANY_TYPE;
++	int32     count = 0;
++
++	for (int32 index = 0;
++	     data->GetInfo (B_ANY_TYPE, index, &name, &type, &count) == B_OK;
++	     index++)
++		{
++			if (type != B_MIME_TYPE && name != NULL && strcmp (name, "TEXT") == 0)
++				{
++					*out_name = name;
++					*out_type = type;
++					return TRUE;
++				}
++		}
++
++	return FALSE;
++}
++
++static gboolean
++vos_message_has_refs (BMessage *data)
++{
++	char     *name = NULL;
++	type_code type = B_ANY_TYPE;
++	int32     count = 0;
++
++	for (int32 index = 0;
++	     data->GetInfo (B_ANY_TYPE, index, &name, &type, &count) == B_OK;
++	     index++)
++		{
++			if (type == B_REF_TYPE)
++				return TRUE;
++		}
++
++	return FALSE;
++}
++
++/* Build a text/uri-list out of the entry_refs in @data. */
++static char *
++vos_refs_to_uri_list (BMessage *data)
++{
++	GString *uris = g_string_new (NULL);
++	char    *name = NULL;
++	type_code type = B_ANY_TYPE;
++	int32     count = 0;
++
++	for (int32 index = 0;
++	     data->GetInfo (B_ANY_TYPE, index, &name, &type, &count) == B_OK;
++	     index++)
++		{
++			entry_ref ref;
++
++			if (type != B_REF_TYPE || data->FindRef (name, &ref) != B_OK)
++				continue;
++
++			BEntry entry (&ref, TRUE);
++			BPath path;
++
++			if (entry.GetPath (&path) != B_OK || path.Path () == NULL)
++				continue;
++
++			if (uris->len > 0)
++				g_string_append (uris, "\r\n");
++			g_string_append (uris, "file://");
++			g_string_append (uris, path.Path ());
++		}
++
++	return g_string_free (uris, FALSE);
++}
++
++/* Pick the field to hand out for a read request.  Exact matches win, then
++ * the usual flavour groups, then whatever the message carries. */
++static VosReadResult *
++vos_read_message (BMessage            *data,
++		  const char * const  *requested,
++		  gsize               n_requested)
++{
++	const char *chosen = NULL;
++	type_code   chosen_type = B_ANY_TYPE;
++	gboolean    chosen_is_ref = FALSE;
++	gboolean    want_text = FALSE;
++	gboolean    want_image = FALSE;
++	gboolean    want_uri = FALSE;
++	gboolean    want_utf8_text = FALSE;
++
++	for (gsize i = 0; i < n_requested; i++)
++		{
++			if (strcmp (requested[i], "text/uri-list") == 0)
++				want_uri = TRUE;
++			else if (strcmp (requested[i], "text/plain;charset=utf-8") == 0)
++				{
++					want_text = TRUE;
++					want_utf8_text = TRUE;
++				}
++			else if (g_str_has_prefix (requested[i], "text/"))
++				want_text = TRUE;
++			else if (g_str_has_prefix (requested[i], "image/"))
++				want_image = TRUE;
++		}
++
++	/* exact matches first */
++	for (gsize i = 0; i < n_requested && chosen == NULL; i++)
++		vos_message_find_mime (data, requested[i], &chosen, &chosen_type);
++
++	if (chosen == NULL && want_uri)
++		{
++			if (!vos_message_find_mime (data, "text/uri-list",
++						    &chosen, &chosen_type) &&
++			    vos_message_has_refs (data))
++				chosen_is_ref = TRUE;
++		}
++
++	if (chosen == NULL && want_text)
++		{
++			if (!vos_message_find_mime (data, "text/plain;charset=utf-8",
++						    &chosen, &chosen_type) &&
++			    !vos_message_find_mime (data, "text/plain",
++						    &chosen, &chosen_type))
++				vos_message_find_legacy_text (data, &chosen, &chosen_type);
++		}
++
++	if (chosen == NULL && want_image)
++		vos_message_find_prefix (data, "image/", &chosen, &chosen_type);
++
++	if (chosen == NULL)
++		vos_message_find_prefix (data, "", &chosen, &chosen_type);
++
++	if (chosen == NULL && vos_message_has_refs (data))
++		chosen_is_ref = TRUE;
++
++	if (chosen == NULL && !chosen_is_ref)
++		return NULL;
++
++	VosReadResult *result = g_new0 (VosReadResult, 1);
++
++	if (chosen_is_ref)
++		{
++			char *uris = vos_refs_to_uri_list (data);
++
++			if (uris == NULL || uris[0] == '\0')
++				{
++					g_free (uris);
++					g_free (result);
++					return NULL;
++				}
++
++			result->stream = g_memory_input_stream_new_from_data (uris,
++									     strlen (uris),
++									     g_free);
++			result->mime = g_strdup ("text/uri-list");
++			return result;
++		}
++
++	const void *bytes = NULL;
++	ssize_t     size = 0;
++
++	if (data->FindData (chosen, chosen_type, &bytes, &size) != B_OK ||
++	    bytes == NULL)
++		{
++			g_free (result);
++			return NULL;
++		}
++
++	const char *ret_mime = chosen;
++
++	if (strcmp (chosen, "TEXT") == 0)
++		ret_mime = "text/plain";
++	else if (want_utf8_text &&
++		 strcmp (chosen, "text/plain") == 0 &&
++		 g_utf8_validate ((const char *) bytes, size, NULL))
++		{
++			/* Hand out the UTF-8 flavour so the string
++			 * deserializer does not run the content through
++			 * the ASCII converter. */
++			ret_mime = "text/plain;charset=utf-8";
++		}
++
++	gpointer copy = size > 0 ? g_memdup2 (bytes, size) : NULL;
++
++	result->stream = g_memory_input_stream_new_from_data (copy, size, g_free);
++	result->mime = g_strdup (ret_mime);
++
++	return result;
++}
++
++static void
++vos_fetch_thread (GTask        *task,
++		  gpointer      source_object,
++		  gpointer      task_data,
++		  GCancellable *cancellable)
++{
++	GdkVosClipboard *self = GDK_VOS_CLIPBOARD (source_object);
++	GdkContentFormats *formats = (GdkContentFormats *) task_data;
++	gsize n_requested = 0;
++	const char * const *requested = NULL;
++	VosReadResult *result = NULL;
++
++	if (formats != NULL)
++		requested = gdk_content_formats_get_mime_types (formats, &n_requested);
++
++	if (!self->clip->Lock ())
++		{
++			g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_FAILED,
++						 "Could not lock the system clipboard");
++			return;
++		}
++
++	BMessage *data = self->clip->Data ();
++
++	if (data != NULL && !data->IsEmpty ())
++		result = vos_read_message (data, requested, n_requested);
++
++	self->clip->Unlock ();
++
++	if (result == NULL)
++		g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
++					 "Cannot read from empty clipboard.");
++	else
++		g_task_return_pointer (task, result,
++				       (GDestroyNotify) vos_read_result_free);
++}
++
++static void
++gdk_vos_clipboard_read_async (GdkClipboard        *clipboard,
++			      GdkContentFormats   *formats,
++			      int                  io_priority,
++			      GCancellable        *cancellable,
++			      GAsyncReadyCallback  callback,
++			      gpointer             user_data)
++{
++	GTask *task = g_task_new (G_OBJECT (clipboard), cancellable,
++				  callback, user_data);
++
++	g_task_set_source_tag (task, (gpointer) gdk_vos_clipboard_read_async);
++	g_task_set_task_data (task, gdk_content_formats_ref (formats),
++			      (GDestroyNotify) gdk_content_formats_unref);
++	g_task_run_in_thread (task, vos_fetch_thread);
++	g_object_unref (task);
++}
++
++static GInputStream *
++gdk_vos_clipboard_read_finish (GdkClipboard   *clipboard,
++			       GAsyncResult   *result,
++			       const char    **out_mime_type,
++			       GError        **error)
++{
++	VosReadResult *read_result;
++
++	g_return_val_if_fail (g_task_is_valid (result, clipboard), NULL);
++	g_return_val_if_fail (g_task_get_source_tag (G_TASK (result)) ==
++			      (gpointer) gdk_vos_clipboard_read_async, NULL);
++
++	read_result = (VosReadResult *) g_task_propagate_pointer (G_TASK (result),
++								  error);
++	if (read_result == NULL)
++		return NULL;
++
++	if (out_mime_type != NULL)
++		*out_mime_type = gdk_intern_mime_type (read_result->mime);
++
++	g_free (read_result->mime);
++	GInputStream *stream = read_result->stream;
++	g_free (read_result);
++
++	return stream;
++}
++
++/* ---------- writing ---------- */
++
++typedef struct
++{
++	char    *serialize;	/* mime to serialize the content with */
++	char    *field;		/* BMessage field to store it under */
++	char    *alias;		/* optional second field name */
++	gpointer data;
++	gsize    len;
++} VosPublishTarget;
++
++typedef struct
++{
++	GdkVosClipboard     *self;	/* ref */
++	GPtrArray           *targets;	/* VosPublishTarget* */
++	guint                next;
++	guint                succeeded;
++	GMemoryOutputStream *stream;
++} VosPublishJob;
++
++static void
++vos_publish_target_free (VosPublishTarget *target)
++{
++	g_free (target->serialize);
++	g_free (target->field);
++	g_free (target->alias);
++	g_free (target->data);
++	g_free (target);
++}
++
++static void
++vos_publish_job_free (VosPublishJob *job)
++{
++	g_clear_object (&job->self);
++	g_clear_object (&job->stream);
++	if (job->targets != NULL)
++		g_ptr_array_free (job->targets, TRUE);
++	g_free (job);
++}
++
++/* Every serializable mime the content provider offers becomes one target,
++ * so readers of any flavour (text, files, images, colors) find their field. */
++static GPtrArray *
++vos_build_publish_targets (GdkContentFormats *formats)
++{
++	GPtrArray *targets = g_ptr_array_new_with_free_func ((GDestroyNotify) vos_publish_target_free);
++	gsize n_mimes = 0;
++	const char * const *mimes;
++
++	mimes = gdk_content_formats_get_mime_types (formats, &n_mimes);
++
++	for (gsize i = 0; i < n_mimes && i < 8; i++)
++		{
++			VosPublishTarget *target = g_new0 (VosPublishTarget, 1);
++
++			target->serialize = g_strdup (mimes[i]);
++			target->field = g_strdup (mimes[i]);
++			if (strcmp (mimes[i], "text/plain;charset=utf-8") == 0)
++				target->alias = g_strdup ("text/plain");
++
++			g_ptr_array_add (targets, target);
++		}
++
++	return targets;
++}
++
++static void vos_publish_step (VosPublishJob *job);
++
++static void
++vos_publish_step_done (GObject      *source,
++		       GAsyncResult *result,
++		       gpointer      user_data)
++{
++	VosPublishJob *job = (VosPublishJob *) user_data;
++	VosPublishTarget *target = (VosPublishTarget *) job->targets->pdata[job->next];
++	GError *error = NULL;
++
++
++	if (gdk_clipboard_write_finish (GDK_CLIPBOARD (job->self),
++					result, &error))
++		{
++			target->len = g_memory_output_stream_get_data_size (job->stream);
++			if (target->len > 0)
++				target->data = g_memdup2 (g_memory_output_stream_get_data (job->stream),
++							  target->len);
++			job->succeeded++;
++		}
++	else
++		{
++			g_debug ("VOS clipboard: could not serialize %s: %s",
++				 target->serialize, error->message);
++			g_clear_error (&error);
++		}
++
++	job->next++;
++	vos_publish_step (job);
++}
++
++static void
++vos_publish_commit_thread (GTask        *task,
++			   gpointer      source_object,
++			   gpointer      task_data,
++			   GCancellable *cancellable)
++{
++	VosPublishJob *job = (VosPublishJob *) task_data;
++	GdkVosClipboard *self = job->self;
++
++
++	if (!self->clip->Lock ())
++		{
++			g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_FAILED,
++						 "could not lock the system clipboard");
++			return;
++		}
++
++	BMessage *message = self->clip->Data ();
++
++	self->clip->Clear ();
++
++	if (message != NULL)
++		{
++			for (guint i = 0; i < job->targets->len; i++)
++				{
++					VosPublishTarget *target =
++						(VosPublishTarget *) job->targets->pdata[i];
++
++					if (target->data == NULL || target->len == 0)
++						continue;
++
++					const void *existing = NULL;
++					ssize_t existing_size = 0;
++
++					if (message->FindData (target->field, B_MIME_TYPE,
++								&existing,
++								&existing_size) != B_OK)
++						message->AddData (target->field, B_MIME_TYPE,
++								  target->data,
++								  (ssize_t) target->len);
++
++					if (target->alias != NULL &&
++					    message->FindData (target->alias, B_MIME_TYPE,
++								&existing,
++								&existing_size) != B_OK)
++						message->AddData (target->alias, B_MIME_TYPE,
++								  target->data,
++								  (ssize_t) target->len);
++				}
++		}
++
++	self->clip->Commit ();
++	self->clip->Unlock ();
++
++	g_task_return_boolean (task, TRUE);
++}
++
++static void
++vos_publish_committed (GObject      *source,
++		       GAsyncResult *result,
++		       gpointer      user_data)
++{
++	VosPublishJob *job = (VosPublishJob *) user_data;
++	GError *error = NULL;
++
++
++	if (!g_task_propagate_boolean (G_TASK (result), &error))
++		{
++			g_warning ("VOS clipboard: could not publish clipboard content: %s",
++				   error->message);
++			g_clear_error (&error);
++		}
++
++	vos_publish_job_free (job);
++}
++
++static void
++vos_publish_step (VosPublishJob *job)
++{
++	if (job->next >= job->targets->len)
++		{
++			if (job->succeeded > 0)
++				{
++					GTask *task = g_task_new (G_OBJECT (job->self), NULL,
++								  vos_publish_committed, job);
++					g_task_set_task_data (task, job, NULL);
++					g_task_run_in_thread (task, vos_publish_commit_thread);
++					g_object_unref (task);
++				}
++			else
++				{
++					g_debug ("VOS clipboard: no clipboard format could be serialized");
++					vos_publish_job_free (job);
++				}
++			return;
++		}
++
++	g_clear_object (&job->stream);
++	job->stream = (GMemoryOutputStream *) g_memory_output_stream_new_resizable ();
++
++	VosPublishTarget *target = (VosPublishTarget *) job->targets->pdata[job->next];
++
++	/* gdk_clipboard_write_async serializes local content (including
++	 * plain value providers) into the requested mime type. It wants
++	 * an interned mime string. */
++	gdk_clipboard_write_async (GDK_CLIPBOARD (job->self),
++				   g_intern_string (target->serialize),
++				   G_OUTPUT_STREAM (job->stream),
++				   G_PRIORITY_DEFAULT,
++				   NULL,
++				   vos_publish_step_done,
++				   job);
++}
++
++static void
++gdk_vos_clipboard_publish_async (GdkVosClipboard    *self,
++				 GdkContentFormats  *formats)
++{
++	GdkContentFormats *serializable;
++	GPtrArray *targets;
++
++	serializable = gdk_content_formats_union_serialize_mime_types (
++		gdk_content_formats_ref (formats));
++	targets = vos_build_publish_targets (serializable);
++	gdk_content_formats_unref (serializable);
++
++	if (targets->len == 0)
++		{
++			g_ptr_array_free (targets, TRUE);
++			g_debug ("VOS clipboard: nothing serializable to publish");
++			return;
++		}
++
++	VosPublishJob *job = g_new0 (VosPublishJob, 1);
++
++	job->self = g_object_ref (self);
++	job->targets = targets;
++
++	vos_publish_step (job);
++}
++
++static void
++vos_clear_thread (GTask        *task,
++		  gpointer      source_object,
++		  gpointer      task_data,
++		  GCancellable *cancellable)
++{
++	GdkVosClipboard *self = GDK_VOS_CLIPBOARD (source_object);
++
++	if (!self->clip->Lock ())
++		{
++			g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_FAILED,
++						 "could not lock the system clipboard");
++			return;
++		}
++
++	self->clip->Clear ();
++	self->clip->Commit ();
++	self->clip->Unlock ();
++
++	g_task_return_boolean (task, TRUE);
++}
++
++static void
++vos_clear_done (GObject      *source,
++		GAsyncResult *result,
++		gpointer      user_data)
++{
++	GError *error = NULL;
++
++	if (!g_task_propagate_boolean (G_TASK (result), &error))
++		{
++			g_warning ("VOS clipboard: could not clear clipboard: %s",
++				   error->message);
++			g_clear_error (&error);
++		}
++}
++
++static void
++gdk_vos_clipboard_clear_async (GdkVosClipboard *self)
++{
++	GTask *task = g_task_new (G_OBJECT (self), NULL, vos_clear_done, NULL);
++
++	g_task_run_in_thread (task, vos_clear_thread);
++	g_object_unref (task);
++}
++
++static gboolean
++gdk_vos_clipboard_claim (GdkClipboard        *clipboard,
++			 GdkContentFormats   *formats,
++			 gboolean             local,
++			 GdkContentProvider  *content)
++{
++	if (!GDK_CLIPBOARD_CLASS (gdk_vos_clipboard_parent_class)->claim (clipboard,
++									 formats,
++									 local,
++									 content))
++		return FALSE;
++
++	/* Remote claims only record state; the system clipboard already
++	 * holds the data we are being told about. */
++	if (!local)
++		return TRUE;
++
++	if (content == NULL)
++		{
++			gdk_vos_clipboard_clear_async (GDK_VOS_CLIPBOARD (clipboard));
++			return TRUE;
++		}
++
++	gdk_vos_clipboard_publish_async (GDK_VOS_CLIPBOARD (clipboard), formats);
++	return TRUE;
++}
++
++/* ---------- store (a no-op: content is kept in the system clipboard) ---------- */
++
++static void
++gdk_vos_clipboard_store_async (GdkClipboard        *clipboard,
++			       int                  io_priority,
++			       GCancellable        *cancellable,
++			       GAsyncReadyCallback  callback,
++			       gpointer             user_data)
++{
++	GTask *task = g_task_new (G_OBJECT (clipboard), cancellable,
++				  callback, user_data);
++
++	g_task_set_source_tag (task, (gpointer) gdk_vos_clipboard_store_async);
++	g_task_return_boolean (task, TRUE);
++	g_object_unref (task);
++}
++
++static gboolean
++gdk_vos_clipboard_store_finish (GdkClipboard  *clipboard,
++				GAsyncResult  *result,
++				GError       **error)
++{
++	g_return_val_if_fail (g_task_is_valid (result, clipboard), FALSE);
++	g_return_val_if_fail (g_task_get_source_tag (G_TASK (result)) ==
++			      (gpointer) gdk_vos_clipboard_store_async, FALSE);
++
++	return g_task_propagate_boolean (G_TASK (result), error);
++}
++
++/* ---------- syncing from the system clipboard ---------- */
++
++typedef struct
++{
++	GPtrArray *mimes;	/* char*, or NULL when the clipboard is empty */
++	gboolean   ours;
++	gboolean   initial;
++} VosSyncResult;
++
++static void
++vos_sync_result_free (VosSyncResult *result)
++{
++	if (result == NULL)
++		return;
++	if (result->mimes != NULL)
++		g_ptr_array_free (result->mimes, TRUE);
++	g_free (result);
++}
++
++static GPtrArray *
++vos_collect_mimes (BMessage *data)
++{
++	GPtrArray *mimes = g_ptr_array_new_with_free_func (g_free);
++	char     *name = NULL;
++	type_code type = B_ANY_TYPE;
++	int32     count = 0;
++	gboolean  have_text = FALSE;
++	gboolean  have_uri = FALSE;
++
++	for (int32 index = 0;
++	     data->GetInfo (B_ANY_TYPE, index, &name, &type, &count) == B_OK;
++	     index++)
++		{
++			if (type == B_MIME_TYPE && name != NULL && name[0] != '\0')
++				{
++					gboolean duplicate = FALSE;
++
++					for (guint i = 0; i < mimes->len; i++)
++						{
++							if (strcmp ((const char *) mimes->pdata[i],
++								    name) == 0)
++								{
++									duplicate = TRUE;
++									break;
++								}
++						}
++					if (!duplicate)
++						g_ptr_array_add (mimes, g_strdup (name));
++				}
++			else if (type == B_REF_TYPE)
++				have_uri = TRUE;
++			else if (name != NULL && strcmp (name, "TEXT") == 0)
++				have_text = TRUE;
++		}
++
++	if (have_uri)
++		{
++			gboolean duplicate = FALSE;
++
++			for (guint i = 0; i < mimes->len; i++)
++				{
++					if (strcmp ((const char *) mimes->pdata[i],
++						    "text/uri-list") == 0)
++						{
++							duplicate = TRUE;
++							break;
++						}
++				}
++			if (!duplicate)
++				g_ptr_array_add (mimes, g_strdup ("text/uri-list"));
++		}
++
++	if (have_text)
++		{
++			gboolean duplicate = FALSE;
++
++			for (guint i = 0; i < mimes->len; i++)
++				{
++					if (strcmp ((const char *) mimes->pdata[i],
++						    "text/plain") == 0)
++						{
++							duplicate = TRUE;
++							break;
++						}
++				}
++			if (!duplicate)
++				g_ptr_array_add (mimes, g_strdup ("text/plain"));
++		}
++
++	if (mimes->len == 0)
++		{
++			g_ptr_array_free (mimes, TRUE);
++			return NULL;
++		}
++
++	return mimes;
++}
++
++static void
++vos_sync_thread (GTask        *task,
++		 gpointer      source_object,
++		 gpointer      task_data,
++		 GCancellable *cancellable)
++{
++	GdkVosClipboard *self = GDK_VOS_CLIPBOARD (source_object);
++	VosSyncResult *result = g_new0 (VosSyncResult, 1);
++
++	result->initial = GPOINTER_TO_INT (task_data);
++
++	if (self->clip->Lock ())
++		{
++			BMessage *data = self->clip->Data ();
++			BMessenger source = self->clip->DataSource ();
++
++			if (data != NULL && !data->IsEmpty ())
++				result->mimes = vos_collect_mimes (data);
++
++			result->ours = source.IsValid () && be_app != NULL &&
++				       source.Team () == be_app->Team ();
++
++			self->clip->Unlock ();
++		}
++
++	g_task_return_pointer (task, result,
++			       (GDestroyNotify) vos_sync_result_free);
++}
++
++static void
++vos_sync_done (GObject      *source,
++	       GAsyncResult *result,
++	       gpointer      user_data)
++{
++	GdkVosClipboard *self = GDK_VOS_CLIPBOARD (source);
++	GError *error = NULL;
++	VosSyncResult *sync = (VosSyncResult *) g_task_propagate_pointer (G_TASK (result), &error);
++
++	if (sync == NULL)
++		{
++			g_clear_error (&error);
++			return;
++		}
++
++	/* Our own commits keep their local content authoritative.  The
++	 * initial sync must also never clobber content the app claimed
++	 * before the sync completed - that would abort an in-flight
++	 * publish chain. */
++	if (sync->ours ||
++	    (sync->initial &&
++	     gdk_clipboard_get_content (GDK_CLIPBOARD (self)) != NULL))
++		{
++			vos_sync_result_free (sync);
++			return;
++		}
++
++	if (sync->mimes != NULL && sync->mimes->len > 0)
++		{
++			GdkContentFormatsBuilder *builder;
++
++			builder = gdk_content_formats_builder_new ();
++			for (guint i = 0; i < sync->mimes->len; i++)
++				gdk_content_formats_builder_add_mime_type (builder,
++									   (const char *) sync->mimes->pdata[i]);
++
++			GdkContentFormats *formats;
++
++			formats = gdk_content_formats_builder_free_to_formats (builder);
++			self->ever_remote = TRUE;
++			gdk_clipboard_claim_remote (GDK_CLIPBOARD (self), formats);
++			gdk_content_formats_unref (formats);
++		}
++	else if (self->ever_remote ||
++		 gdk_clipboard_get_content (GDK_CLIPBOARD (self)) != NULL)
++		{
++			/* Somebody else emptied the system clipboard; our
++			 * local state is stale now. */
++			GdkContentFormats *empty = gdk_content_formats_new (NULL, 0);
++
++			self->ever_remote = TRUE;
++			gdk_clipboard_claim_remote (GDK_CLIPBOARD (self), empty);
++			gdk_content_formats_unref (empty);
++		}
++
++	vos_sync_result_free (sync);
++}
++
++static void
++gdk_vos_clipboard_queue_sync (GdkVosClipboard *self, gboolean initial)
++{
++	GTask *task = g_task_new (G_OBJECT (self), NULL, vos_sync_done, NULL);
++
++	g_task_set_task_data (task, GINT_TO_POINTER (initial), NULL);
++	g_task_run_in_thread (task, vos_sync_thread);
++	g_object_unref (task);
++}
++
++/* ---------- GObject plumbing ---------- */
++
++static void
++gdk_vos_clipboard_dispose (GObject *object)
++{
++	GdkVosClipboard *self = GDK_VOS_CLIPBOARD (object);
++
++	/* The watcher takes its reference from the app looper thread, so it
++	 * has to be gone from be_app, under its lock, while this object is
++	 * still alive.  A watcher that cannot be detached is leaked rather
++	 * than freed while the looper may still deliver to it. */
++	if (self->watcher != NULL)
++		{
++			self->clip->StopWatching (BMessenger (self->watcher));
++
++			if (be_app != NULL && be_app->Lock ())
++				{
++					be_app->RemoveHandler (self->watcher);
++					be_app->Unlock ();
++					delete self->watcher;
++				}
++			self->watcher = NULL;
++		}
++
++	G_OBJECT_CLASS (gdk_vos_clipboard_parent_class)->dispose (object);
++}
++
++static void
++gdk_vos_clipboard_finalize (GObject *object)
++{
++	GdkVosClipboard *self = GDK_VOS_CLIPBOARD (object);
++
++	delete self->clip;
++	self->clip = NULL;
++
++	G_OBJECT_CLASS (gdk_vos_clipboard_parent_class)->finalize (object);
++}
++
++static void
++gdk_vos_clipboard_class_init (GdkVosClipboardClass *klass)
++{
++	GObjectClass *object_class = G_OBJECT_CLASS (klass);
++	GdkClipboardClass *clipboard_class = GDK_CLIPBOARD_CLASS (klass);
++
++	object_class->dispose = gdk_vos_clipboard_dispose;
++	object_class->finalize = gdk_vos_clipboard_finalize;
++
++	clipboard_class->claim = gdk_vos_clipboard_claim;
++	clipboard_class->read_async = gdk_vos_clipboard_read_async;
++	clipboard_class->read_finish = gdk_vos_clipboard_read_finish;
++	clipboard_class->store_async = gdk_vos_clipboard_store_async;
++	clipboard_class->store_finish = gdk_vos_clipboard_store_finish;
++}
++
++static void
++gdk_vos_clipboard_init (GdkVosClipboard *self)
++{
++	self->clip = new BClipboard ("system");
++	self->watcher = NULL;
++	self->ever_remote = FALSE;
++
++	if (be_app != NULL)
++		{
++			self->watcher = new VosClipboardWatcher (self);
++
++			be_app->Lock ();
++			be_app->AddHandler (self->watcher);
++			be_app->Unlock ();
++
++			if (self->clip->StartWatching (BMessenger (self->watcher)) != B_OK)
++				g_warning ("VOS clipboard: could not watch the system clipboard");
++		}
++
++	gdk_vos_clipboard_queue_sync (self, TRUE);
++}
++
++GdkClipboard *
++gdk_vos_clipboard_new (GdkDisplay *display)
++{
++	g_return_val_if_fail (GDK_IS_DISPLAY (display), NULL);
++
++	return GDK_CLIPBOARD (g_object_new (GDK_TYPE_VOS_CLIPBOARD,
++					    "display", display,
++					    NULL));
++}
+new file mode 100644
+--- /dev/null
++++ b/gdk/vos/gdkclipboard-vos.h
+@@ -0,0 +1,21 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#ifndef _GDK_CLIPBOARD_VOS_H
++#define _GDK_CLIPBOARD_VOS_H
++
++#include <gdk/gdkclipboard.h>
++
++G_BEGIN_DECLS
++
++#define GDK_TYPE_VOS_CLIPBOARD    (gdk_vos_clipboard_get_type ())
++#define GDK_VOS_CLIPBOARD(o)      (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_VOS_CLIPBOARD, GdkVosClipboard))
++
++typedef struct _GdkVosClipboard GdkVosClipboard;
++
++GType                   gdk_vos_clipboard_get_type      (void) G_GNUC_CONST;
++
++GdkClipboard *          gdk_vos_clipboard_new           (GdkDisplay *display);
++
++G_END_DECLS
++
++#endif /* _GDK_CLIPBOARD_VOS_H */
+--- a/gdk/vos/gdkdisplay-vos.c
++++ b/gdk/vos/gdkdisplay-vos.c
+@@ -4,6 +4,7 @@
+ 
+ #include "gdkconfig.h"
+ 
++#include "gdkclipboard-vos.h"
+ #include "gdkvosprivate.h"
+ 
+ #include "gdkdisplay.h"
+@@ -371,6 +372,11 @@ _gdk_vos_display_open (const char *display_name)
+ 				       width * 25.4 / 96, height * 25.4 / 96);
+ 	gdk_monitor_set_scale_factor (self->monitor, 1);
+ 
++	/* VOS has a single system clipboard; one GdkVosClipboard serves as
++	 * both the clipboard and the primary selection. */
++	display->clipboard = gdk_vos_clipboard_new (display);
++	display->primary_clipboard = display->clipboard;
++
+ 	g_signal_emit_by_name (display, "opened");
+ 
+ 	return display;
+--- a/gdk/vos/meson.build
++++ b/gdk/vos/meson.build
+@@ -16,6 +16,7 @@ endif
+ 
+ gdk_vos_sources = files([
+   'gdkcairocontext-vos.c',
++  'gdkclipboard-vos.cpp',
+   'gdkdisplay-vos.c',
+   'gdksurface-vos.c',
+   'gdkvoswindow.cpp',

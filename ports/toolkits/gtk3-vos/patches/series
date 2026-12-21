@@ -1,0 +1,10 @@
+0001-meson-add-the-vos-backend-option.patch
+0002-gdk-vos-native-backend.patch
+0003-gdkdisplaymanager-register-the-vos-backend.patch
+0004-gdk-vos-compat-shims-build-fix.patch
+0005-gtk-plug-socket-vos-stub-types.patch
+0006-gdk-vos-window-configure-fix.patch
+0007-gdk-vos-quit-requires-lock.patch
+0008-libgtk-record-the-vos-backend-exports.patch
+0009-gtk-no-client-shadow-without-compositor.patch
+0010-adwaita-no-solid-csd-frame.patch

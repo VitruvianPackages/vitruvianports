@@ -1,0 +1,21 @@
+Description: gtk: no client shadow without a compositor
+ Display backends other than X11 and Win32 fell through to TRUE, so a
+ non-composited backend drew a transparent shadow margin around CSD windows.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-22
+
+--- a/gtk/gtkwindow.c
++++ b/gtk/gtkwindow.c
+@@ -4168,6 +4168,10 @@
+     }
+ #endif
+ 
++  /* Backends without compositing get solid-csd, no shadow margin. */
++  if (!gdk_screen_is_composited (screen))
++    return FALSE;
++
+   return TRUE;
+ }
+ 

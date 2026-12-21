@@ -1,0 +1,27 @@
+gtk4 (4.24.1+ds-1+vos1) unstable; urgency=medium
+
+  * Add the native V\OS GDK backend next to the X11 and Wayland backends
+    instead of replacing them: the package keeps building X11 and Wayland,
+    GDK_BACKEND picks at runtime and the vos backend is last in GDK's
+    backend table, so nothing that is not explicitly started with
+    GDK_BACKEND=vos changes behaviour and every GTK app under Xvitr keeps
+    its backend. A separate package name was rejected: libgtk-4.so.1 is
+    linked by every GTK app, a parallel copy under another path would be
+    linked by nothing.
+  * rules.diff: Build-Depends += vos-dev, -Dvos-backend=true with
+    -Dvos-headers=/usr/include/vos and -Dvos-libdir=/usr/lib/<multiarch>,
+    and -Dcolord=disabled. colord is disabled rather than probed: V\OS
+    runs no colord daemon, the previous revision's
+    printbackends-colord-probe-nonfatal patch only silenced the warning
+    and it cannot ship in one series anyway - GTK 4.24 moved
+    modules/printbackends to gtk/print/backends, so the patch no longer
+    applies to both Debian bases this port builds on.
+  * Known limitation of the vos backend's GdkKeymap: it maps keycodes to
+    keyvals with a fixed table (an identity mapping for everything else).
+    Text input is unaffected - characters come from the input server's
+    xkb state - but shortcut lookup and dead keys through the vos backend
+    are wrong on non-US layouts. The backend stays opt-in (meson default
+    vos-backend=false, no shipped GDK_BACKEND) until the keymap is backed
+    by xkb like the qt/sdl/xorg ports.
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Mon, 21 Dec 2026 03:20:00 +0000

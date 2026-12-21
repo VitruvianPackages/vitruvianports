@@ -1,0 +1,1301 @@
+Description: gdk: V\OS input, drag-and-drop and monitor handling
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-21
+
+--- a/gdk/vos/gdkdisplay-vos.c
++++ b/gdk/vos/gdkdisplay-vos.c
+@@ -414,6 +414,48 @@
+ 	return source;
+ }
+ 
++/* Enumerate the real screens app_server reports, one GdkMonitor each.
++ * The VOS stack exposes no per-screen DPI/HiDPI hint, so the scale
++ * factor stays 1 until it does. */
++static void
++gdk_display_vos_discover_monitors (GdkDisplayVos *self)
++{
++	int count = gdk_vos_screen_count ();
++	int i;
++
++	self->monitors = g_list_store_new (GDK_TYPE_MONITOR);
++	if (count < 1)
++		count = 1;
++
++	for (i = 0; i < count; i++)
++	{
++		int x = 0, y = 0, width = 0, height = 0;
++		char model[32];
++		GdkMonitor *monitor;
++
++		if (gdk_vos_screen_frame_at (i, &x, &y, &width,
++				&height) != 0)
++			continue;
++
++		monitor = g_object_new (GDK_TYPE_MONITOR_VOS,
++					"display", GDK_DISPLAY (self),
++					NULL);
++		g_snprintf (model, sizeof (model), "screen-%d", i);
++		gdk_monitor_set_manufacturer (monitor, "VOS");
++		gdk_monitor_set_model (monitor, model);
++		gdk_monitor_set_geometry (monitor,
++			&(GdkRectangle) { x, y, width, height });
++		gdk_monitor_set_physical_size (monitor,
++			width * 25.4 / 96, height * 25.4 / 96);
++		gdk_monitor_set_scale_factor (monitor, 1);
++		g_list_store_append (self->monitors, monitor);
++		g_object_unref (monitor);
++	}
++
++	self->monitor = g_list_model_get_item (G_LIST_MODEL (self->monitors), 0);
++}
++
++
+ GdkDisplay *
+ _gdk_vos_display_open (const char *display_name)
+ {
+@@ -438,24 +480,15 @@
+ 				   NULL);
+ 	self->seat->pointer = self->core_pointer;
+ 	self->seat->keyboard = self->core_keyboard;
++	gdk_device_set_seat (self->core_pointer, GDK_SEAT (self->seat));
++	gdk_device_set_seat (self->core_keyboard, GDK_SEAT (self->seat));
+ 	gdk_display_add_seat (display, GDK_SEAT (self->seat));
+ 
+ 	self->keymap = g_object_new (GDK_TYPE_KEYMAP_VOS,
+ 				     "display", display,
+ 				     NULL);
+ 
+-	gdk_vos_screen_frame (&x, &y, &width, &height);
+-
+-	self->monitor = g_object_new (GDK_TYPE_MONITOR_VOS,
+-				      "display", display,
+-				      NULL);
+-	gdk_monitor_set_manufacturer (self->monitor, "VOS");
+-	gdk_monitor_set_model (self->monitor, "0");
+-	gdk_monitor_set_geometry (self->monitor,
+-				  &(GdkRectangle) { x, y, width, height });
+-	gdk_monitor_set_physical_size (self->monitor,
+-				       width * 25.4 / 96, height * 25.4 / 96);
+-	gdk_monitor_set_scale_factor (self->monitor, 1);
++	gdk_display_vos_discover_monitors (self);
+ 
+ 	/* VOS has a single system clipboard; one GdkVosClipboard serves as
+ 	 * both the clipboard and the primary selection. */
+@@ -518,16 +551,21 @@
+ 	return GDK_KEYMAP (self->keymap);
+ }
+ 
++static GdkSeat *
++gdk_display_vos_get_default_seat (GdkDisplay *display)
++{
++	GdkDisplayVos *self = GDK_DISPLAY_VOS (display);
++
++	return GDK_SEAT (self->seat);
++}
++
+ static GListModel *
+ gdk_display_vos_get_monitors (GdkDisplay *display)
+ {
+ 	GdkDisplayVos *self = GDK_DISPLAY_VOS (display);
+ 
+ 	if (self->monitors == NULL)
+-		{
+-			self->monitors = g_list_store_new (GDK_TYPE_MONITOR);
+-			g_list_store_append (self->monitors, self->monitor);
+-		}
++		gdk_display_vos_discover_monitors (self);
+ 
+ 	return G_LIST_MODEL (self->monitors);
+ }
+@@ -578,6 +616,7 @@
+ 	display_class->get_next_serial = gdk_display_vos_get_next_serial;
+ 	display_class->notify_startup_complete = gdk_display_vos_notify_startup_complete;
+ 	display_class->get_keymap = gdk_display_vos_get_keymap;
++	display_class->get_default_seat = gdk_display_vos_get_default_seat;
+ 	display_class->get_monitors = gdk_display_vos_get_monitors;
+ 	display_class->get_setting = gdk_display_vos_get_setting;
+ }
+--- a/gdk/vos/gdkdnd-vos.cpp
++++ b/gdk/vos/gdkdnd-vos.cpp
+@@ -0,0 +1,365 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++/* DnD for the VOS backend: the VOS drag protocol (BView::DragMessage,
++ * be:drag_message on B_MOUSE_MOVED, _MESSAGE_DROPPED_ on drop) mapped
++ * onto GdkDrag / GdkDrop.
++ *
++ * Source side: gdk_vos_drag_new() builds the GdkDrag GTK asked for and
++ * gdk_vos_drag_start() serialises the content into a BMessage that the
++ * BWindow thread hands to BView::DragMessage().
++ *
++ * Target side: gdk_vos_drop_new() wraps the payload the app_server
++ * attached to the drag, and the window feeds it through the shared
++ * gdk_drop_emit_* helpers.
++ */
++
++#include "gdkvosprivate.h"
++#include "gdkdragprivate.h"
++#include "gdkdropprivate.h"
++
++#include <gio/gio.h>
++#include <gdk/gdkcontentformats.h>
++#include <gdk/gdkpopup.h>
++#include <string.h>
++
++#define VOS_DND_MIME "text/plain;charset=utf-8"
++#define VOS_DND_TEXT_NAME "vos-dnd-text"
++#define VOS_DND_MIME_NAME "vos-dnd-mime"
++
++
++/* ---- GdkDragVos ---- */
++
++#define GDK_TYPE_DRAG_VOS (gdk_drag_vos_get_type ())
++G_DECLARE_FINAL_TYPE (GdkDragVos, gdk_drag_vos, GDK, DRAG_VOS, GdkDrag)
++
++struct _GdkDragVos
++{
++	GdkDrag parent_instance;
++
++	GdkSurface *parent;
++	GdkSurface *icon;
++};
++
++G_DEFINE_TYPE (GdkDragVos, gdk_drag_vos, GDK_TYPE_DRAG)
++
++static void
++gdk_drag_vos_finalize (GObject *object)
++{
++	GdkDragVos *self = GDK_DRAG_VOS (object);
++
++	g_clear_object (&self->parent);
++	g_clear_object (&self->icon);
++
++	G_OBJECT_CLASS (gdk_drag_vos_parent_class)->finalize (object);
++}
++
++
++static GdkSurface *
++gdk_drag_vos_get_drag_surface (GdkDrag *drag)
++{
++	GdkDragVos *self = GDK_DRAG_VOS (drag);
++
++	if (self->icon == NULL && self->parent != NULL)
++		self->icon = gdk_surface_new_popup (self->parent, TRUE);
++
++	return self->icon;
++}
++
++
++static void
++gdk_drag_vos_set_hotspot (GdkDrag *drag, int hot_x, int hot_y)
++{
++}
++
++
++static void
++gdk_drag_vos_drop_done (GdkDrag *drag, gboolean success)
++{
++}
++
++
++static void
++gdk_drag_vos_set_cursor (GdkDrag *drag, GdkCursor *cursor)
++{
++}
++
++
++static void
++gdk_drag_vos_cancel (GdkDrag *drag, GdkDragCancelReason reason)
++{
++}
++
++
++static void
++gdk_drag_vos_drop_performed (GdkDrag *drag, guint32 time)
++{
++}
++
++
++static void
++gdk_drag_vos_dnd_finished (GdkDrag *drag)
++{
++}
++
++
++static gboolean
++gdk_drag_vos_handle_event (GdkDrag *drag, GdkEvent *event)
++{
++	return FALSE;
++}
++
++
++static void
++gdk_drag_vos_class_init (GdkDragVosClass *klass)
++{
++	GObjectClass *object_class = G_OBJECT_CLASS (klass);
++	GdkDragClass *drag_class = GDK_DRAG_CLASS (klass);
++
++	object_class->finalize = gdk_drag_vos_finalize;
++
++	drag_class->get_drag_surface = gdk_drag_vos_get_drag_surface;
++	drag_class->set_hotspot = gdk_drag_vos_set_hotspot;
++	drag_class->drop_done = gdk_drag_vos_drop_done;
++	drag_class->set_cursor = gdk_drag_vos_set_cursor;
++	drag_class->cancel = gdk_drag_vos_cancel;
++	drag_class->drop_performed = gdk_drag_vos_drop_performed;
++	drag_class->dnd_finished = gdk_drag_vos_dnd_finished;
++	drag_class->handle_event = gdk_drag_vos_handle_event;
++}
++
++
++static void
++gdk_drag_vos_init (GdkDragVos *self)
++{
++}
++
++
++GdkDrag *
++gdk_vos_drag_new (GdkDisplay *display, GdkSurface *surface,
++	GdkDevice *device, GdkContentProvider *content,
++	GdkDragAction actions)
++{
++	/* GdkDrag:display is read-only (it is derived from the device);
++	 * passing it here desynchronises GObject's property array and the
++	 * device ends up unset. */
++	{
++		GdkDragVos *vos = GDK_DRAG_VOS (g_object_new (GDK_TYPE_DRAG_VOS,
++			"device", device,
++			"content", content,
++			"actions", actions,
++			"surface", surface,
++			NULL));
++
++		vos->parent = surface ? g_object_ref (surface) : NULL;
++		return GDK_DRAG (vos);
++	}
++}
++
++
++/* ---- GdkVosDrop ---- */
++
++#define GDK_TYPE_VOS_DROP (gdk_vos_drop_get_type ())
++G_DECLARE_FINAL_TYPE (GdkVosDrop, gdk_vos_drop, GDK, VOS_DROP, GdkDrop)
++
++struct _GdkVosDrop
++{
++	GdkDrop    parent_instance;
++
++	char      *mime_type;
++	GBytes    *data;
++	gboolean   finished;
++};
++
++G_DEFINE_TYPE (GdkVosDrop, gdk_vos_drop, GDK_TYPE_DROP)
++
++
++static void
++gdk_vos_drop_finalize (GObject *object)
++{
++	GdkVosDrop *self = GDK_VOS_DROP (object);
++
++	g_free (self->mime_type);
++	if (self->data)
++		g_bytes_unref (self->data);
++
++	G_OBJECT_CLASS (gdk_vos_drop_parent_class)->finalize (object);
++}
++
++
++static void
++gdk_vos_drop_status (GdkDrop *self, GdkDragAction actions,
++	GdkDragAction preferred)
++{
++}
++
++
++static void
++gdk_vos_drop_finish (GdkDrop *self, GdkDragAction action)
++{
++	GDK_VOS_DROP (self)->finished = TRUE;
++}
++
++
++static void
++gdk_vos_drop_read_async (GdkDrop *self, GdkContentFormats *formats,
++	int io_priority, GCancellable *cancellable,
++	GAsyncReadyCallback callback, gpointer user_data)
++{
++	GdkVosDrop *drop = GDK_VOS_DROP (self);
++	GTask *task = g_task_new (self, cancellable, callback, user_data);
++
++	g_task_set_source_tag (task, NULL);
++	g_task_set_priority (task, io_priority);
++
++	if (drop->data == NULL) {
++		g_task_return_new_error (task, G_IO_ERROR,
++			G_IO_ERROR_FAILED, "VOS drop carries no payload");
++		return;
++	}
++
++	g_task_return_pointer (task,
++		g_memory_input_stream_new_from_bytes (drop->data),
++		g_object_unref);
++}
++
++
++static GInputStream *
++gdk_vos_drop_read_finish (GdkDrop *self, GAsyncResult *result,
++	const char **out_mime_type, GError **error)
++{
++	GdkVosDrop *drop = GDK_VOS_DROP (self);
++	GInputStream *stream;
++
++	stream = (GInputStream *)g_task_propagate_pointer (G_TASK (result),
++		error);
++	if (stream == NULL)
++		return NULL;
++
++	/* The capacity-vs-length trap from the clipboard job: hand back the
++	 * real payload length, never a buffer capacity.  GBytes already
++	 * tracks that for us. */
++	if (out_mime_type != NULL)
++		*out_mime_type = drop->mime_type != NULL
++			? drop->mime_type : VOS_DND_MIME;
++
++	return stream;
++}
++
++
++static void
++gdk_vos_drop_class_init (GdkVosDropClass *klass)
++{
++	GObjectClass *object_class = G_OBJECT_CLASS (klass);
++	GdkDropClass *drop_class = GDK_DROP_CLASS (klass);
++
++	object_class->finalize = gdk_vos_drop_finalize;
++	drop_class->status = gdk_vos_drop_status;
++	drop_class->finish = gdk_vos_drop_finish;
++	drop_class->read_async = gdk_vos_drop_read_async;
++	drop_class->read_finish = gdk_vos_drop_read_finish;
++}
++
++
++static void
++gdk_vos_drop_init (GdkVosDrop *self)
++{
++	self->mime_type = g_strdup (VOS_DND_MIME);
++}
++
++
++GdkDrop *
++gdk_vos_drop_new (GdkDisplay *display, GdkSurface *surface,
++	GdkDevice *device, GdkDrag *drag, const char *mime_type,
++	GBytes *data)
++{
++	static const char *mime_types[] = { VOS_DND_MIME };
++	GdkContentFormats *formats;
++	GdkDrop *drop;
++
++	formats = gdk_content_formats_new (mime_types, G_N_ELEMENTS (mime_types));
++
++	/* GdkDrop:display is read-only (derived from the device); passing it
++	 * desynchronises GObject's property array and leaves device unset. */
++	if (device == NULL)
++		device = GDK_DISPLAY_VOS (display)->core_pointer;
++
++	drop = (GdkDrop *)g_object_new (GDK_TYPE_VOS_DROP,
++		"device", device,
++		"drag", drag,
++		"formats", formats,
++		"surface", surface,
++		NULL);
++
++	gdk_content_formats_unref (formats);
++
++	if (mime_type != NULL && *mime_type != '\0') {
++		g_free (GDK_VOS_DROP (drop)->mime_type);
++		GDK_VOS_DROP (drop)->mime_type = g_strdup (mime_type);
++	}
++	if (data != NULL)
++		GDK_VOS_DROP (drop)->data = g_bytes_ref (data);
++
++	gdk_drop_set_actions (drop, GDK_ACTION_COPY);
++
++	return drop;
++}
++
++
++/* ---- content serialisation (source side) ---- */
++
++typedef struct {
++	GdkVosWindow *window;
++	GdkDrag      *drag;
++	GOutputStream *stream;
++} vos_drag_start_data;
++
++
++static void
++vos_drag_content_written (GObject *source, GAsyncResult *result,
++	gpointer user_data)
++{
++	vos_drag_start_data *data = static_cast<vos_drag_start_data *>(user_data);
++	GError *error = NULL;
++
++	if (gdk_drag_write_finish (GDK_DRAG (data->drag), result, &error)) {
++		/* Query the *written* length, never the buffer capacity: the
++		 * same capacity-vs-length trap that corrupted the clipboard. */
++		GMemoryOutputStream *mem = G_MEMORY_OUTPUT_STREAM (data->stream);
++		const char *bytes = (const char *)
++			g_memory_output_stream_get_data (mem);
++		gsize length = g_memory_output_stream_get_data_size (mem);
++
++		gdk_vos_window_drag_payload (data->window,
++			bytes != NULL ? length : 0, bytes);
++	} else {
++		g_clear_error (&error);
++	}
++
++	g_object_unref (data->drag);
++	g_object_unref (data->stream);
++	g_free (data);
++}
++
++
++void
++gdk_vos_drag_start (GdkVosWindow *window, GdkDrag *drag,
++	GdkContentProvider *content)
++{
++	vos_drag_start_data *data;
++
++	if (window == NULL || content == NULL)
++		return;
++
++	data = g_new0 (vos_drag_start_data, 1);
++	data->window = window;
++	data->drag = g_object_ref (drag);
++	data->stream = g_memory_output_stream_new_resizable ();
++
++	/* gdk_drag_write_async() is the sanctioned entry point: it writes the
++	 * mime type directly when the provider supports it and otherwise
++	 * fetches the GValue and runs it through gdk_content_serialize(),
++	 * which is what a GdkContentProviderValue needs. */
++	gdk_drag_write_async (drag, g_intern_string (VOS_DND_MIME),
++		data->stream, G_PRIORITY_DEFAULT, NULL, vos_drag_content_written,
++		data);
++}
+--- a/gdk/vos/gdksurface-vos.c
++++ b/gdk/vos/gdksurface-vos.c
+@@ -11,6 +11,7 @@
+ #include "gdkmonitor.h"
+ #include "gdkpopup.h"
+ #include "gdkpopupprivate.h"
++#include "gdkdragsurface.h"
+ #include "gdksurfaceprivate.h"
+ #include "gdktoplevel.h"
+ #include "gdktoplevelprivate.h"
+@@ -23,6 +24,7 @@
+ 
+ static void gdk_toplevel_vos_iface_init (GdkToplevelInterface *iface);
+ static void gdk_popup_vos_iface_init (GdkPopupInterface *iface);
++static void gdk_drag_surface_vos_iface_init (GdkDragSurfaceInterface *iface);
+ 
+ 
+ typedef struct
+@@ -53,7 +55,9 @@
+ 
+ G_DEFINE_TYPE_WITH_CODE (GdkPopupVos, gdk_popup_vos,
+ 	GDK_TYPE_SURFACE_VOS,
+-	G_IMPLEMENT_INTERFACE (GDK_TYPE_POPUP, gdk_popup_vos_iface_init))
++	G_IMPLEMENT_INTERFACE (GDK_TYPE_POPUP, gdk_popup_vos_iface_init)
++	G_IMPLEMENT_INTERFACE (GDK_TYPE_DRAG_SURFACE,
++		gdk_drag_surface_vos_iface_init))
+ 
+ 
+ static void
+@@ -336,14 +340,16 @@
+ 				  double          *y,
+ 				  GdkModifierType *mask)
+ {
++	GdkSurfaceVos *self = GDK_SURFACE_VOS (surface);
++
+ 	if (x)
+-		*x = 0;
++		*x = self->pointer_x;
+ 	if (y)
+-		*y = 0;
++		*y = self->pointer_y;
+ 	if (mask)
+-		*mask = 0;
++		*mask = self->pointer_state;
+ 
+-	return FALSE;
++	return TRUE;
+ }
+ 
+ static void
+@@ -367,6 +373,29 @@
+ 		}
+ }
+ 
++static GdkDrag *
++gdk_surface_vos_drag_begin (GdkSurface *surface,
++			    GdkDevice *device,
++			    GdkContentProvider *content,
++			    GdkDragAction actions,
++			    double dx,
++			    double dy)
++{
++	GdkSurfaceVos *self = GDK_SURFACE_VOS (surface);
++	GdkDrag *drag;
++
++	drag = gdk_vos_drag_new (gdk_surface_get_display (surface), surface,
++				 device, content, actions);
++
++	/* Kick off the native VOS drag; the serialised payload reaches
++	 * the BWindow thread through PostMessage(). */
++	if (self->native != NULL)
++		gdk_vos_drag_start (self->native, drag, content);
++
++	return drag;
++}
++
++
+ static gboolean
+ gdk_surface_vos_beep (GdkSurface *surface)
+ {
+@@ -440,6 +469,7 @@
+ 	surface_class->set_input_region = gdk_surface_vos_set_input_region;
+ 	surface_class->destroy = gdk_surface_vos_destroy;
+ 	surface_class->beep = gdk_surface_vos_beep;
++	surface_class->drag_begin = gdk_surface_vos_drag_begin;
+ 	surface_class->destroy_notify = gdk_surface_vos_destroy_notify;
+ 	surface_class->get_scale = gdk_surface_vos_get_scale;
+ 	surface_class->request_layout = gdk_surface_vos_request_layout;
+@@ -697,6 +727,15 @@
+ {
+ }
+ 
++
++/* Drag icon surfaces share the popup surface type; the default
++ * GdkDragSurface::present is enough (GTK only needs a real surface to
++ * attach the icon widget to). */
++static void
++gdk_drag_surface_vos_iface_init (GdkDragSurfaceInterface *iface)
++{
++}
++
+ 
+ /* popup */
+ 
+--- a/gdk/vos/gdkvosprivate.h
++++ b/gdk/vos/gdkvosprivate.h
+@@ -8,8 +8,11 @@
+ #include "gdkconfig.h"
+ 
+ #include "gdkcairocontextprivate.h"
++#include "gdkcontentprovider.h"
+ #include "gdkdeviceprivate.h"
+ #include "gdkdisplayprivate.h"
++#include "gdkdrag.h"
++#include "gdkdrop.h"
+ #include "gdkkeysprivate.h"
+ #include "gdkmonitor.h"
+ #include "gdkmonitorprivate.h"
+@@ -70,7 +73,12 @@
+ 	int            last_computed_width;
+ 	int            last_computed_height;
+ 	guint          compute_size_source_id;
+-	char          *title;
++	char           *title;
++
++	/* last known pointer position, in surface coordinates */
++	double         pointer_x;
++	double         pointer_y;
++	GdkModifierType pointer_state;
+ 
+ 	guint          visible : 1;
+ 	guint          resizible : 1;
+@@ -155,6 +163,10 @@
+ #define GDK_TYPE_KEYMAP_VOS           (gdk_keymap_vos_get_type ())
+ #define GDK_KEYMAP_VOS(o)             (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_KEYMAP_VOS, GdkKeymapVos))
+ 
++#ifdef __cplusplus
++extern "C" {
++#endif
++
+ GType gdk_display_vos_get_type (void);
+ GType gdk_surface_vos_get_type (void);
+ GType gdk_toplevel_vos_get_type (void);
+@@ -167,4 +179,18 @@
+ 
+ GdkDisplay * _gdk_vos_display_open (const char *display_name);
+ 
++/* DnD (gdkdnd-vos.cpp) */
++GdkDrag * gdk_vos_drag_new (GdkDisplay *display, GdkSurface *surface,
++			    GdkDevice *device, GdkContentProvider *content,
++			    GdkDragAction actions);
++void      gdk_vos_drag_start (GdkVosWindow *window, GdkDrag *drag,
++			      GdkContentProvider *content);
++GdkDrop * gdk_vos_drop_new (GdkDisplay *display, GdkSurface *surface,
++			    GdkDevice *device, GdkDrag *drag,
++			    const char *mime_type, GBytes *data);
++
++#ifdef __cplusplus
++}
++#endif
++
+ #endif /* _GDK_VOS_PRIVATE_H */
+--- a/gdk/vos/gdkvoswindow.cpp
++++ b/gdk/vos/gdkvoswindow.cpp
+@@ -3,15 +3,18 @@
+ #include "gdkvoswindow.h"
+ 
+ #include "gdkeventsprivate.h"
++#include "gdkdropprivate.h"
+ #include "gdkvosprivate.h"
+ #include <gdk/gdkdisplay.h>
+ 
+ #include <AppDefs.h>
+ #include <Application.h>
+ #include <Bitmap.h>
++#include <Message.h>
+ #include <Point.h>
+ #include <Rect.h>
+ #include <Screen.h>
++#include <String.h>
+ #include <View.h>
+ #include <Window.h>
+ 
+@@ -20,6 +23,10 @@
+ #include <stdio.h>
+ #include <string.h>
+ 
++#include <gdk/gdkkeys.h>
++#include <gdk/gdkkeysyms.h>
++#include <gdk/gdkseat.h>
++
+ 
+ class VosGtkView : public BView {
+ public:
+@@ -34,6 +41,12 @@
+ };
+ 
+ 
++/* Posted by gdk_vos_window_drag_payload() to start the native drag. */
++#define VOS_MSG_START_DRAG 'VSDR'
++#define VOS_DND_TEXT_NAME  "vos-dnd-text"
++#define VOS_DND_MIME_NAME  "vos-dnd-mime"
++
++
+ struct _GdkVosWindow {
+ 	BWindow*	window;
+ 	VosGtkView*	view;
+@@ -45,6 +58,7 @@
+ 	bool		fullscreen;
+ 	BRect		savedFrame;
+ 	BRect		savedMaxFrame;
++	GdkDrop*	dragDrop;
+ };
+ 
+ 
+@@ -61,9 +75,14 @@
+ 	virtual void	FrameResized(float newWidth, float newHeight);
+ 
+ 	void		ToggleMaximized();
++	void		HandleInput(BMessage* message);
++	void		HandleDragMotion(BMessage* message);
++	void		HandleDragDrop(BMessage* message);
+ 
+-	VosGtkView*		fView;
++	VosGtkView*	fView;
+ 	_GdkVosWindow*	fImpl;
++	int32		fLastButtons;
++	bool		fPointerInside;
+ };
+ 
+ 
+@@ -125,6 +144,239 @@
+ }
+ 
+ 
++/* Input plumbing
++ *
++ * Mouse and key messages arrive on the BWindow looper thread while GDK
++ * may only be touched from the GTK main loop, so each message is
++ * flattened into a POD record and marshalled across.  Before this
++ * existed the backend forwarded nothing: GTK never saw a key or a click.
++ */
++enum vos_input_kind {
++	VOS_INPUT_MOTION = 0,
++	VOS_INPUT_BUTTON,
++	VOS_INPUT_CROSSING,
++	VOS_INPUT_KEY,
++	VOS_INPUT_FOCUS
++};
++
++
++struct vos_input_event {
++	GdkSurface*	surface;
++	vos_input_kind	kind;
++	int		subtype;
++	double		x;
++	double		y;
++	guint		button;
++	guint		keyval;
++	guint		keycode;
++	guint32		time;
++	GdkModifierType	state;
++	guint		click_count;
++};
++
++
++static gboolean
++vos_input_deliver(gpointer data)
++{
++	vos_input_event* input = static_cast<vos_input_event*>(data);
++
++	if (!GDK_SURFACE_DESTROYED(input->surface)) {
++		GdkDisplay* display = gdk_surface_get_display(input->surface);
++		GdkSeat* seat = gdk_display_get_default_seat(display);
++		GdkDevice* device = NULL;
++		GdkEvent* event = NULL;
++
++		static int sInputDebug;
++		if (sInputDebug++ < 8)
++			fprintf(stderr, "[in] kind=%d seat=%p nseats=%u\n",
++				(int)input->kind, (void*)seat,
++				g_list_length(gdk_display_list_seats(display)));
++
++		GdkDevice* pointer = seat != NULL
++			? gdk_seat_get_pointer(seat) : NULL;
++		GdkDevice* keyboard = seat != NULL
++			? gdk_seat_get_keyboard(seat) : NULL;
++		if (pointer == NULL)
++			pointer = GDK_DISPLAY_VOS(display)->core_pointer;
++		if (keyboard == NULL)
++			keyboard = GDK_DISPLAY_VOS(display)->core_keyboard;
++
++		if (input->kind == VOS_INPUT_MOTION
++			|| input->kind == VOS_INPUT_BUTTON
++			|| input->kind == VOS_INPUT_CROSSING) {
++			GdkSurfaceVos* self = GDK_SURFACE_VOS(input->surface);
++			self->pointer_x = input->x;
++			self->pointer_y = input->y;
++			self->pointer_state = input->state;
++		}
++
++		switch (input->kind) {
++		case VOS_INPUT_BUTTON:
++			device = pointer;
++			event = gdk_button_event_new(
++				input->subtype == 0 ? GDK_BUTTON_PRESS
++					: GDK_BUTTON_RELEASE,
++				input->surface, device, NULL, input->time,
++				input->state, input->button, input->x,
++				input->y, NULL);
++			break;
++
++		case VOS_INPUT_MOTION:
++			device = pointer;
++			event = gdk_motion_event_new(input->surface,
++				device, NULL, input->time, input->state,
++				input->x, input->y, NULL);
++			break;
++
++		case VOS_INPUT_CROSSING:
++			device = pointer;
++			event = gdk_crossing_event_new(
++				input->subtype == 0 ? GDK_ENTER_NOTIFY
++					: GDK_LEAVE_NOTIFY,
++				input->surface, device, input->time,
++				input->state, input->x, input->y,
++				GDK_CROSSING_NORMAL, GDK_NOTIFY_NONLINEAR);
++			break;
++
++		case VOS_INPUT_KEY:
++		{
++			GdkTranslatedKey translated;
++			GdkTranslatedKey noLock;
++
++			device = keyboard;
++			translated.keyval = input->keyval;
++			translated.consumed = (GdkModifierType)0;
++			translated.layout = 0;
++			translated.level = 0;
++			noLock = translated;
++			event = gdk_key_event_new(
++				input->subtype == 0 ? GDK_KEY_PRESS
++					: GDK_KEY_RELEASE,
++				input->surface, device, input->time,
++				input->keycode, input->state, FALSE,
++				&translated, &noLock, NULL);
++			break;
++		}
++
++		case VOS_INPUT_FOCUS:
++			device = keyboard;
++			event = gdk_focus_event_new(input->surface,
++				device, input->subtype == 0);
++			break;
++		}
++
++		if (event != NULL) {
++			gdk_display_put_event(display, event);
++			gdk_event_unref(event);
++		}
++	}
++
++	return G_SOURCE_REMOVE;
++}
++
++
++static void
++vos_schedule_input(GdkSurface* surface, vos_input_kind kind, int subtype,
++	double x, double y, guint button, guint keyval, guint keycode,
++	guint32 time, GdkModifierType state, guint click_count)
++{
++	if (surface == NULL || GDK_SURFACE_DESTROYED(surface))
++		return;
++
++	vos_input_event* input = g_new0(vos_input_event, 1);
++	input->surface = static_cast<GdkSurface*>(g_object_ref(surface));
++	input->kind = kind;
++	input->subtype = subtype;
++	input->x = x;
++	input->y = y;
++	input->button = button;
++	input->keyval = keyval;
++	input->keycode = keycode;
++	input->time = time;
++	input->state = state;
++	input->click_count = click_count;
++	g_main_context_invoke_full(NULL, G_PRIORITY_DEFAULT,
++		vos_input_deliver, input, g_free);
++}
++
++
++/* VOS modifier bits differ from the legacy ones: command is 0x2, control 0x4. */
++static GdkModifierType
++vos_modifiers_from(int32 modifiers)
++{
++	int state = 0;
++
++	if (modifiers & (B_SHIFT_KEY | B_LEFT_SHIFT_KEY | B_RIGHT_SHIFT_KEY))
++		state |= GDK_SHIFT_MASK;
++	if (modifiers & (B_CONTROL_KEY | B_LEFT_CONTROL_KEY | B_RIGHT_CONTROL_KEY))
++		state |= GDK_CONTROL_MASK;
++	if (modifiers & (B_OPTION_KEY | B_LEFT_OPTION_KEY | B_RIGHT_OPTION_KEY))
++		state |= GDK_ALT_MASK;
++	if (modifiers & (B_COMMAND_KEY | B_LEFT_COMMAND_KEY | B_RIGHT_COMMAND_KEY))
++		state |= GDK_SUPER_MASK;
++	if (modifiers & B_MENU_KEY)
++		state |= GDK_META_MASK;
++	if (modifiers & B_CAPS_LOCK)
++		state |= GDK_LOCK_MASK;
++
++	return (GdkModifierType)state;
++}
++
++
++static GdkModifierType
++vos_button_state(int32 buttons)
++{
++	int state = 0;
++
++	if (buttons & B_PRIMARY_MOUSE_BUTTON)
++		state |= GDK_BUTTON1_MASK;
++	if (buttons & B_SECONDARY_MOUSE_BUTTON)
++		state |= GDK_BUTTON2_MASK;
++	if (buttons & B_TERTIARY_MOUSE_BUTTON)
++		state |= GDK_BUTTON3_MASK;
++
++	return (GdkModifierType)state;
++}
++
++
++static guint
++vos_button_from_mask(int32 buttons)
++{
++	if (buttons & B_PRIMARY_MOUSE_BUTTON)
++		return 1;
++	if (buttons & B_TERTIARY_MOUSE_BUTTON)
++		return 2;
++	if (buttons & B_SECONDARY_MOUSE_BUTTON)
++		return 3;
++	return 0;
++}
++
++
++/* The character space used by "bytes"/"raw_char" carries the special
++ * keys as single control bytes (see the B_* enum in InterfaceDefs.h).
++ */
++static guint
++vos_keyval_from_char(gunichar c)
++{
++	switch (c) {
++		case 0x08:	return GDK_KEY_BackSpace;
++		case 0x09:	return GDK_KEY_Tab;
++		case 0x0a:	return GDK_KEY_Return;
++		case 0x0b:	return GDK_KEY_Page_Up;
++		case 0x0c:	return GDK_KEY_Page_Down;
++		case 0x0d:	return GDK_KEY_Return;
++		case 0x1b:	return GDK_KEY_Escape;
++		case 0x1c:	return GDK_KEY_Left;
++		case 0x1d:	return GDK_KEY_Right;
++		case 0x1e:	return GDK_KEY_Up;
++		case 0x1f:	return GDK_KEY_Down;
++		case 0x7f:	return GDK_KEY_Delete;
++		default:	break;
++	}
++	return gdk_unicode_to_keyval(c);
++}
++
++
+ /* The native zoom target covers (almost) the whole screen. */
+ struct vos_geometry_notify {
+ 	GdkSurface*	surface;
+@@ -276,6 +528,50 @@
+ }
+ 
+ 
++int
++gdk_vos_screen_count(void)
++{
++	int count = 0;
++	BScreen screen(B_MAIN_SCREEN_ID);
++
++	do {
++		if (!screen.IsValid())
++			break;
++		count++;
++	} while (screen.SetToNext() == B_OK);
++
++	return count;
++}
++
++
++int
++gdk_vos_screen_frame_at(int index, int* x, int* y, int* width, int* height)
++{
++	BScreen screen(B_MAIN_SCREEN_ID);
++	int current = 0;
++
++	do {
++		if (!screen.IsValid())
++			break;
++		if (current == index) {
++			BRect frame = screen.Frame();
++			if (x != NULL)
++				*x = (int)frame.left;
++			if (y != NULL)
++				*y = (int)frame.top;
++			if (width != NULL)
++				*width = (int)frame.Width() + 1;
++			if (height != NULL)
++				*height = (int)frame.Height() + 1;
++			return 0;
++		}
++		current++;
++	} while (screen.SetToNext() == B_OK);
++
++	return -1;
++}
++
++
+ VosGtkView::VosGtkView(BRect frame, const char* name)
+ 	:
+ 	BView(frame, name, B_FOLLOW_ALL, B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE),
+@@ -317,6 +613,8 @@
+ 	fView = new VosGtkView(Bounds(), "gtk-drawing-area");
+ 	AddChild(fView);
+ 	fImpl = NULL;
++	fLastButtons = 0;
++	fPointerInside = false;
+ }
+ 
+ 
+@@ -400,7 +698,231 @@
+ 		return;
+ 	}
+ 
++	// The GdkDrag is ready: hand the serialised payload to the native
++	// VOS drag.  Runs on the BWindow thread, which holds the looper
++	// lock DragMessage() requires.
++	if (message != NULL && message->what == VOS_MSG_START_DRAG) {
++		BString text;
++		message->FindString(VOS_DND_TEXT_NAME, &text);
++
++		BMessage drag('VSDP');
++		drag.AddString(VOS_DND_TEXT_NAME, text);
++		drag.AddString(VOS_DND_MIME_NAME, "text/plain;charset=utf-8");
++		fView->DragMessage(&drag, BRect(0, 0, -1, -1), this);
++		return;
++	}
++
+ 	BWindow::DispatchMessage(message, handler);
++
++	// BWindow::task_looper() ran _SanitizeMessage() already, so the
++	// message carries be:view_where / be:transit / buttons by now.
++	if (message != NULL)
++		HandleInput(message);
++}
++
++
++void
++VosGtkWindow::HandleInput(BMessage* message)
++{
++	if (fImpl == NULL || fImpl->surface == NULL
++		|| GDK_SURFACE_DESTROYED(fImpl->surface) || fView == NULL)
++		return;
++
++	GdkSurface* surface = fImpl->surface;
++	guint32 time = (guint32)(g_get_monotonic_time() / 1000);
++
++	// A native drag hovering over (or dropped on) this window.
++	if (message->what == B_MOUSE_MOVED
++		&& message->HasMessage("be:drag_message")) {
++		HandleDragMotion(message);
++		return;
++	}
++	if (message->HasPoint("_drop_point_")) {
++		HandleDragDrop(message);
++		return;
++	}
++
++	switch (message->what) {
++		case B_MOUSE_DOWN:
++		case B_MOUSE_UP:
++		case B_MOUSE_MOVED:
++		{
++			BPoint where;
++			if (message->FindPoint("be:view_where", &where) != B_OK
++				&& message->FindPoint("where", &where) != B_OK)
++				return;
++
++			int32 buttons = 0;
++			message->FindInt32("buttons", &buttons);
++			int32 modifiers = 0;
++			message->FindInt32("modifiers", &modifiers);
++			GdkModifierType state = (GdkModifierType)
++				(vos_modifiers_from(modifiers)
++					| vos_button_state(buttons));
++
++			if (message->what == B_MOUSE_MOVED) {
++				int32 transit = B_INSIDE_VIEW;
++				message->FindInt32("be:transit", &transit);
++				if (transit == B_ENTERED_VIEW && !fPointerInside) {
++					fPointerInside = true;
++					vos_schedule_input(surface, VOS_INPUT_CROSSING,
++						0, where.x, where.y, 0, 0, 0, time,
++						state, 0);
++				} else if (transit == B_EXITED_VIEW
++					&& fPointerInside) {
++					fPointerInside = false;
++					vos_schedule_input(surface, VOS_INPUT_CROSSING,
++						1, where.x, where.y, 0, 0, 0, time,
++						state, 0);
++				}
++				fLastButtons = buttons;
++				vos_schedule_input(surface, VOS_INPUT_MOTION, 0,
++					where.x, where.y, 0, 0, 0, time, state, 0);
++				return;
++			}
++
++			bool down = (message->what == B_MOUSE_DOWN);
++			int32 changed = down ? (buttons & ~fLastButtons)
++				: (fLastButtons & ~buttons);
++			fLastButtons = buttons;
++
++			guint button = vos_button_from_mask(changed);
++			if (button == 0)
++				button = vos_button_from_mask(buttons);
++			if (button == 0)
++				return;
++
++			if (down && !fPointerInside) {
++				fPointerInside = true;
++				vos_schedule_input(surface, VOS_INPUT_CROSSING, 0,
++					where.x, where.y, 0, 0, 0, time, state, 0);
++			}
++
++			vos_schedule_input(surface, VOS_INPUT_BUTTON,
++				down ? 0 : 1, where.x, where.y, button, 0, 0,
++				time, state, 0);
++			return;
++		}
++
++		case B_KEY_DOWN:
++		case B_KEY_UP:
++		{
++			BString bytes;
++			int32 key = 0;
++			int32 modifiers = 0;
++			int32 rawChar = 0;
++			message->FindInt32("key", &key);
++			message->FindInt32("modifiers", &modifiers);
++
++			gunichar c = 0;
++			if (message->FindString("bytes", &bytes) == B_OK
++				&& bytes.Length() > 0)
++				c = g_utf8_get_char(bytes.String());
++			else if (message->FindInt32("raw_char", &rawChar) == B_OK)
++				c = (gunichar)(rawChar & 0xff);
++			if (c == 0)
++				return;
++
++			// The VOS keymap stub is an identity mapping, so present
++			// the translated symbol as the hardware keycode too:
++			// anything that re-translates gets the same keyval back.
++			guint keyval = vos_keyval_from_char(c);
++			vos_schedule_input(surface, VOS_INPUT_KEY,
++				message->what == B_KEY_DOWN ? 0 : 1,
++				0, 0, 0, keyval, keyval, time,
++				vos_modifiers_from(modifiers), 0);
++			return;
++		}
++
++		case B_WINDOW_ACTIVATED:
++			vos_schedule_input(surface, VOS_INPUT_FOCUS,
++				IsActive() ? 0 : 1, 0, 0, 0, 0, 0, time,
++				(GdkModifierType)0, 0);
++			return;
++
++		default:
++			return;
++	}
++}
++
++
++void
++VosGtkWindow::HandleDragMotion(BMessage* message)
++{
++	if (fImpl == NULL || fImpl->surface == NULL
++		|| GDK_SURFACE_DESTROYED(fImpl->surface) || fView == NULL)
++		return;
++
++	BMessage payload;
++	if (message->FindMessage("be:drag_message", &payload) != B_OK)
++		return;
++
++	BPoint where;
++	if (message->FindPoint("be:view_where", &where) != B_OK
++		&& message->FindPoint("where", &where) != B_OK)
++		return;
++
++	BString text;
++	payload.FindString(VOS_DND_TEXT_NAME, &text);
++	BString mime;
++	if (payload.FindString(VOS_DND_MIME_NAME, &mime) != B_OK)
++		mime = "text/plain;charset=utf-8";
++
++	GdkSurface* surface = fImpl->surface;
++	GdkDisplay* display = gdk_surface_get_display(surface);
++	guint32 time = (guint32)(g_get_monotonic_time() / 1000);
++
++	if (fImpl->dragDrop == NULL) {
++		GdkSeat* seat = gdk_display_get_default_seat(display);
++		GdkDevice* pointer = seat != NULL
++			? gdk_seat_get_pointer(seat) : NULL;
++		GBytes* data = g_bytes_new(text.String(), text.Length());
++
++		fImpl->dragDrop = gdk_vos_drop_new(display, surface, pointer,
++			NULL, mime.String(), data);
++		g_bytes_unref(data);
++
++		gdk_drop_emit_enter_event(fImpl->dragDrop, FALSE,
++			where.x, where.y, time);
++	} else {
++		gdk_drop_emit_motion_event(fImpl->dragDrop, FALSE,
++			where.x, where.y, time);
++	}
++}
++
++
++void
++VosGtkWindow::HandleDragDrop(BMessage* message)
++{
++	if (fImpl == NULL || fImpl->dragDrop == NULL || fView == NULL)
++		return;
++
++	BPoint screen;
++	if (message->FindPoint("_drop_point_", &screen) != B_OK)
++		return;
++
++	BPoint where = fView->ConvertFromScreen(screen);
++	guint32 time = (guint32)(g_get_monotonic_time() / 1000);
++
++	gdk_drop_emit_drop_event(fImpl->dragDrop, FALSE, where.x, where.y,
++		time);
++	g_object_unref(fImpl->dragDrop);
++	fImpl->dragDrop = NULL;
++}
++
++
++void
++gdk_vos_window_drag_payload(GdkVosWindow* window, size_t length,
++	const char* bytes)
++{
++	if (window == NULL || window->window == NULL || bytes == NULL
++		|| length == 0)
++		return;
++
++	// PostMessage() takes ownership of the message.
++	BMessage* message = new BMessage(VOS_MSG_START_DRAG);
++	message->AddString(VOS_DND_TEXT_NAME, BString(bytes, (int32)length));
++	window->window->PostMessage(message);
+ }
+ 
+ 
+@@ -457,6 +979,7 @@
+ 	impl->fullscreen = false;
+ 	impl->savedFrame = BRect();
+ 	impl->savedMaxFrame = BRect();
++	impl->dragDrop = NULL;
+ 	window->fImpl = impl;
+ 	return impl;
+ }
+--- a/gdk/vos/gdkvoswindow.h
++++ b/gdk/vos/gdkvoswindow.h
+@@ -4,6 +4,7 @@
+ #define _GDK_VOS_WINDOW_H
+ 
+ #include <stdint.h>
++#include <stddef.h>
+ 
+ #ifdef __cplusplus
+ extern "C" {
+@@ -16,6 +17,10 @@
+ 
+ /* Screen frame of the default screen, in pixels. */
+ void gdk_vos_screen_frame (int *x, int *y, int *width, int *height);
++/* Real app_server screen enumeration (BScreen::SetToNext). */
++int  gdk_vos_screen_count (void);
++int  gdk_vos_screen_frame_at (int index, int *x, int *y, int *width,
++			      int *height);
+ 
+ GdkVosWindow * gdk_vos_window_new (int x, int y, int width, int height,
+ 				   const char *title, int popup);
+@@ -37,6 +42,11 @@
+ void gdk_vos_window_begin_move (GdkVosWindow *window);
+ void gdk_vos_window_destroy (GdkVosWindow *window);
+ 
++/* DnD: hand the serialised drag payload to the BWindow thread, which
++ * starts the native VOS drag through BView::DragMessage(). */
++void gdk_vos_window_drag_payload (GdkVosWindow *window, size_t length,
++				  const char *bytes);
++
+ #ifdef __cplusplus
+ }
+ #endif
+--- a/gdk/vos/meson.build
++++ b/gdk/vos/meson.build
+@@ -17,6 +17,7 @@
+ gdk_vos_sources = files([
+   'gdkcairocontext-vos.c',
+   'gdkclipboard-vos.cpp',
++  'gdkdnd-vos.cpp',
+   'gdkdisplay-vos.c',
+   'gdksurface-vos.c',
+   'gdkvoswindow.cpp',

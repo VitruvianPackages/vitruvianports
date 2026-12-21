@@ -1,0 +1,39 @@
+Description: gdk/vos: synthesise CONFIGURE after map and force the first paint
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-21
+
+--- a/gdk/vos/gdkwindow-vos.c
++++ b/gdk/vos/gdkwindow-vos.c
+@@ -584,6 +584,30 @@
+       gdk_vos_window_show (impl->native);
+       vos_schedule_present (impl);
+     }
++
++  /* The native window is created at its final size, so FrameResized never
++     echoes back the resize GTK is waiting for. gtkwindow froze toplevel
++     updates for that outstanding request (configure_request_count); without
++     a CONFIGURE the freeze never thaws and every later update is dropped
++     (black windows). Synthesize the reply here. */
++  if (window->resize_count > 0)
++    {
++      GdkDisplay *display = gdk_window_get_display (window);
++      GdkEvent *event = gdk_event_new (GDK_CONFIGURE);
++
++      window->resize_count--;
++      event->configure.window = g_object_ref (window);
++      event->configure.x = window->x;
++      event->configure.y = window->y;
++      event->configure.width = window->width;
++      event->configure.height = window->height;
++      vos_queue_event (display, event, _gdk_display_get_next_serial (display));
++    }
++
++  /* Force an initial paint: apps that map at their final size (SWT) never
++     hit vos_resize_surface, so without this their first present ships the
++     empty backing store and nothing ever invalidates again. */
++  gdk_window_invalidate_rect (window, NULL, TRUE);
+ }
+ 
+ static void

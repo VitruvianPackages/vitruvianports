@@ -1,0 +1,696 @@
+Description: gdk: V\OS window state and event handling
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-21
+
+--- a/gdk/vos/gdkdisplay-vos.c
++++ b/gdk/vos/gdkdisplay-vos.c
+@@ -9,6 +9,7 @@
+ 
+ #include "gdkdisplay.h"
+ #include "gdkdeviceprivate.h"
++#include "gdkeventsprivate.h"
+ #include "gdkkeys.h"
+ #include "gdkmonitorprivate.h"
+ #include "gdkprivate.h"
+@@ -329,6 +330,90 @@ create_core_keyboard (GdkDisplay *display)
+ 			     NULL);
+ }
+ 
++
++/* event source
++ *
++ * Events pushed with gdk_display_put_event() (e.g. the synthetic
++ * GDK_DELETE used by the window close handshake) sit in the display
++ * queue until a backend event source pops them.  This is the VOS
++ * equivalent of the per-backend gdkeventsource.c files: it only
++ * watches the queue, since VOS input is delivered synchronously by
++ * the BLooper dispatch thread.
++ */
++
++typedef struct {
++	GSource	source;
++	GdkDisplay *display;
++} GdkVosEventSource;
++
++static gboolean
++vos_event_source_prepare (GSource *source,
++			  int     *timeout)
++{
++	GdkDisplay *display = ((GdkVosEventSource *) source)->display;
++
++	*timeout = -1;
++
++	return _gdk_event_queue_find_first (display) != NULL;
++}
++
++static gboolean
++vos_event_source_check (GSource *source)
++{
++	GdkDisplay *display = ((GdkVosEventSource *) source)->display;
++
++	return _gdk_event_queue_find_first (display) != NULL;
++}
++
++static gboolean
++vos_event_source_dispatch (GSource     *source,
++			   GSourceFunc  callback,
++			   gpointer     user_data)
++{
++	GdkDisplay *display = ((GdkVosEventSource *) source)->display;
++	GdkEvent *event;
++
++	event = gdk_display_get_event (display);
++	if (event)
++		{
++			g_print ("[ev] dispatch type=%d\n", (int) gdk_event_get_event_type (event));
++			_gdk_event_emit (event);
++			gdk_event_unref (event);
++		}
++
++	return G_SOURCE_CONTINUE;
++}
++
++static const GSourceFuncs vos_event_funcs = {
++	vos_event_source_prepare,
++	vos_event_source_check,
++	vos_event_source_dispatch,
++	NULL
++};
++
++static GSource *
++vos_event_source_new (GdkDisplay *display)
++{
++	GdkVosEventSource *vos_source;
++	GSource *source;
++	char *name;
++
++	source = g_source_new (&vos_event_funcs, sizeof (GdkVosEventSource));
++	name = g_strdup_printf ("GDK VOS Event source (%s)",
++				gdk_display_get_name (display));
++	g_source_set_name (source, name);
++	g_free (name);
++
++	vos_source = (GdkVosEventSource *) source;
++	vos_source->display = display;
++
++	g_source_set_priority (source, GDK_PRIORITY_EVENTS);
++	g_source_set_can_recurse (source, TRUE);
++	g_source_attach (source, NULL);
++
++	return source;
++}
++
+ GdkDisplay *
+ _gdk_vos_display_open (const char *display_name)
+ {
+@@ -377,6 +462,8 @@ _gdk_vos_display_open (const char *display_name)
+ 	display->clipboard = gdk_vos_clipboard_new (display);
+ 	display->primary_clipboard = display->clipboard;
+ 
++	self->event_source = vos_event_source_new (display);
++
+ 	g_signal_emit_by_name (display, "opened");
+ 
+ 	return display;
+@@ -458,6 +545,13 @@ gdk_display_vos_dispose (GObject *object)
+ {
+ 	GdkDisplayVos *self = GDK_DISPLAY_VOS (object);
+ 
++	if (self->event_source)
++		{
++			g_source_destroy (self->event_source);
++			g_source_unref (self->event_source);
++			self->event_source = NULL;
++		}
++
+ 	g_clear_object (&self->monitors);
+ 	g_clear_object (&self->monitor);
+ 
+--- a/gdk/vos/gdksurface-vos.c
++++ b/gdk/vos/gdksurface-vos.c
+@@ -274,6 +274,7 @@ gdk_surface_vos_show (GdkSurface *surface,
+ 				GDK_IS_POPUP (surface));
+ 			if (self->native == NULL)
+ 				return;
++			gdk_vos_window_set_surface (self->native, surface);
+ 		}
+ 
+ 	gdk_vos_window_show (self->native);
+@@ -478,20 +479,46 @@ gdk_toplevel_vos_present (GdkToplevel       *toplevel,
+ 			  GdkToplevelLayout *layout)
+ {
+ 	GdkSurface *surface = GDK_SURFACE (toplevel);
++	GdkSurfaceVos *self = GDK_SURFACE_VOS (surface);
++	gboolean maximized = FALSE;
++	gboolean fullscreen = FALSE;
+ 	int width;
+ 	int height;
+ 
++	gdk_toplevel_layout_get_maximized (layout, &maximized);
++	gdk_toplevel_layout_get_fullscreen (layout, &fullscreen);
++
+ 	compute_toplevel_size (surface, gdk_toplevel_layout_get_resizable (layout),
+ 			       &width, &height);
+ 
+ 	gdk_surface_request_layout (surface);
+ 	show_surface (surface);
++
++	if (self->native != NULL)
++		{
++			/* Presenting also de-iconifies. */
++			gdk_vos_window_minimize (self->native, FALSE);
++
++			if (fullscreen)
++				gdk_vos_window_set_fullscreen (self->native, TRUE);
++			else
++				{
++					gdk_vos_window_set_fullscreen (self->native, FALSE);
++					gdk_vos_window_set_maximized (self->native,
++								     maximized);
++				}
++		}
+ }
+ 
+ static gboolean
+ gdk_toplevel_vos_minimize (GdkToplevel *toplevel)
+ {
+-	return FALSE;
++	GdkSurfaceVos *self = GDK_SURFACE_VOS (toplevel);
++
++	if (self->native == NULL)
++		return FALSE;
++
++	return gdk_vos_window_minimize (self->native, TRUE);
+ }
+ 
+ static gboolean
+@@ -532,6 +559,10 @@ gdk_toplevel_vos_begin_move (GdkToplevel  *toplevel,
+ 			     double        y,
+ 			     guint32       timestamp)
+ {
++	GdkSurfaceVos *self = GDK_SURFACE_VOS (toplevel);
++
++	if (self->native != NULL)
++		gdk_vos_window_begin_move (self->native);
+ }
+ 
+ static void
+--- a/gdk/vos/gdkvosprivate.h
++++ b/gdk/vos/gdkvosprivate.h
+@@ -51,6 +51,7 @@ struct _GdkDisplayVos
+ 	GdkSeatVos    *seat;
+ 	GdkKeymapVos  *keymap;
+ 	guint32        serial;
++	GSource       *event_source;
+ };
+ 
+ struct _GdkSurfaceVosClass
+--- a/gdk/vos/gdkvoswindow.cpp
++++ b/gdk/vos/gdkvoswindow.cpp
+@@ -2,6 +2,10 @@
+ 
+ #include "gdkvoswindow.h"
+ 
++#include "gdkeventsprivate.h"
++#include "gdkvosprivate.h"
++#include <gdk/gdkdisplay.h>
++
+ #include <AppDefs.h>
+ #include <Application.h>
+ #include <Bitmap.h>
+@@ -12,6 +16,7 @@
+ #include <Window.h>
+ 
+ #include <OS.h>
++#include <glib.h>
+ #include <stdio.h>
+ #include <string.h>
+ 
+@@ -29,27 +34,197 @@ private:
+ };
+ 
+ 
++struct _GdkVosWindow {
++	BWindow*	window;
++	VosGtkView*	view;
++	BBitmap*	bitmap;
++	int		width;
++	int		height;
++	GdkSurface*	surface;
++	bool		maximized;
++	bool		fullscreen;
++	BRect		savedFrame;
++	BRect		savedMaxFrame;
++};
++
++
+ class VosGtkWindow : public BWindow {
+ public:
+ 	VosGtkWindow(BRect frame, const char* title, window_type type,
+ 		uint32 flags);
+ 
+ 	virtual bool	QuitRequested();
++	virtual void	Minimize(bool minimize);
++	virtual void	Zoom(BPoint origin, float width, float height);
++	virtual void	DispatchMessage(BMessage* message, BHandler* handler);
++	virtual void	FrameMoved(BPoint newPosition);
++	virtual void	FrameResized(float newWidth, float newHeight);
++
++	void		ToggleMaximized();
+ 
+ 	VosGtkView*		fView;
++	_GdkVosWindow*	fImpl;
+ };
+ 
+ 
+-struct _GdkVosWindow {
+-	BWindow*	window;
+-	VosGtkView*	view;
+-	BBitmap*	bitmap;
++static thread_id sAppLooperThread = -1;
++
++
++struct vos_state_notify {
++	GdkSurface*	surface;
++	GdkToplevelState set;
++	GdkToplevelState unset;
++};
++
++
++static gboolean
++vos_apply_state_notify(gpointer data)
++{
++	vos_state_notify* notify = static_cast<vos_state_notify*>(data);
++
++	if (!GDK_SURFACE_DESTROYED(notify->surface))
++		gdk_synthesize_surface_state(notify->surface, notify->unset,
++			notify->set);
++	g_object_unref(notify->surface);
++	return G_SOURCE_REMOVE;
++}
++
++
++/* Window hooks can fire on the BWindow thread, marshal to the GTK loop. */
++static void
++vos_notify_state(_GdkVosWindow* impl, GdkToplevelState set,
++	GdkToplevelState unset)
++{
++	if (impl == NULL || impl->surface == NULL
++		|| GDK_SURFACE_DESTROYED(impl->surface))
++		return;
++
++	vos_state_notify* notify = g_new(vos_state_notify, 1);
++	notify->surface = static_cast<GdkSurface*>(
++		g_object_ref(impl->surface));
++	notify->set = set;
++	notify->unset = unset;
++	g_main_context_invoke_full(NULL, G_PRIORITY_DEFAULT,
++		vos_apply_state_notify, notify, g_free);
++}
++
++
++static gboolean
++vos_post_delete_event(gpointer data)
++{
++	GdkSurface* surface = static_cast<GdkSurface*>(data);
++	g_print("[qd] posting delete event surface=%p\n", (void*)surface);
++
++	if (!GDK_SURFACE_DESTROYED(surface)) {
++		GdkEvent* event = gdk_delete_event_new(surface);
++		gdk_display_put_event(gdk_surface_get_display(surface), event);
++		gdk_event_unref(event);
++	}
++	g_object_unref(surface);
++	return G_SOURCE_REMOVE;
++}
++
++
++/* The native zoom target covers (almost) the whole screen. */
++struct vos_geometry_notify {
++	GdkSurface*	surface;
++	int		x;
++	int		y;
+ 	int		width;
+ 	int		height;
+ };
+ 
+ 
+-static thread_id sAppLooperThread = -1;
++static gboolean
++vos_apply_geometry(gpointer data)
++{
++	vos_geometry_notify* notify = static_cast<vos_geometry_notify*>(data);
++	GdkSurface* surface = notify->surface;
++
++	if (!GDK_SURFACE_DESTROYED(surface)) {
++		GdkSurfaceVos* self = GDK_SURFACE_VOS(surface);
++
++		surface->x = notify->x;
++		surface->y = notify->y;
++		self->root_x = notify->x;
++		self->root_y = notify->y;
++
++		if (notify->width > 0 && notify->height > 0
++			&& (surface->width != notify->width
++				|| surface->height != notify->height)) {
++			surface->width = notify->width;
++			surface->height = notify->height;
++			_gdk_surface_update_size(surface);
++			gdk_surface_invalidate_rect(surface, NULL);
++			gdk_surface_request_layout(surface);
++		}
++	}
++	g_object_unref(surface);
++	return G_SOURCE_REMOVE;
++}
++
++
++/* The BWindow thread learned the real frame from app_server; push it
++ * into the GDK surface on the main loop.
++ */
++static void
++vos_schedule_geometry_sync(_GdkVosWindow* impl)
++{
++	if (impl == NULL || impl->surface == NULL
++		|| GDK_SURFACE_DESTROYED(impl->surface))
++		return;
++	if (!impl->window->Lock())
++		return;
++
++	BRect frame = impl->window->Frame();
++	impl->window->Unlock();
++
++	vos_geometry_notify* notify = g_new(vos_geometry_notify, 1);
++	notify->surface = static_cast<GdkSurface*>(
++		g_object_ref(impl->surface));
++	notify->x = (int)frame.left;
++	notify->y = (int)frame.top;
++	notify->width = (int)frame.Width() + 1;
++	notify->height = (int)frame.Height() + 1;
++	g_main_context_invoke_full(NULL, G_PRIORITY_DEFAULT,
++		vos_apply_geometry, notify, g_free);
++}
++
++
++static bool
++vos_frame_looks_maximized(BWindow* window)
++{
++	BRect frame = window->Frame();
++	BRect screen = BScreen(window).Frame();
++
++	if (frame.left < screen.left - 1 || frame.top < screen.top - 1
++		|| frame.right > screen.right + 1
++		|| frame.bottom > screen.bottom + 1)
++		return false;
++
++	double area = (frame.Width() + 1) * (frame.Height() + 1);
++	double screenArea = (screen.Width() + 1) * (screen.Height() + 1);
++	return area >= screenArea * 0.85;
++}
++
++
++/* Maximize target: the screen minus the decorator footprint. Uses the
++ * same fallback border/tab sizes as BWindow's zoom path, which cannot
++ * be reached from here (its deskbar probe crashes without a deskbar).
++ */
++static BRect
++vos_maximize_rect(BWindow* window)
++{
++	const float borderWidth = 5.0;
++	const float tabHeight = 21.0;
++	BRect rect = BScreen(window).Frame();
++
++	rect.left += borderWidth;
++	rect.top += borderWidth + tabHeight;
++	rect.right -= borderWidth;
++	rect.bottom -= borderWidth;
++	return rect;
++}
+ 
+ 
+ static int32
+@@ -141,17 +316,114 @@ VosGtkWindow::VosGtkWindow(BRect frame, const char* title,
+ {
+ 	fView = new VosGtkView(Bounds(), "gtk-drawing-area");
+ 	AddChild(fView);
++	fImpl = NULL;
+ }
+ 
+ 
+ bool
+ VosGtkWindow::QuitRequested()
+ {
+-	// GTK owns the surface lifetime, a close only hides for now.
++	g_print("[qr] QuitRequested called\n");
++	// Forward the close to GTK as a delete event on the main loop.
++	// The close-request handler decides; destruction runs through
++	// gdk_vos_window_destroy -> Quit() only if GTK destroys us.
++	if (fImpl != NULL && fImpl->surface != NULL
++		&& !GDK_SURFACE_DESTROYED(fImpl->surface)) {
++		g_main_context_invoke_full(NULL, G_PRIORITY_DEFAULT,
++			vos_post_delete_event,
++			g_object_ref(fImpl->surface), NULL);
++	}
+ 	return false;
+ }
+ 
+ 
++void
++VosGtkWindow::Minimize(bool minimize)
++{
++	bool was = IsMinimized();
++
++	BWindow::Minimize(minimize);
++
++	if (fImpl == NULL || IsMinimized() == was)
++		return;
++
++	vos_notify_state(fImpl,
++		IsMinimized() ? GDK_TOPLEVEL_STATE_MINIMIZED : (GdkToplevelState)0,
++		IsMinimized() ? (GdkToplevelState)0 : GDK_TOPLEVEL_STATE_MINIMIZED);
++}
++
++
++void
++VosGtkWindow::Zoom(BPoint origin, float width, float height)
++{
++	BWindow::Zoom(origin, width, height);
++
++	if (fImpl == NULL)
++		return;
++
++	bool maximized = vos_frame_looks_maximized(this);
++	fImpl->maximized = maximized;
++	vos_notify_state(fImpl,
++		maximized ? GDK_TOPLEVEL_STATE_MAXIMIZED : (GdkToplevelState)0,
++		maximized ? (GdkToplevelState)0 : GDK_TOPLEVEL_STATE_MAXIMIZED);
++}
++
++
++void
++VosGtkWindow::ToggleMaximized()
++{
++	if (fImpl == NULL)
++		return;
++
++	if (!vos_frame_looks_maximized(this)) {
++		fImpl->savedMaxFrame = Frame();
++		BRect target = vos_maximize_rect(this);
++		Zoom(target.LeftTop(), target.Width(), target.Height());
++	} else if (fImpl->savedMaxFrame.IsValid()) {
++		BRect back = fImpl->savedMaxFrame;
++		Zoom(back.LeftTop(), back.Width(), back.Height());
++	}
++}
++
++
++void
++VosGtkWindow::DispatchMessage(BMessage* message, BHandler* handler)
++{
++	if (message != NULL)
++		g_print("[dm] what=0x%08lx\n", (unsigned long) message->what);
++	// The decorator zoom button: map to our own toggle instead of the
++	// native BWindow::Zoom() path (whose deskbar probe cannot run in
++	// every environment).
++	if (message != NULL && message->what == B_ZOOM
++		&& (Flags() & B_NOT_ZOOMABLE) == 0) {
++		ToggleMaximized();
++		return;
++	}
++
++	BWindow::DispatchMessage(message, handler);
++}
++
++
++void
++VosGtkWindow::FrameMoved(BPoint newPosition)
++{
++	BWindow::FrameMoved(newPosition);
++
++	if (fImpl != NULL)
++		vos_schedule_geometry_sync(fImpl);
++}
++
++
++void
++VosGtkWindow::FrameResized(float newWidth, float newHeight)
++{
++	BWindow::FrameResized(newWidth, newHeight);
++
++	if (fImpl != NULL)
++		vos_schedule_geometry_sync(fImpl);
++}
++
++
+ GdkVosWindow*
+ gdk_vos_window_new(int x, int y, int width, int height, const char* title,
+ 	int popup)
+@@ -180,10 +452,26 @@ gdk_vos_window_new(int x, int y, int width, int height, const char* title,
+ 	impl->bitmap = NULL;
+ 	impl->width = 0;
+ 	impl->height = 0;
++	impl->surface = NULL;
++	impl->maximized = false;
++	impl->fullscreen = false;
++	impl->savedFrame = BRect();
++	impl->savedMaxFrame = BRect();
++	window->fImpl = impl;
+ 	return impl;
+ }
+ 
+ 
++void
++gdk_vos_window_set_surface(GdkVosWindow* window, void* surface)
++{
++	if (window == NULL)
++		return;
++
++	window->surface = static_cast<GdkSurface*>(surface);
++}
++
++
+ void
+ gdk_vos_window_show(GdkVosWindow* window)
+ {
+@@ -246,7 +534,9 @@ gdk_vos_window_resize(GdkVosWindow* window, int width, int height)
+ 		height = 1;
+ 
+ 	if (window->window->Lock()) {
+-		window->window->ResizeTo((float)width, (float)height);
++		/* BRect is inclusive: ResizeTo(n) produces n+1 pixels. */
++		window->window->ResizeTo((float)(width - 1),
++			(float)(height - 1));
+ 		window->window->Unlock();
+ 	}
+ }
+@@ -322,6 +612,85 @@ gdk_vos_window_frame(GdkVosWindow* window, int* x, int* y, int* width,
+ }
+ 
+ 
++void
++gdk_vos_window_set_maximized(GdkVosWindow* window, int maximized)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	if (!window->window->Lock())
++		return;
++
++	bool now = vos_frame_looks_maximized(window->window);
++	window->maximized = now;
++	if (now != (maximized != 0))
++		static_cast<VosGtkWindow*>(window->window)->ToggleMaximized();
++
++	window->window->Unlock();
++}
++
++
++void
++gdk_vos_window_set_fullscreen(GdkVosWindow* window, int fullscreen)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	if (!window->window->Lock())
++		return;
++
++	if (fullscreen && !window->fullscreen) {
++		window->savedFrame = window->window->Frame();
++		window->fullscreen = true;
++
++		int x, y, width, height;
++		gdk_vos_screen_frame(&x, &y, &width, &height);
++		window->window->MoveTo((float)x, (float)y);
++		window->window->ResizeTo((float)(width - 1),
++			(float)(height - 1));
++		vos_notify_state(window, GDK_TOPLEVEL_STATE_FULLSCREEN,
++			(GdkToplevelState)0);
++	} else if (!fullscreen && window->fullscreen) {
++		window->fullscreen = false;
++		if (window->savedFrame.IsValid()) {
++			window->window->MoveTo(window->savedFrame.left,
++				window->savedFrame.top);
++			window->window->ResizeTo(window->savedFrame.Width(),
++				window->savedFrame.Height());
++		}
++		vos_notify_state(window, (GdkToplevelState)0,
++			GDK_TOPLEVEL_STATE_FULLSCREEN);
++	}
++
++	window->window->Unlock();
++}
++
++
++int
++gdk_vos_window_minimize(GdkVosWindow* window, int minimized)
++{
++	if (window == NULL || window->window == NULL)
++		return 0;
++
++	// BWindow::Minimize() locks internally and no-ops when it cannot.
++	window->window->Minimize(minimized != 0);
++	return window->window->IsMinimized() == (minimized != 0);
++}
++
++
++void
++gdk_vos_window_begin_move(GdkVosWindow* window)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	// V\OS has no client-initiated drag: the decorator moves the
++	// window from its title region server-side. Map the request to
++	// an activation so the window is frontmost for that gesture.
++	window->window->Activate();
++}
++
++
+ void
+ gdk_vos_window_destroy(GdkVosWindow* window)
+ {
+--- a/gdk/vos/gdkvoswindow.h
++++ b/gdk/vos/gdkvoswindow.h
+@@ -19,6 +19,8 @@ void gdk_vos_screen_frame (int *x, int *y, int *width, int *height);
+ 
+ GdkVosWindow * gdk_vos_window_new (int x, int y, int width, int height,
+ 				   const char *title, int popup);
++/* Associates the GdkSurface that owns this window (close events). */
++void gdk_vos_window_set_surface (GdkVosWindow *window, void *surface);
+ void gdk_vos_window_show (GdkVosWindow *window);
+ void gdk_vos_window_hide (GdkVosWindow *window);
+ void gdk_vos_window_set_title (GdkVosWindow *window, const char *title);
+@@ -28,6 +30,11 @@ void gdk_vos_window_present (GdkVosWindow *window, const uint8_t *bgra,
+ 			     int stride, int width, int height);
+ void gdk_vos_window_frame (GdkVosWindow *window, int *x, int *y,
+ 			   int *width, int *height);
++/* Window state: maximize, fullscreen, minimize, title-drag mapping. */
++void gdk_vos_window_set_maximized (GdkVosWindow *window, int maximized);
++void gdk_vos_window_set_fullscreen (GdkVosWindow *window, int fullscreen);
++int gdk_vos_window_minimize (GdkVosWindow *window, int minimized);
++void gdk_vos_window_begin_move (GdkVosWindow *window);
+ void gdk_vos_window_destroy (GdkVosWindow *window);
+ 
+ #ifdef __cplusplus

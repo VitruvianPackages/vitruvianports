@@ -1,0 +1,21 @@
+gtk+3.0 (3.24.52-3+vos1) unstable; urgency=medium
+
+  * Add the native V\OS GDK backend next to the X11 and Wayland backends
+    instead of replacing them: the package keeps building X11 and Wayland,
+    GDK_BACKEND picks at runtime and the vos backend is last in GDK's
+    backend table, so nothing that is not explicitly started with
+    GDK_BACKEND=vos changes behaviour and every GTK app under Xvitr keeps
+    its backend. A separate package name was rejected: libgtk-3.so.0 is
+    linked by every GTK app, a parallel copy under another path would be
+    linked by nothing.
+  * rules.diff: Build-Depends += vos-dev, -Dvos_backend=true with
+    -Dvos_headers=/usr/include/vos and -Dvos_libdir=/usr/lib/<multiarch>.
+  * Known limitation of the vos backend's GdkKeymap: it maps keycodes to
+    keyvals with a fixed evdev table (an identity mapping for everything
+    else). Text input is unaffected - characters come from the input
+    server's xkb state - but shortcut lookup and dead keys through the
+    vos backend are wrong on non-US layouts. The backend stays opt-in
+    (meson default vos_backend=false, no shipped GDK_BACKEND) until the
+    keymap is backed by xkb like the qt/sdl/xorg ports.
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Mon, 21 Dec 2026 03:20:00 +0000

@@ -1,0 +1,4810 @@
+Description: gdk: add the native V\OS GDK backend
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-21
+
+--- a/gdk/vos/gdkdevice-vos.c
++++ b/gdk/vos/gdkdevice-vos.c
+@@ -0,0 +1,349 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#include "config.h"
++
++#include "gdkvosprivate.h"
++
++#include "gdkdevice.h"
++#include "gdkdevicemanager.h"
++#include "gdkkeysyms.h"
++#include "gdkprivate.h"
++#include "gdkseatdefaultprivate.h"
++#include "gdkwindow.h"
++
++#include <stdlib.h>
++
++
++/* device */
++
++
++static gboolean gdk_vos_device_get_history (GdkDevice      *device,
++					    GdkWindow      *window,
++					    guint32         start,
++					    guint32         stop,
++					    GdkTimeCoord ***events,
++					    gint           *n_events);
++static void gdk_vos_device_get_state (GdkDevice       *device,
++				      GdkWindow       *window,
++				      gdouble         *axes,
++				      GdkModifierType *mask);
++static void gdk_vos_device_set_window_cursor (GdkDevice  *device,
++					      GdkWindow  *window,
++					      GdkCursor  *cursor);
++static void gdk_vos_device_warp (GdkDevice *device,
++				 GdkScreen *screen,
++				 gdouble    x,
++				 gdouble    y);
++static void gdk_vos_device_query_state (GdkDevice        *device,
++					GdkWindow        *window,
++					GdkWindow       **root_window,
++					GdkWindow       **child_window,
++					gdouble          *root_x,
++					gdouble          *root_y,
++					gdouble          *win_x,
++					gdouble          *win_y,
++					GdkModifierType  *mask);
++static GdkGrabStatus gdk_vos_device_grab (GdkDevice     *device,
++					  GdkWindow     *window,
++					  gboolean       owner_events,
++					  GdkEventMask   event_mask,
++					  GdkWindow     *confine_to,
++					  GdkCursor     *cursor,
++					  guint32        time_);
++static void gdk_vos_device_ungrab (GdkDevice *device,
++				   guint32    time_);
++static GdkWindow * gdk_vos_device_window_at_position (GdkDevice      *device,
++						      gdouble        *win_x,
++						      gdouble        *win_y,
++						      GdkModifierType *mask,
++						      gboolean        get_toplevel);
++static void gdk_vos_device_select_window_events (GdkDevice    *device,
++						 GdkWindow    *window,
++						 GdkEventMask  event_mask);
++
++static void gdk_vos_device_manager_finalize    (GObject *object);
++static void gdk_vos_device_manager_constructed (GObject *object);
++
++
++G_DEFINE_TYPE (GdkVosDevice, gdk_vos_device, GDK_TYPE_DEVICE)
++
++static void
++gdk_vos_device_class_init (GdkVosDeviceClass *klass)
++{
++  GdkDeviceClass *device_class = GDK_DEVICE_CLASS (klass);
++
++  device_class->get_history = gdk_vos_device_get_history;
++  device_class->get_state = gdk_vos_device_get_state;
++  device_class->set_window_cursor = gdk_vos_device_set_window_cursor;
++  device_class->warp = gdk_vos_device_warp;
++  device_class->query_state = gdk_vos_device_query_state;
++  device_class->grab = gdk_vos_device_grab;
++  device_class->ungrab = gdk_vos_device_ungrab;
++  device_class->window_at_position = gdk_vos_device_window_at_position;
++  device_class->select_window_events = gdk_vos_device_select_window_events;
++}
++
++static void
++gdk_vos_device_init (GdkVosDevice *device)
++{
++  GdkDevice *dev = GDK_DEVICE (device);
++
++  _gdk_device_add_axis (dev, GDK_NONE, GDK_AXIS_X, 0, 0, 1);
++  _gdk_device_add_axis (dev, GDK_NONE, GDK_AXIS_Y, 0, 0, 1);
++}
++
++static gboolean
++gdk_vos_device_get_history (GdkDevice      *device,
++			    GdkWindow      *window,
++			    guint32         start,
++			    guint32         stop,
++			    GdkTimeCoord ***events,
++			    gint           *n_events)
++{
++  return FALSE;
++}
++
++static void
++gdk_vos_device_get_state (GdkDevice       *device,
++			  GdkWindow       *window,
++			  gdouble         *axes,
++			  GdkModifierType *mask)
++{
++  gdouble x, y;
++
++  gdk_window_get_device_position_double (window, device, &x, &y, mask);
++
++  if (axes)
++    {
++      axes[0] = x;
++      axes[1] = y;
++    }
++}
++
++static void
++gdk_vos_device_set_window_cursor (GdkDevice *device,
++				  GdkWindow *window,
++				  GdkCursor *cursor)
++{
++  /* Cursors are not forwarded to the native window yet. */
++}
++
++static void
++gdk_vos_device_warp (GdkDevice *device,
++		     GdkScreen *screen,
++		     gdouble    x,
++		     gdouble    y)
++{
++}
++
++static void
++gdk_vos_device_query_state (GdkDevice        *device,
++			    GdkWindow        *window,
++			    GdkWindow       **root_window,
++			    GdkWindow       **child_window,
++			    gdouble          *root_x,
++			    gdouble          *root_y,
++			    gdouble          *win_x,
++			    gdouble          *win_y,
++			    GdkModifierType  *mask)
++{
++  GdkDisplay *display = gdk_device_get_display (device);
++  GdkDisplayVos *self = GDK_DISPLAY_VOS (display);
++  GdkWindow *impl_window;
++
++  if (gdk_device_get_source (device) != GDK_SOURCE_MOUSE)
++    return;
++
++  impl_window = window->impl_window;
++
++  if (root_window)
++    *root_window = gdk_screen_get_root_window (gdk_window_get_screen (window));
++
++  if (root_x)
++    *root_x = self->pointer_x;
++  if (root_y)
++    *root_y = self->pointer_y;
++  if (win_x)
++    *win_x = self->pointer_x - impl_window->x;
++  if (win_y)
++    *win_y = self->pointer_y - impl_window->y;
++  if (mask)
++    *mask = self->pointer_state;
++
++  if (child_window)
++    {
++      if (GDK_WINDOW_TYPE (window) == GDK_WINDOW_ROOT)
++	*child_window = self->pointer_window != NULL ? self->pointer_window : window;
++      else
++	*child_window = impl_window;
++    }
++}
++
++static GdkGrabStatus
++gdk_vos_device_grab (GdkDevice    *device,
++		     GdkWindow    *window,
++		     gboolean      owner_events,
++		     GdkEventMask  event_mask,
++		     GdkWindow    *confine_to,
++		     GdkCursor    *cursor,
++		     guint32       time_)
++{
++  /* There is no server side grab; the GTK level grabs are enough to keep
++   * menus and popups working, native input is simply routed as it comes.
++   */
++  return GDK_GRAB_SUCCESS;
++}
++
++static void
++gdk_vos_device_ungrab (GdkDevice *device,
++		       guint32    time_)
++{
++}
++
++static GdkWindow *
++gdk_vos_device_window_at_position (GdkDevice       *device,
++				   gdouble         *win_x,
++				   gdouble         *win_y,
++				   GdkModifierType *mask,
++				   gboolean         get_toplevel)
++{
++  GdkDisplay *display = gdk_device_get_display (device);
++  GdkDisplayVos *self = GDK_DISPLAY_VOS (display);
++  GdkWindow *window = self->pointer_window;
++
++  if (win_x)
++    *win_x = window != NULL ? self->pointer_x - window->x : self->pointer_x;
++  if (win_y)
++    *win_y = window != NULL ? self->pointer_y - window->y : self->pointer_y;
++  if (mask)
++    *mask = self->pointer_state;
++
++  return window;
++}
++
++static void
++gdk_vos_device_select_window_events (GdkDevice    *device,
++				     GdkWindow    *window,
++				     GdkEventMask  event_mask)
++{
++}
++
++
++/* device manager */
++
++
++static GList * gdk_vos_device_manager_list_devices (GdkDeviceManager *device_manager,
++						    GdkDeviceType     type);
++static GdkDevice * gdk_vos_device_manager_get_client_pointer (GdkDeviceManager *device_manager);
++
++G_DEFINE_TYPE (GdkVosDeviceManager, gdk_vos_device_manager, GDK_TYPE_DEVICE_MANAGER)
++
++static GdkDevice *
++create_core_pointer (GdkDeviceManager *device_manager,
++		     GdkDisplay       *display)
++{
++  return g_object_new (GDK_TYPE_DEVICE_VOS,
++		       "name", "Core Pointer",
++		       "type", GDK_DEVICE_TYPE_MASTER,
++		       "input-source", GDK_SOURCE_MOUSE,
++		       "input-mode", GDK_MODE_SCREEN,
++		       "has-cursor", TRUE,
++		       "display", display,
++		       "device-manager", device_manager,
++		       NULL);
++}
++
++static GdkDevice *
++create_core_keyboard (GdkDeviceManager *device_manager,
++		      GdkDisplay       *display)
++{
++  return g_object_new (GDK_TYPE_DEVICE_VOS,
++		       "name", "Core Keyboard",
++		       "type", GDK_DEVICE_TYPE_MASTER,
++		       "input-source", GDK_SOURCE_KEYBOARD,
++		       "input-mode", GDK_MODE_SCREEN,
++		       "has-cursor", FALSE,
++		       "display", display,
++		       "device-manager", device_manager,
++		       NULL);
++}
++
++static void
++gdk_vos_device_manager_class_init (GdkVosDeviceManagerClass *klass)
++{
++  GdkDeviceManagerClass *device_manager_class = GDK_DEVICE_MANAGER_CLASS (klass);
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++
++  object_class->finalize = gdk_vos_device_manager_finalize;
++  object_class->constructed = gdk_vos_device_manager_constructed;
++
++  device_manager_class->list_devices = gdk_vos_device_manager_list_devices;
++  device_manager_class->get_client_pointer = gdk_vos_device_manager_get_client_pointer;
++}
++
++static void
++gdk_vos_device_manager_finalize (GObject *object)
++{
++  GdkVosDeviceManager *self = GDK_VOS_DEVICE_MANAGER (object);
++
++  g_clear_object (&self->core_pointer);
++  g_clear_object (&self->core_keyboard);
++
++  G_OBJECT_CLASS (gdk_vos_device_manager_parent_class)->finalize (object);
++}
++
++static void
++gdk_vos_device_manager_constructed (GObject *object)
++{
++  GdkVosDeviceManager *self = GDK_VOS_DEVICE_MANAGER (object);
++  GdkDeviceManager *device_manager = GDK_DEVICE_MANAGER (object);
++  GdkDisplay *display = gdk_device_manager_get_display (device_manager);
++  GdkSeat *seat;
++
++  self->core_pointer = create_core_pointer (device_manager, display);
++  self->core_keyboard = create_core_keyboard (device_manager, display);
++
++  _gdk_device_set_associated_device (self->core_pointer, self->core_keyboard);
++  _gdk_device_set_associated_device (self->core_keyboard, self->core_pointer);
++
++  seat = gdk_seat_default_new_for_master_pair (self->core_pointer, self->core_keyboard);
++  gdk_display_add_seat (display, seat);
++  g_object_unref (seat);
++}
++
++static void
++gdk_vos_device_manager_init (GdkVosDeviceManager *self)
++{
++}
++
++static GList *
++gdk_vos_device_manager_list_devices (GdkDeviceManager *device_manager,
++				     GdkDeviceType     type)
++{
++  GdkVosDeviceManager *self = GDK_VOS_DEVICE_MANAGER (device_manager);
++  GList *devices = NULL;
++
++  if (type == GDK_DEVICE_TYPE_MASTER)
++    {
++      devices = g_list_prepend (devices, self->core_keyboard);
++      devices = g_list_prepend (devices, self->core_pointer);
++    }
++
++  return devices;
++}
++
++static GdkDevice *
++gdk_vos_device_manager_get_client_pointer (GdkDeviceManager *device_manager)
++{
++  GdkVosDeviceManager *self = GDK_VOS_DEVICE_MANAGER (device_manager);
++
++  return self->core_pointer;
++}
++
++GdkDeviceManager *
++_gdk_vos_device_manager_new (GdkDisplay *display)
++{
++  return g_object_new (GDK_TYPE_DEVICE_MANAGER_VOS,
++		       "display", display,
++		       NULL);
++}
+--- a/gdk/vos/gdkdisplay-vos.c
++++ b/gdk/vos/gdkdisplay-vos.c
+@@ -0,0 +1,474 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#include "config.h"
++
++#include "gdkconfig.h"
++
++#include "gdkvosprivate.h"
++
++#include "gdk.h"
++#include "gdkcursor.h"
++#include "gdkcursorprivate.h"
++#include "gdkdisplay.h"
++#include "gdkkeys.h"
++#include "gdkmain.h"
++#include "gdkmonitor.h"
++#include "gdkprivate.h"
++#include "gdkscreen.h"
++
++#include <gio/gio.h>
++#include <string.h>
++
++
++G_DEFINE_TYPE (GdkDisplayVos, gdk_display_vos, GDK_TYPE_DISPLAY)
++G_DEFINE_TYPE (GdkVosMonitor, gdk_vos_monitor, GDK_TYPE_MONITOR)
++
++/* GdkCursor is registered as an abstract GType; cursors handed out by the
++ * display class have to be instances of a backend subclass. */
++struct _GdkVosCursor
++{
++  GdkCursor cursor;
++};
++
++struct _GdkVosCursorClass
++{
++  GdkCursorClass cursor_class;
++};
++
++G_DEFINE_TYPE (GdkVosCursor, gdk_vos_cursor, GDK_TYPE_CURSOR)
++
++static void
++gdk_vos_cursor_class_init (GdkVosCursorClass *klass)
++{
++}
++
++static void
++gdk_vos_cursor_init (GdkVosCursor *cursor)
++{
++}
++
++
++/* monitor */
++
++
++static void
++gdk_vos_monitor_class_init (GdkVosMonitorClass *klass)
++{
++}
++
++static void
++gdk_vos_monitor_init (GdkVosMonitor *self)
++{
++}
++
++
++/* display */
++
++
++static const gchar *
++gdk_display_vos_get_name (GdkDisplay *display)
++{
++  return "VOS";
++}
++
++static GdkScreen *
++gdk_display_vos_get_default_screen (GdkDisplay *display)
++{
++  g_return_val_if_fail (GDK_IS_DISPLAY_VOS (display), NULL);
++
++  return GDK_DISPLAY_VOS (display)->default_screen;
++}
++
++static void
++gdk_display_vos_beep (GdkDisplay *display)
++{
++}
++
++static void
++gdk_display_vos_sync (GdkDisplay *display)
++{
++}
++
++static void
++gdk_display_vos_flush (GdkDisplay *display)
++{
++}
++
++static gboolean
++gdk_display_vos_has_pending (GdkDisplay *display)
++{
++  return FALSE;
++}
++
++static void
++gdk_display_vos_queue_events (GdkDisplay *display)
++{
++}
++
++static GdkWindow *
++gdk_display_vos_get_default_group (GdkDisplay *display)
++{
++  return NULL;
++}
++
++static gboolean
++gdk_display_vos_supports_selection_notification (GdkDisplay *display)
++{
++  return FALSE;
++}
++
++static gboolean
++gdk_display_vos_request_selection_notification (GdkDisplay *display,
++						GdkAtom     selection)
++{
++  return FALSE;
++}
++
++static gboolean
++gdk_display_vos_supports_shapes (GdkDisplay *display)
++{
++  return FALSE;
++}
++
++static gboolean
++gdk_display_vos_supports_input_shapes (GdkDisplay *display)
++{
++  return FALSE;
++}
++
++static gboolean
++gdk_display_vos_supports_composite (GdkDisplay *display)
++{
++  return FALSE;
++}
++
++static gboolean
++gdk_display_vos_supports_cursor_alpha (GdkDisplay *display)
++{
++  return FALSE;
++}
++
++static gboolean
++gdk_display_vos_supports_cursor_color (GdkDisplay *display)
++{
++  return FALSE;
++}
++
++static gboolean
++gdk_display_vos_supports_clipboard_persistence (GdkDisplay *display)
++{
++  return FALSE;
++}
++
++static void
++gdk_display_vos_store_clipboard (GdkDisplay    *display,
++				 GdkWindow     *clipboard_window,
++				 guint32        time_,
++				 const GdkAtom *targets,
++				 gint           n_targets)
++{
++}
++
++static void
++gdk_display_vos_get_default_cursor_size (GdkDisplay *display,
++					 guint      *width,
++					 guint      *height)
++{
++  if (width)
++    *width = 24;
++  if (height)
++    *height = 24;
++}
++
++static void
++gdk_display_vos_get_maximal_cursor_size (GdkDisplay *display,
++					 guint      *width,
++					 guint      *height)
++{
++  if (width)
++    *width = 128;
++  if (height)
++    *height = 128;
++}
++
++static GdkCursor *
++gdk_display_vos_get_cursor_for_type (GdkDisplay    *display,
++				     GdkCursorType  cursor_type)
++{
++  g_return_val_if_fail (GDK_IS_DISPLAY (display), NULL);
++
++  return g_object_new (GDK_TYPE_VOS_CURSOR,
++		       "cursor-type", cursor_type,
++		       "display", display,
++		       NULL);
++}
++
++static GdkCursor *
++gdk_display_vos_get_cursor_for_name (GdkDisplay  *display,
++				     const gchar *name)
++{
++  g_return_val_if_fail (GDK_IS_DISPLAY (display), NULL);
++
++  return g_object_new (GDK_TYPE_VOS_CURSOR,
++		       "cursor-type", GDK_CURSOR_IS_PIXMAP,
++		       "display", display,
++		       NULL);
++}
++
++static GdkCursor *
++gdk_display_vos_get_cursor_for_surface (GdkDisplay       *display,
++					cairo_surface_t  *surface,
++					gdouble           x,
++					gdouble           y)
++{
++  g_return_val_if_fail (GDK_IS_DISPLAY (display), NULL);
++
++  return g_object_new (GDK_TYPE_VOS_CURSOR,
++		       "cursor-type", GDK_CURSOR_IS_PIXMAP,
++		       "display", display,
++		       NULL);
++}
++
++static gulong
++gdk_display_vos_get_next_serial (GdkDisplay *display)
++{
++  GdkDisplayVos *self = GDK_DISPLAY_VOS (display);
++
++  return ++self->serial;
++}
++
++static void
++gdk_display_vos_notify_startup_complete (GdkDisplay  *display,
++					 const gchar *startup_id)
++{
++}
++
++static GdkKeymap *
++gdk_display_vos_get_keymap (GdkDisplay *display)
++{
++  return _gdk_vos_display_get_keymap (display);
++}
++
++static GdkWindow *
++gdk_display_vos_get_selection_owner (GdkDisplay   *display,
++				     GdkAtom       selection)
++{
++  return NULL;
++}
++
++static gboolean
++gdk_display_vos_set_selection_owner (GdkDisplay *display,
++				     GdkWindow   *owner,
++				     GdkAtom     selection,
++				     guint32     time,
++				     gboolean    send_event)
++{
++  return FALSE;
++}
++
++static void
++gdk_display_vos_send_selection_notify (GdkDisplay *display,
++				       GdkWindow   *requestor,
++				       GdkAtom     selection,
++				       GdkAtom     target,
++				       GdkAtom     property,
++				       guint32     time)
++{
++}
++
++static gint
++gdk_display_vos_get_selection_property (GdkDisplay  *display,
++					GdkWindow   *requestor,
++					guchar     **data,
++					GdkAtom     *type,
++					gint        *format)
++{
++  return 0;
++}
++
++static void
++gdk_display_vos_convert_selection (GdkDisplay *display,
++				   GdkWindow   *requestor,
++				   GdkAtom     selection,
++				   GdkAtom     target,
++				   guint32     time)
++{
++}
++
++static gint
++gdk_display_vos_text_property_to_utf8_list (GdkDisplay     *display,
++					    GdkAtom         encoding,
++					    gint            format,
++					    const guchar   *text,
++					    gint            length,
++					    gchar        ***list)
++{
++  return 0;
++}
++
++static gchar *
++gdk_display_vos_utf8_to_string_target (GdkDisplay  *display,
++				       const gchar *text)
++{
++  return g_strdup (text);
++}
++
++static int
++gdk_display_vos_get_n_monitors (GdkDisplay *display)
++{
++  GdkDisplayVos *self = GDK_DISPLAY_VOS (display);
++
++  return self->monitor != NULL ? 1 : 0;
++}
++
++static GdkMonitor *
++gdk_display_vos_get_monitor (GdkDisplay *display,
++			     int         index)
++{
++  GdkDisplayVos *self = GDK_DISPLAY_VOS (display);
++
++  if (index != 0 || self->monitor == NULL)
++    return NULL;
++
++  return self->monitor;
++}
++
++static GdkMonitor *
++gdk_display_vos_get_primary_monitor (GdkDisplay *display)
++{
++  GdkDisplayVos *self = GDK_DISPLAY_VOS (display);
++
++  return self->monitor;
++}
++
++static void
++gdk_display_vos_before_process_all_updates (GdkDisplay *display)
++{
++}
++
++void
++gdk_display_vos_after_process_all_updates (GdkDisplay *display)
++{
++  _gdk_vos_display_after_process_all_updates (display);
++}
++
++static void
++gdk_display_vos_dispose (GObject *object)
++{
++  GdkDisplayVos *self = GDK_DISPLAY_VOS (object);
++
++  if (self->event_source != NULL)
++    {
++      g_source_destroy (self->event_source);
++      g_source_unref (self->event_source);
++      self->event_source = NULL;
++    }
++
++  if (self->default_screen != NULL)
++    _gdk_screen_close (self->default_screen);
++
++  g_clear_object (&self->monitor);
++  g_clear_object (&self->keymap);
++  g_clear_object (&self->default_screen);
++
++  G_OBJECT_CLASS (gdk_display_vos_parent_class)->dispose (object);
++}
++
++static void
++gdk_display_vos_class_init (GdkDisplayVosClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++  GdkDisplayClass *display_class = GDK_DISPLAY_CLASS (klass);
++
++  object_class->dispose = gdk_display_vos_dispose;
++
++  /* GdkWindow is registered as an abstract GType, so the display has to
++   * name the concrete subclass that _gdk_display_create_window() builds. */
++  display_class->window_type = GDK_TYPE_VOS_WINDOW;
++
++  display_class->get_name = gdk_display_vos_get_name;
++  display_class->get_default_screen = gdk_display_vos_get_default_screen;
++  display_class->beep = gdk_display_vos_beep;
++  display_class->sync = gdk_display_vos_sync;
++  display_class->flush = gdk_display_vos_flush;
++  display_class->has_pending = gdk_display_vos_has_pending;
++  display_class->queue_events = gdk_display_vos_queue_events;
++  display_class->get_default_group = gdk_display_vos_get_default_group;
++  display_class->supports_selection_notification = gdk_display_vos_supports_selection_notification;
++  display_class->request_selection_notification = gdk_display_vos_request_selection_notification;
++  display_class->supports_shapes = gdk_display_vos_supports_shapes;
++  display_class->supports_input_shapes = gdk_display_vos_supports_input_shapes;
++  display_class->supports_composite = gdk_display_vos_supports_composite;
++  display_class->supports_cursor_alpha = gdk_display_vos_supports_cursor_alpha;
++  display_class->supports_cursor_color = gdk_display_vos_supports_cursor_color;
++  display_class->supports_clipboard_persistence = gdk_display_vos_supports_clipboard_persistence;
++  display_class->store_clipboard = gdk_display_vos_store_clipboard;
++  display_class->get_default_cursor_size = gdk_display_vos_get_default_cursor_size;
++  display_class->get_maximal_cursor_size = gdk_display_vos_get_maximal_cursor_size;
++  display_class->get_cursor_for_type = gdk_display_vos_get_cursor_for_type;
++  display_class->get_cursor_for_name = gdk_display_vos_get_cursor_for_name;
++  display_class->get_cursor_for_surface = gdk_display_vos_get_cursor_for_surface;
++  display_class->before_process_all_updates = gdk_display_vos_before_process_all_updates;
++  display_class->after_process_all_updates = gdk_display_vos_after_process_all_updates;
++  display_class->get_next_serial = gdk_display_vos_get_next_serial;
++  display_class->notify_startup_complete = gdk_display_vos_notify_startup_complete;
++  display_class->create_window_impl = _gdk_vos_display_create_window_impl;
++  display_class->get_keymap = gdk_display_vos_get_keymap;
++  display_class->get_selection_owner = gdk_display_vos_get_selection_owner;
++  display_class->set_selection_owner = gdk_display_vos_set_selection_owner;
++  display_class->send_selection_notify = gdk_display_vos_send_selection_notify;
++  display_class->get_selection_property = gdk_display_vos_get_selection_property;
++  display_class->convert_selection = gdk_display_vos_convert_selection;
++  display_class->text_property_to_utf8_list = gdk_display_vos_text_property_to_utf8_list;
++  display_class->utf8_to_string_target = gdk_display_vos_utf8_to_string_target;
++  display_class->get_n_monitors = gdk_display_vos_get_n_monitors;
++  display_class->get_monitor = gdk_display_vos_get_monitor;
++  display_class->get_primary_monitor = gdk_display_vos_get_primary_monitor;
++}
++
++static void
++gdk_display_vos_init (GdkDisplayVos *self)
++{
++  self->serial = 0;
++}
++
++GdkDisplay *
++_gdk_vos_display_open (const char *display_name)
++{
++  GdkDisplayVos *self;
++  GdkDisplay *display;
++  GdkMonitor *monitor;
++  int x, y, width, height;
++
++  if (gdk_vos_ensure_app () != 0)
++    {
++      g_printerr ("GTKVOS: gdk_vos_ensure_app failed\n");
++      return NULL;
++    }
++
++  display = g_object_new (GDK_TYPE_DISPLAY_VOS, NULL);
++  self = GDK_DISPLAY_VOS (display);
++
++  self->default_screen = _gdk_vos_screen_new (display, 0);
++  _gdk_vos_screen_setup (self->default_screen);
++
++  display->device_manager = _gdk_vos_device_manager_new (display);
++
++  self->event_source = _gdk_vos_event_source_new (display);
++
++  gdk_vos_screen_frame (&x, &y, &width, &height);
++
++  monitor = g_object_new (GDK_TYPE_MONITOR_VOS, "display", display, NULL);
++  monitor->geometry.x = x;
++  monitor->geometry.y = y;
++  monitor->geometry.width = width;
++  monitor->geometry.height = height;
++  monitor->width_mm = width * 25.4 / 96;
++  monitor->height_mm = height * 25.4 / 96;
++  monitor->scale_factor = 1;
++  self->monitor = monitor;
++
++  g_signal_emit_by_name (display, "opened");
++
++  return display;
++}
+--- a/gdk/vos/gdkeventsource-vos.c
++++ b/gdk/vos/gdkeventsource-vos.c
+@@ -0,0 +1,91 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#include "config.h"
++
++#include "gdkvosprivate.h"
++
++#include "gdkdisplay.h"
++#include "gdkevents.h"
++#include "gdkinternals.h"
++#include "gdkprivate.h"
++
++#include <stdlib.h>
++
++
++/* The VOS event source only watches the display queue: input itself is
++ * pushed there by the window code when the native window thread hands
++ * us an event.
++ */
++
++typedef struct {
++  GSource source;
++  GdkDisplay *display;
++} GdkVosEventSource;
++
++
++static gboolean
++vos_event_source_prepare (GSource  *source,
++			  gint     *timeout)
++{
++  GdkDisplay *display = ((GdkVosEventSource *) source)->display;
++
++  *timeout = -1;
++
++  return _gdk_event_queue_find_first (display) != NULL;
++}
++
++static gboolean
++vos_event_source_check (GSource *source)
++{
++  GdkDisplay *display = ((GdkVosEventSource *) source)->display;
++
++  return _gdk_event_queue_find_first (display) != NULL;
++}
++
++static gboolean
++vos_event_source_dispatch (GSource     *source,
++			   GSourceFunc  callback,
++			   gpointer     user_data)
++{
++  GdkDisplay *display = ((GdkVosEventSource *) source)->display;
++  GdkEvent *event;
++
++  event = gdk_display_get_event (display);
++  if (event != NULL)
++    {
++      _gdk_event_emit (event);
++      gdk_event_free (event);
++    }
++
++  return G_SOURCE_CONTINUE;
++}
++
++static const GSourceFuncs vos_event_funcs = {
++  vos_event_source_prepare,
++  vos_event_source_check,
++  vos_event_source_dispatch,
++  NULL
++};
++
++GSource *
++_gdk_vos_event_source_new (GdkDisplay *display)
++{
++  GdkVosEventSource *vos_source;
++  GSource *source;
++  char *name;
++
++  source = g_source_new (&vos_event_funcs, sizeof (GdkVosEventSource));
++  name = g_strdup_printf ("GDK VOS Event source (%s)",
++			  gdk_display_get_name (display));
++  g_source_set_name (source, name);
++  g_free (name);
++
++  vos_source = (GdkVosEventSource *) source;
++  vos_source->display = display;
++
++  g_source_set_priority (source, GDK_PRIORITY_EVENTS);
++  g_source_set_can_recurse (source, TRUE);
++  g_source_attach (source, NULL);
++
++  return source;
++}
+--- a/gdk/vos/gdkkeys-vos.c
++++ b/gdk/vos/gdkkeys-vos.c
+@@ -0,0 +1,278 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#include "config.h"
++
++#include "gdkvosprivate.h"
++
++#include "gdkkeys.h"
++#include "gdkkeysyms.h"
++#include "gdkprivate.h"
++
++#include <string.h>
++
++
++/* Map the evdev key codes the native input stack hands us onto GDK
++ * keysyms. Only the codes that have no printable character attached
++ * need this table, everything else comes in as a unicode value.
++ */
++static guint
++vos_keyval_from_keycode (guint keycode)
++{
++  switch (keycode)
++    {
++    case 1:   return GDK_KEY_Escape;
++    case 14:  return GDK_KEY_BackSpace;
++    case 15:  return GDK_KEY_Tab;
++    case 28:  return GDK_KEY_Return;
++    case 29:  return GDK_KEY_Control_L;
++    case 42:  return GDK_KEY_Shift_L;
++    case 43:  return GDK_KEY_backslash;
++    case 54:  return GDK_KEY_Shift_R;
++    case 56:  return GDK_KEY_Alt_L;
++    case 58:  return GDK_KEY_Caps_Lock;
++    case 69:  return GDK_KEY_Num_Lock;
++    case 70:  return GDK_KEY_Scroll_Lock;
++    case 74:  return GDK_KEY_KP_Subtract;
++    case 78:  return GDK_KEY_KP_Add;
++    case 87:  return GDK_KEY_F11;
++    case 88:  return GDK_KEY_F12;
++    case 96:  return GDK_KEY_KP_Enter;
++    case 97:  return GDK_KEY_Control_R;
++    case 100: return GDK_KEY_Alt_R;
++    case 102: return GDK_KEY_Home;
++    case 103: return GDK_KEY_Up;
++    case 104: return GDK_KEY_Page_Up;
++    case 105: return GDK_KEY_Left;
++    case 106: return GDK_KEY_Right;
++    case 107: return GDK_KEY_End;
++    case 108: return GDK_KEY_Down;
++    case 109: return GDK_KEY_Page_Down;
++    case 110: return GDK_KEY_Insert;
++    case 111: return GDK_KEY_Delete;
++    case 119: return GDK_KEY_Pause;
++    case 125: return GDK_KEY_Super_L;
++    case 126: return GDK_KEY_Super_R;
++    default:
++      break;
++    }
++
++  if (keycode >= 59 && keycode <= 68)
++    return GDK_KEY_F1 + (keycode - 59);
++  if (keycode >= 85 && keycode <= 86)
++    return GDK_KEY_KP_8 + (keycode - 85);
++
++  return 0;
++}
++
++guint
++_gdk_vos_keyval_for_event (guint keyval,
++			   guint keycode)
++{
++  if (keyval >= 0x20 || keyval == 0x09 || keyval == 0x0a ||
++      keyval == 0x0d || keyval == 0x1b)
++    return gdk_unicode_to_keyval (keyval);
++
++  return vos_keyval_from_keycode (keycode);
++}
++
++GdkModifierType
++_gdk_vos_modifier_state (guint modifiers)
++{
++  GdkModifierType state = 0;
++
++  if (modifiers & 0x0001) /* B_SHIFT_KEY */
++    state |= GDK_SHIFT_MASK;
++  if (modifiers & 0x0002) /* B_CONTROL_KEY */
++    state |= GDK_CONTROL_MASK;
++  if (modifiers & 0x0004) /* B_COMMAND_KEY */
++    state |= GDK_SUPER_MASK;
++  if (modifiers & 0x0008) /* B_CAPS_LOCK */
++    state |= GDK_LOCK_MASK;
++  if (modifiers & 0x0020) /* B_NUM_LOCK */
++    state |= GDK_MOD2_MASK;
++  if (modifiers & 0x4000) /* B_OPTION_KEY */
++    state |= GDK_MOD1_MASK;
++  if (modifiers & 0x0040) /* B_MENU_KEY */
++    state |= GDK_MOD4_MASK;
++
++  return state;
++}
++
++
++G_DEFINE_TYPE (GdkVosKeymap, gdk_vos_keymap, GDK_TYPE_KEYMAP)
++
++static void
++gdk_vos_keymap_finalize (GObject *object)
++{
++  G_OBJECT_CLASS (gdk_vos_keymap_parent_class)->finalize (object);
++}
++
++static void
++gdk_vos_keymap_init (GdkVosKeymap *self)
++{
++}
++
++static PangoDirection
++gdk_vos_keymap_get_direction (GdkKeymap *keymap)
++{
++  return PANGO_DIRECTION_NEUTRAL;
++}
++
++static gboolean
++gdk_vos_keymap_have_bidi_layouts (GdkKeymap *keymap)
++{
++  return FALSE;
++}
++
++static gboolean
++gdk_vos_keymap_get_caps_lock_state (GdkKeymap *keymap)
++{
++  return FALSE;
++}
++
++static gboolean
++gdk_vos_keymap_get_num_lock_state (GdkKeymap *keymap)
++{
++  return FALSE;
++}
++
++static gboolean
++gdk_vos_keymap_get_scroll_lock_state (GdkKeymap *keymap)
++{
++  return FALSE;
++}
++
++static gboolean
++gdk_vos_keymap_get_entries_for_keyval (GdkKeymap     *keymap,
++				       guint          keyval,
++				       GdkKeymapKey **keys,
++				       gint          *n_keys)
++{
++  if (n_keys)
++    *n_keys = 1;
++  if (keys)
++    {
++      *keys = g_new0 (GdkKeymapKey, 1);
++      (*keys)->keycode = keyval;
++      (*keys)->level = 0;
++      (*keys)->group = 0;
++    }
++
++  return TRUE;
++}
++
++static gboolean
++gdk_vos_keymap_get_entries_for_keycode (GdkKeymap     *keymap,
++					guint          hardware_keycode,
++					GdkKeymapKey **keys,
++					guint        **keyvals,
++					gint          *n_entries)
++{
++  guint keyval = vos_keyval_from_keycode (hardware_keycode);
++
++  if (keyval == 0)
++    keyval = hardware_keycode;
++
++  if (n_entries)
++    *n_entries = 1;
++  if (keys)
++    {
++      *keys = g_new0 (GdkKeymapKey, 1);
++      (*keys)->keycode = hardware_keycode;
++      (*keys)->level = 0;
++      (*keys)->group = 0;
++    }
++  if (keyvals)
++    {
++      *keyvals = g_new0 (guint, 1);
++      (*keyvals)[0] = keyval;
++    }
++
++  return TRUE;
++}
++
++static guint
++gdk_vos_keymap_lookup_key (GdkKeymap          *keymap,
++			   const GdkKeymapKey *key)
++{
++  guint keyval = vos_keyval_from_keycode (key->keycode);
++
++  return keyval != 0 ? keyval : key->keycode;
++}
++
++static gboolean
++gdk_vos_keymap_translate_keyboard_state (GdkKeymap       *keymap,
++					 guint            hardware_keycode,
++					 GdkModifierType  state,
++					 gint             group,
++					 guint           *keyval,
++					 gint            *effective_group,
++					 gint            *level,
++					 GdkModifierType *consumed_modifiers)
++{
++  guint translated = vos_keyval_from_keycode (hardware_keycode);
++
++  if (translated == 0)
++    translated = hardware_keycode;
++
++  if (keyval)
++    *keyval = translated;
++  if (effective_group)
++    *effective_group = 0;
++  if (level)
++    *level = 0;
++  if (consumed_modifiers)
++    *consumed_modifiers = 0;
++
++  return TRUE;
++}
++
++static void
++gdk_vos_keymap_add_virtual_modifiers (GdkKeymap       *keymap,
++				      GdkModifierType *state)
++{
++}
++
++static gboolean
++gdk_vos_keymap_map_virtual_modifiers (GdkKeymap       *keymap,
++				      GdkModifierType *state)
++{
++  return TRUE;
++}
++
++static void
++gdk_vos_keymap_class_init (GdkVosKeymapClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++  GdkKeymapClass *keymap_class = GDK_KEYMAP_CLASS (klass);
++
++  object_class->finalize = gdk_vos_keymap_finalize;
++
++  keymap_class->get_direction = gdk_vos_keymap_get_direction;
++  keymap_class->have_bidi_layouts = gdk_vos_keymap_have_bidi_layouts;
++  keymap_class->get_caps_lock_state = gdk_vos_keymap_get_caps_lock_state;
++  keymap_class->get_num_lock_state = gdk_vos_keymap_get_num_lock_state;
++  keymap_class->get_scroll_lock_state = gdk_vos_keymap_get_scroll_lock_state;
++  keymap_class->get_entries_for_keyval = gdk_vos_keymap_get_entries_for_keyval;
++  keymap_class->get_entries_for_keycode = gdk_vos_keymap_get_entries_for_keycode;
++  keymap_class->lookup_key = gdk_vos_keymap_lookup_key;
++  keymap_class->translate_keyboard_state = gdk_vos_keymap_translate_keyboard_state;
++  keymap_class->add_virtual_modifiers = gdk_vos_keymap_add_virtual_modifiers;
++  keymap_class->map_virtual_modifiers = gdk_vos_keymap_map_virtual_modifiers;
++}
++
++GdkKeymap *
++_gdk_vos_display_get_keymap (GdkDisplay *display)
++{
++  GdkDisplayVos *self = GDK_DISPLAY_VOS (display);
++
++  g_return_val_if_fail (GDK_IS_DISPLAY_VOS (display), NULL);
++
++  if (self->keymap == NULL)
++    {
++      self->keymap = g_object_new (GDK_TYPE_KEYMAP_VOS, NULL);
++      self->keymap->display = display;
++    }
++
++  return self->keymap;
++}
+--- a/gdk/vos/gdkscreen-vos.c
++++ b/gdk/vos/gdkscreen-vos.c
+@@ -0,0 +1,400 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#include "config.h"
++
++#include "gdkvosprivate.h"
++
++#include "gdkdisplay.h"
++#include "gdkmonitor.h"
++#include "gdkscreen.h"
++#include "gdkvisual.h"
++
++#include <string.h>
++
++
++G_DEFINE_TYPE (GdkScreenVos, gdk_screen_vos, GDK_TYPE_SCREEN)
++
++
++static void
++gdk_screen_vos_dispose (GObject *object)
++{
++  GdkScreenVos *self = GDK_SCREEN_VOS (object);
++
++  if (self->root_window)
++    _gdk_window_destroy (self->root_window, TRUE);
++
++  G_OBJECT_CLASS (gdk_screen_vos_parent_class)->dispose (object);
++}
++
++static void
++gdk_screen_vos_finalize (GObject *object)
++{
++  GdkScreenVos *self = GDK_SCREEN_VOS (object);
++  gint i;
++
++  g_clear_object (&self->root_window);
++
++  for (i = 0; i < self->nvisuals; i++)
++    g_object_unref (self->visuals[i]);
++  g_free (self->visuals);
++  self->visuals = NULL;
++  self->nvisuals = 0;
++
++  G_OBJECT_CLASS (gdk_screen_vos_parent_class)->finalize (object);
++}
++
++static GdkDisplay *
++gdk_screen_vos_get_display (GdkScreen *screen)
++{
++  return GDK_SCREEN_VOS (screen)->display;
++}
++
++static gint
++gdk_screen_vos_get_width (GdkScreen *screen)
++{
++  return GDK_SCREEN_VOS (screen)->width;
++}
++
++static gint
++gdk_screen_vos_get_height (GdkScreen *screen)
++{
++  return GDK_SCREEN_VOS (screen)->height;
++}
++
++static gint
++gdk_screen_vos_get_width_mm (GdkScreen *screen)
++{
++  return gdk_screen_get_width (screen) * 25.4 / 96;
++}
++
++static gint
++gdk_screen_vos_get_height_mm (GdkScreen *screen)
++{
++  return gdk_screen_get_height (screen) * 25.4 / 96;
++}
++
++static gint
++gdk_screen_vos_get_number (GdkScreen *screen)
++{
++  return 0;
++}
++
++static GdkWindow *
++gdk_screen_vos_get_root_window (GdkScreen *screen)
++{
++  return GDK_SCREEN_VOS (screen)->root_window;
++}
++
++static gboolean
++gdk_screen_vos_is_composited (GdkScreen *screen)
++{
++  /* Server-side decorations: no client shadow margins. */
++  return FALSE;
++}
++
++static gchar *
++gdk_screen_vos_make_display_name (GdkScreen *screen)
++{
++  return g_strdup ("vos");
++}
++
++static GdkWindow *
++gdk_screen_vos_get_active_window (GdkScreen *screen)
++{
++  return NULL;
++}
++
++static GList *
++gdk_screen_vos_get_window_stack (GdkScreen *screen)
++{
++  return NULL;
++}
++
++static void
++gdk_screen_vos_broadcast_client_message (GdkScreen *screen,
++					 GdkEvent  *event)
++{
++}
++
++static gboolean
++gdk_screen_vos_get_setting (GdkScreen   *screen,
++			    const gchar *name,
++			    GValue      *value)
++{
++  /* The native window tab carries close, zoom and minimize. */
++  if (g_strcmp0 (name, "gtk-decoration-layout") == 0)
++    {
++      g_value_set_static_string (value, "");
++      return TRUE;
++    }
++
++  return FALSE;
++}
++
++static GdkVisual *
++gdk_screen_vos_get_system_visual (GdkScreen *screen)
++{
++  g_return_val_if_fail (GDK_IS_SCREEN (screen), NULL);
++
++  return GDK_SCREEN_VOS (screen)->system_visual;
++}
++
++static GdkVisual *
++gdk_screen_vos_get_rgba_visual (GdkScreen *screen)
++{
++  g_return_val_if_fail (GDK_IS_SCREEN (screen), NULL);
++
++  /* No per-pixel alpha toplevels: GTK falls back to solid-csd. */
++  return NULL;
++}
++
++static gint
++gdk_screen_vos_visual_get_best_depth (GdkScreen *screen)
++{
++  return GDK_SCREEN_VOS (screen)->available_depths[0];
++}
++
++static GdkVisualType
++gdk_screen_vos_visual_get_best_type (GdkScreen *screen)
++{
++  return GDK_SCREEN_VOS (screen)->available_types[0];
++}
++
++static GdkVisual *
++gdk_screen_vos_visual_get_best (GdkScreen *screen)
++{
++  GdkScreenVos *self = GDK_SCREEN_VOS (screen);
++
++  return self->visuals[0];
++}
++
++static GdkVisual *
++gdk_screen_vos_visual_get_best_with_depth (GdkScreen *screen,
++					   gint       depth)
++{
++  GdkScreenVos *self = GDK_SCREEN_VOS (screen);
++  gint i;
++
++  for (i = 0; i < self->nvisuals; i++)
++    if (depth == self->visuals[i]->depth)
++      return self->visuals[i];
++
++  return NULL;
++}
++
++static GdkVisual *
++gdk_screen_vos_visual_get_best_with_type (GdkScreen     *screen,
++					  GdkVisualType  visual_type)
++{
++  GdkScreenVos *self = GDK_SCREEN_VOS (screen);
++  gint i;
++
++  for (i = 0; i < self->nvisuals; i++)
++    if (visual_type == self->visuals[i]->type)
++      return self->visuals[i];
++
++  return NULL;
++}
++
++static GdkVisual *
++gdk_screen_vos_visual_get_best_with_both (GdkScreen     *screen,
++					  gint           depth,
++					  GdkVisualType  visual_type)
++{
++  GdkScreenVos *self = GDK_SCREEN_VOS (screen);
++  gint i;
++
++  for (i = 0; i < self->nvisuals; i++)
++    if (depth == self->visuals[i]->depth &&
++	visual_type == self->visuals[i]->type)
++      return self->visuals[i];
++
++  return NULL;
++}
++
++static void
++gdk_screen_vos_query_depths (GdkScreen *screen,
++			     gint     **depths,
++			     gint      *count)
++{
++  GdkScreenVos *self = GDK_SCREEN_VOS (screen);
++
++  *count = self->navailable_depths;
++  *depths = self->available_depths;
++}
++
++static void
++gdk_screen_vos_query_visual_types (GdkScreen      *screen,
++				   GdkVisualType **visual_types,
++				   gint           *count)
++{
++  GdkScreenVos *self = GDK_SCREEN_VOS (screen);
++
++  *count = self->navailable_types;
++  *visual_types = self->available_types;
++}
++
++static GList *
++gdk_screen_vos_list_visuals (GdkScreen *screen)
++{
++  GdkScreenVos *self = GDK_SCREEN_VOS (screen);
++  GList *list = NULL;
++  gint i;
++
++  for (i = 0; i < self->nvisuals; i++)
++    list = g_list_append (list, self->visuals[i]);
++
++  return list;
++}
++
++static void
++gdk_screen_vos_class_init (GdkScreenVosClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++  GdkScreenClass *screen_class = GDK_SCREEN_CLASS (klass);
++
++  object_class->dispose = gdk_screen_vos_dispose;
++  object_class->finalize = gdk_screen_vos_finalize;
++
++  screen_class->get_display = gdk_screen_vos_get_display;
++  screen_class->get_width = gdk_screen_vos_get_width;
++  screen_class->get_height = gdk_screen_vos_get_height;
++  screen_class->get_width_mm = gdk_screen_vos_get_width_mm;
++  screen_class->get_height_mm = gdk_screen_vos_get_height_mm;
++  screen_class->get_number = gdk_screen_vos_get_number;
++  screen_class->get_root_window = gdk_screen_vos_get_root_window;
++  screen_class->is_composited = gdk_screen_vos_is_composited;
++  screen_class->make_display_name = gdk_screen_vos_make_display_name;
++  screen_class->get_active_window = gdk_screen_vos_get_active_window;
++  screen_class->get_window_stack = gdk_screen_vos_get_window_stack;
++  screen_class->broadcast_client_message = gdk_screen_vos_broadcast_client_message;
++  screen_class->get_setting = gdk_screen_vos_get_setting;
++  screen_class->get_system_visual = gdk_screen_vos_get_system_visual;
++  screen_class->get_rgba_visual = gdk_screen_vos_get_rgba_visual;
++  screen_class->visual_get_best_depth = gdk_screen_vos_visual_get_best_depth;
++  screen_class->visual_get_best_type = gdk_screen_vos_visual_get_best_type;
++  screen_class->visual_get_best = gdk_screen_vos_visual_get_best;
++  screen_class->visual_get_best_with_depth = gdk_screen_vos_visual_get_best_with_depth;
++  screen_class->visual_get_best_with_type = gdk_screen_vos_visual_get_best_with_type;
++  screen_class->visual_get_best_with_both = gdk_screen_vos_visual_get_best_with_both;
++  screen_class->query_depths = gdk_screen_vos_query_depths;
++  screen_class->query_visual_types = gdk_screen_vos_query_visual_types;
++  screen_class->list_visuals = gdk_screen_vos_list_visuals;
++}
++
++static void
++gdk_screen_vos_init (GdkScreenVos *self)
++{
++}
++
++static void
++_gdk_vos_screen_init_visuals (GdkScreen *screen)
++{
++  GdkScreenVos *self = GDK_SCREEN_VOS (screen);
++  GdkVisual **visuals;
++  gint nvisuals;
++
++  nvisuals = 2;
++  visuals = g_new0 (GdkVisual *, nvisuals);
++
++  /* RGBA visual, used for toplevels with per-pixel alpha. */
++  visuals[0] = g_object_new (GDK_TYPE_VISUAL, NULL);
++  visuals[0]->screen = screen;
++  visuals[0]->type = GDK_VISUAL_TRUE_COLOR;
++  visuals[0]->depth = 32;
++  visuals[0]->byte_order = (G_BYTE_ORDER == G_LITTLE_ENDIAN) ? GDK_LSB_FIRST : GDK_MSB_FIRST;
++  visuals[0]->red_mask = 0xff0000;
++  visuals[0]->green_mask = 0xff00;
++  visuals[0]->blue_mask = 0xff;
++  visuals[0]->colormap_size = 256;
++  visuals[0]->bits_per_rgb = 8;
++
++  /* System visual, the one every toplevel gets by default. */
++  visuals[1] = g_object_new (GDK_TYPE_VISUAL, NULL);
++  visuals[1]->screen = screen;
++  visuals[1]->type = GDK_VISUAL_TRUE_COLOR;
++  visuals[1]->depth = 24;
++  visuals[1]->byte_order = (G_BYTE_ORDER == G_LITTLE_ENDIAN) ? GDK_LSB_FIRST : GDK_MSB_FIRST;
++  visuals[1]->red_mask = 0xff0000;
++  visuals[1]->green_mask = 0xff00;
++  visuals[1]->blue_mask = 0xff;
++  visuals[1]->colormap_size = 256;
++  visuals[1]->bits_per_rgb = 8;
++
++  self->system_visual = visuals[1];
++  self->rgba_visual = visuals[0];
++
++  self->navailable_depths = 2;
++  self->available_depths[0] = 32;
++  self->available_depths[1] = 24;
++
++  self->navailable_types = 1;
++  self->available_types[0] = GDK_VISUAL_TRUE_COLOR;
++
++  self->visuals = visuals;
++  self->nvisuals = nvisuals;
++}
++
++void
++_gdk_vos_screen_init_root_window (GdkScreen *screen)
++{
++  GdkScreenVos *self = GDK_SCREEN_VOS (screen);
++  GdkWindow *window;
++  GdkWindowImplVos *impl;
++
++  g_assert (self->root_window == NULL);
++
++  self->root_window = g_object_new (GDK_TYPE_VOS_WINDOW, NULL);
++
++  window = self->root_window;
++  window->impl = g_object_new (GDK_TYPE_WINDOW_IMPL_VOS, NULL);
++  window->impl_window = window;
++  window->visual = gdk_screen_get_system_visual (screen);
++
++  impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  impl->screen = screen;
++  impl->wrapper = window;
++
++  window->window_type = GDK_WINDOW_ROOT;
++  window->depth = 24;
++
++  window->x = 0;
++  window->y = 0;
++  window->abs_x = 0;
++  window->abs_y = 0;
++  window->width = self->width;
++  window->height = self->height;
++  window->viewable = TRUE;
++
++  _gdk_window_update_size (window);
++}
++
++GdkScreen *
++_gdk_vos_screen_new (GdkDisplay *display,
++		     gint        screen_number)
++{
++  GdkScreenVos *self;
++  GdkScreen *screen;
++  int x, y;
++
++  screen = g_object_new (GDK_TYPE_SCREEN_VOS, NULL);
++  self = GDK_SCREEN_VOS (screen);
++
++  self->display = display;
++
++  gdk_vos_screen_frame (&x, &y, &self->width, &self->height);
++  if (self->width < 1)
++    self->width = 1024;
++  if (self->height < 1)
++    self->height = 768;
++
++  _gdk_vos_screen_init_visuals (screen);
++  _gdk_vos_screen_init_root_window (screen);
++
++  return screen;
++}
++
++void
++_gdk_vos_screen_setup (GdkScreen *screen)
++{
++}
+--- a/gdk/vos/gdkvosappcompat.c
++++ b/gdk/vos/gdkvosappcompat.c
+@@ -0,0 +1,201 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++/* ABI compatibility shims for distro GTK3 applications.
++ *
++ * Debian builds GTK3 with the X11, Wayland and Broadway backends all
++ * compiled in, so every binary in the archive is linked against the
++ * handful of gdk_x11_ and gdk_wayland_ entry points those backends
++ * export. The V\OS native build deliberately contains no X11 and no
++ * Wayland stack, which leaves those applications unable to even load.
++ *
++ * The functions below satisfy the dynamic linker only. Every one of them
++ * is reached from application code behind a GDK_IS_X11_DISPLAY(),
++ * GDK_IS_X11_WINDOW(), GDK_IS_WAYLAND_DISPLAY() or GDK_IS_WAYLAND_WINDOW()
++ * guard; those predicates consult the GTypes registered here, which are
++ * plain GObject subtypes that no V\OS window can ever be an instance of,
++ * so the guards always take the non-native branch. The *_get_type()
++ * stubs therefore have to register real (if useless) types rather than
++ * returning 0, otherwise G_TYPE_CHECK_INSTANCE_TYPE() would emit
++ * criticals instead of simply evaluating to FALSE.
++ */
++
++#include "config.h"
++
++#include "gdkvosprivate.h"
++
++#include "gdk.h"
++
++#include <gio/gio.h>
++
++
++/* The backend is built with -fvisibility=hidden; export these the same
++ * way a real X11/Wayland backend would. */
++#define VOS_COMPAT __attribute__ ((visibility ("default")))
++
++VOS_COMPAT GType      gdk_x11_display_get_type (void);
++VOS_COMPAT GType      gdk_x11_window_get_type (void);
++VOS_COMPAT GType      gdk_x11_screen_get_type (void);
++VOS_COMPAT void *     gdk_x11_display_get_xdisplay (GdkDisplay *display);
++VOS_COMPAT void       gdk_x11_display_set_startup_notification_id (GdkDisplay *display, const gchar *startup_id);
++VOS_COMPAT void       gdk_x11_display_error_trap_push (GdkDisplay *display);
++VOS_COMPAT gint       gdk_x11_display_error_trap_pop (GdkDisplay *display);
++VOS_COMPAT void       gdk_x11_display_error_trap_pop_ignored (GdkDisplay *display);
++VOS_COMPAT unsigned long gdk_x11_get_default_root_xwindow (GdkDisplay *display);
++VOS_COMPAT guint32    gdk_x11_get_server_time (GdkWindow *window);
++VOS_COMPAT guint32    gdk_x11_get_xatom_by_name_for_display (GdkDisplay *display, const gchar *atom_name);
++VOS_COMPAT gint       gdk_x11_screen_get_screen_number (GdkScreen *screen);
++VOS_COMPAT void       gdk_x11_set_sm_client_id (const gchar *sm_client_id);
++VOS_COMPAT GdkWindow *gdk_x11_window_foreign_new_for_display (GdkDisplay *display, unsigned long window);
++VOS_COMPAT GdkWindow *gdk_x11_window_lookup_for_display (GdkDisplay *display, unsigned long window);
++VOS_COMPAT unsigned long gdk_x11_window_get_xid (GdkWindow *window);
++VOS_COMPAT void       gdk_x11_window_set_user_time (GdkWindow *window, guint32 timestamp);
++
++VOS_COMPAT GType      gdk_wayland_display_get_type (void);
++VOS_COMPAT GType      gdk_wayland_window_get_type (void);
++VOS_COMPAT void       gdk_wayland_display_set_startup_notification_id (GdkDisplay *display, const gchar *startup_id);
++
++
++static GType
++vos_compat_type (const char *name)
++{
++  GType type = g_type_from_name (name);
++
++  if (type == G_TYPE_INVALID)
++    {
++      static const GTypeInfo info = {
++        sizeof (GObjectClass),
++        NULL, NULL, NULL, NULL, NULL,
++        sizeof (GObject),
++        0,
++        NULL, NULL
++      };
++
++      type = g_type_register_static (G_TYPE_OBJECT, name, &info, 0);
++    }
++
++  return type;
++}
++
++/* --- GdkX11Display / GdkX11Window ------------------------------------ */
++
++GType
++gdk_x11_display_get_type (void)
++{
++  return vos_compat_type ("GdkX11Display");
++}
++
++GType
++gdk_x11_window_get_type (void)
++{
++  return vos_compat_type ("GdkX11Window");
++}
++
++GType
++gdk_x11_screen_get_type (void)
++{
++  return vos_compat_type ("GdkX11Screen");
++}
++
++void *
++gdk_x11_display_get_xdisplay (GdkDisplay *display)
++{
++  return NULL;
++}
++
++void
++gdk_x11_display_set_startup_notification_id (GdkDisplay  *display,
++                                             const gchar *startup_id)
++{
++}
++
++void
++gdk_x11_display_error_trap_push (GdkDisplay *display)
++{
++}
++
++gint
++gdk_x11_display_error_trap_pop (GdkDisplay *display)
++{
++  return 0;
++}
++
++void
++gdk_x11_display_error_trap_pop_ignored (GdkDisplay *display)
++{
++}
++
++unsigned long
++gdk_x11_get_default_root_xwindow (GdkDisplay *display)
++{
++  return 0;
++}
++
++guint32
++gdk_x11_get_server_time (GdkWindow *window)
++{
++  return 0;
++}
++
++guint32
++gdk_x11_get_xatom_by_name_for_display (GdkDisplay  *display,
++                                       const gchar *atom_name)
++{
++  return 0;
++}
++
++gint
++gdk_x11_screen_get_screen_number (GdkScreen *screen)
++{
++  return 0;
++}
++
++void
++gdk_x11_set_sm_client_id (const gchar *sm_client_id)
++{
++}
++
++GdkWindow *
++gdk_x11_window_foreign_new_for_display (GdkDisplay   *display,
++                                        unsigned long  window)
++{
++  return NULL;
++}
++
++GdkWindow *
++gdk_x11_window_lookup_for_display (GdkDisplay   *display,
++                                   unsigned long  window)
++{
++  return NULL;
++}
++
++unsigned long
++gdk_x11_window_get_xid (GdkWindow *window)
++{
++  return 0;
++}
++
++void
++gdk_x11_window_set_user_time (GdkWindow *window,
++                              guint32    timestamp)
++{
++}
++
++/* --- GdkWaylandDisplay / GdkWaylandWindow ---------------------------- */
++
++GType
++gdk_wayland_display_get_type (void)
++{
++  return vos_compat_type ("GdkWaylandDisplay");
++}
++
++GType
++gdk_wayland_window_get_type (void)
++{
++  return vos_compat_type ("GdkWaylandWindow");
++}
++
++void
++gdk_wayland_display_set_startup_notification_id (GdkDisplay  *display,
++                                                 const gchar *startup_id)
++{
++}
+--- a/gdk/vos/gdkvosprivate.h
++++ b/gdk/vos/gdkvosprivate.h
+@@ -0,0 +1,237 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#ifndef _GDK_VOS_PRIVATE_H
++#define _GDK_VOS_PRIVATE_H
++
++#include "config.h"
++
++#include "gdkconfig.h"
++
++#include "gdkdeviceprivate.h"
++#include "gdkdevicemanagerprivate.h"
++#include "gdkdisplayprivate.h"
++#include "gdkinternals.h"
++#include "gdkkeysprivate.h"
++#include "gdkmonitorprivate.h"
++#include "gdkscreenprivate.h"
++#include "gdkvisualprivate.h"
++#include "gdkwindowimpl.h"
++
++#include <gio/gio.h>
++
++#include "gdkvoswindow.h"
++
++G_BEGIN_DECLS
++
++typedef struct _GdkDisplayVos      GdkDisplayVos;
++typedef struct _GdkDisplayVosClass GdkDisplayVosClass;
++typedef struct _GdkScreenVos       GdkScreenVos;
++typedef struct _GdkScreenVosClass  GdkScreenVosClass;
++typedef struct _GdkWindowImplVos   GdkWindowImplVos;
++typedef struct _GdkWindowImplVosClass GdkWindowImplVosClass;
++typedef struct _GdkVosWindow       GdkVosWindow;
++typedef struct _GdkVosWindowClass  GdkVosWindowClass;
++typedef struct _GdkVosCursor       GdkVosCursor;
++typedef struct _GdkVosCursorClass  GdkVosCursorClass;
++typedef struct _GdkVosDeviceManager      GdkVosDeviceManager;
++typedef struct _GdkVosDeviceManagerClass GdkVosDeviceManagerClass;
++typedef struct _GdkVosDevice             GdkVosDevice;
++typedef struct _GdkVosDeviceClass        GdkVosDeviceClass;
++typedef struct _GdkVosKeymap             GdkVosKeymap;
++typedef struct _GdkVosKeymapClass        GdkVosKeymapClass;
++typedef struct _GdkVosMonitor            GdkVosMonitor;
++typedef struct _GdkVosMonitorClass       GdkVosMonitorClass;
++
++struct _GdkDisplayVosClass
++{
++  GdkDisplayClass parent_class;
++};
++
++struct _GdkDisplayVos
++{
++  GdkDisplay parent_instance;
++
++  GdkScreen *default_screen;
++  GdkKeymap *keymap;
++  GdkMonitor *monitor;
++  GList *toplevels;
++
++  /* pointer position in root coordinates */
++  gdouble pointer_x;
++  gdouble pointer_y;
++  GdkModifierType pointer_state;
++
++  /* toplevel the pointer is currently over, owned reference */
++  GdkWindow *pointer_window;
++
++  guint32 serial;
++
++  GSource *event_source;
++};
++
++struct _GdkScreenVosClass
++{
++  GdkScreenClass parent_class;
++};
++
++struct _GdkScreenVos
++{
++  GdkScreen parent_instance;
++
++  GdkDisplay *display;
++  GdkWindow *root_window;
++
++  int width;
++  int height;
++
++  /* Visual part */
++  GdkVisual **visuals;
++  gint nvisuals;
++  GdkVisual *system_visual;
++  GdkVisual *rgba_visual;
++  gint available_depths[7];
++  gint navailable_depths;
++  GdkVisualType available_types[6];
++  gint navailable_types;
++};
++
++struct _GdkWindowImplVosClass
++{
++  GdkWindowImplClass parent_class;
++};
++
++struct _GdkWindowImplVos
++{
++  GdkWindowImpl parent_instance;
++
++  GdkWindow *wrapper;
++  GdkScreen *screen;
++
++  /* Backing store of a native window, in CAIRO_FORMAT_ARGB32. */
++  cairo_surface_t *surface;
++
++  /* The native BWindow/BView pair, only set for toplevels. */
++  GdkVosWindow *native;
++
++  char *title;
++  guint dirty : 1;
++  guint present_scheduled : 1;
++  guint shown : 1;
++};
++
++struct _GdkVosDeviceManagerClass
++{
++  GdkDeviceManagerClass parent_class;
++};
++
++struct _GdkVosDeviceManager
++{
++  GdkDeviceManager parent_instance;
++
++  GdkDevice *core_pointer;
++  GdkDevice *core_keyboard;
++};
++
++struct _GdkVosDeviceClass
++{
++  GdkDeviceClass parent_class;
++};
++
++struct _GdkVosDevice
++{
++  GdkDevice parent_instance;
++};
++
++struct _GdkVosKeymapClass
++{
++  GdkKeymapClass parent_class;
++};
++
++struct _GdkVosKeymap
++{
++  GdkKeymap parent_instance;
++};
++
++struct _GdkVosMonitorClass
++{
++  GdkMonitorClass parent_class;
++};
++
++struct _GdkVosMonitor
++{
++  GdkMonitor parent_instance;
++};
++
++#define GDK_TYPE_DISPLAY_VOS          (gdk_display_vos_get_type ())
++#define GDK_DISPLAY_VOS(o)            (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_DISPLAY_VOS, GdkDisplayVos))
++#define GDK_IS_DISPLAY_VOS(o)         (G_TYPE_CHECK_INSTANCE_TYPE ((o), GDK_TYPE_DISPLAY_VOS))
++
++#define GDK_TYPE_SCREEN_VOS           (gdk_screen_vos_get_type ())
++#define GDK_SCREEN_VOS(o)             (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_SCREEN_VOS, GdkScreenVos))
++#define GDK_IS_SCREEN_VOS(o)          (G_TYPE_CHECK_INSTANCE_TYPE ((o), GDK_TYPE_SCREEN_VOS))
++
++#define GDK_TYPE_WINDOW_IMPL_VOS      (gdk_window_impl_vos_get_type ())
++#define GDK_WINDOW_IMPL_VOS(o)        (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_WINDOW_IMPL_VOS, GdkWindowImplVos))
++#define GDK_IS_WINDOW_IMPL_VOS(o)     (G_TYPE_CHECK_INSTANCE_TYPE ((o), GDK_TYPE_WINDOW_IMPL_VOS))
++
++/* GdkWindow itself is an abstract GType; every backend must supply a
++ * concrete subclass and point GdkDisplayClass.window_type at it. */
++#define GDK_TYPE_VOS_WINDOW           (gdk_vos_window_get_type ())
++#define GDK_VOS_WINDOW(o)             (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_VOS_WINDOW, GdkVosWindow))
++#define GDK_IS_VOS_WINDOW(o)          (G_TYPE_CHECK_INSTANCE_TYPE ((o), GDK_TYPE_VOS_WINDOW))
++
++/* GdkCursor is abstract for the same reason GdkWindow is. */
++#define GDK_TYPE_VOS_CURSOR           (gdk_vos_cursor_get_type ())
++#define GDK_VOS_CURSOR(o)             (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_VOS_CURSOR, GdkVosCursor))
++#define GDK_IS_VOS_CURSOR(o)          (G_TYPE_CHECK_INSTANCE_TYPE ((o), GDK_TYPE_VOS_CURSOR))
++
++#define GDK_TYPE_DEVICE_MANAGER_VOS   (gdk_vos_device_manager_get_type ())
++#define GDK_VOS_DEVICE_MANAGER(o)     (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_DEVICE_MANAGER_VOS, GdkVosDeviceManager))
++#define GDK_IS_VOS_DEVICE_MANAGER(o)  (G_TYPE_CHECK_INSTANCE_TYPE ((o), GDK_TYPE_DEVICE_MANAGER_VOS))
++
++#define GDK_TYPE_DEVICE_VOS           (gdk_vos_device_get_type ())
++#define GDK_VOS_DEVICE(o)             (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_DEVICE_VOS, GdkVosDevice))
++
++#define GDK_TYPE_KEYMAP_VOS           (gdk_vos_keymap_get_type ())
++#define GDK_VOS_KEYMAP(o)             (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_KEYMAP_VOS, GdkVosKeymap))
++
++#define GDK_TYPE_MONITOR_VOS          (gdk_vos_monitor_get_type ())
++#define GDK_VOS_MONITOR(o)            (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_MONITOR_VOS, GdkVosMonitor))
++
++GType gdk_display_vos_get_type (void);
++GType gdk_screen_vos_get_type (void);
++GType gdk_window_impl_vos_get_type (void);
++GType gdk_vos_window_get_type (void);
++GType gdk_vos_cursor_get_type (void);
++GType gdk_vos_device_manager_get_type (void);
++GType gdk_vos_device_get_type (void);
++GType gdk_vos_keymap_get_type (void);
++GType gdk_vos_monitor_get_type (void);
++
++GdkDisplay * _gdk_vos_display_open (const char *display_name);
++
++GdkScreen * _gdk_vos_screen_new (GdkDisplay *display, gint screen_number);
++void        _gdk_vos_screen_setup (GdkScreen *screen);
++void        _gdk_vos_screen_init_root_window (GdkScreen *screen);
++
++GdkDeviceManager * _gdk_vos_device_manager_new (GdkDisplay *display);
++GdkKeymap *        _gdk_vos_display_get_keymap (GdkDisplay *display);
++
++void _gdk_vos_display_create_window_impl (GdkDisplay    *display,
++                                          GdkWindow     *window,
++                                          GdkWindow     *real_parent,
++                                          GdkScreen     *screen,
++                                          GdkEventMask   event_mask,
++                                          GdkWindowAttr *attributes,
++                                          gint           attributes_mask);
++
++void _gdk_vos_display_after_process_all_updates (GdkDisplay *display);
++
++GSource * _gdk_vos_event_source_new (GdkDisplay *display);
++
++guint           _gdk_vos_keyval_for_event (guint keyval, guint keycode);
++GdkModifierType _gdk_vos_modifier_state (guint modifiers);
++
++G_END_DECLS
++
++#endif /* _GDK_VOS_PRIVATE_H */
+--- a/gdk/vos/gdkvoswindow.cpp
++++ b/gdk/vos/gdkvoswindow.cpp
+@@ -0,0 +1,968 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#include "gdkvoswindow.h"
++
++#include <AppDefs.h>
++#include <Application.h>
++#include <Bitmap.h>
++#include <Locker.h>
++#include <Message.h>
++#include <MimeType.h>
++#include <ctype.h>
++#include <Point.h>
++#include <Rect.h>
++#include <Screen.h>
++#include <View.h>
++#include <Window.h>
++
++#include <OS.h>
++#include <stdio.h>
++#include <string.h>
++
++
++class VosGtkView : public BView {
++public:
++	VosGtkView(BRect frame, const char* name);
++
++	virtual void	Draw(BRect updateRect);
++	virtual void	MouseDown(BPoint where);
++	virtual void	MouseUp(BPoint where);
++	virtual void	MouseMoved(BPoint where, uint32 code,
++				const BMessage* dragMessage);
++	virtual void	KeyDown(const char* bytes, int32 numBytes);
++	virtual void	KeyUp(const char* bytes, int32 numBytes);
++	virtual void	WindowActivated(bool active);
++
++			void	SetBitmap(BBitmap* bitmap);
++			void	SetInputFunc(GdkVosInputFunc func,
++				void* userData);
++
++		void	BeginDrag(int mode, int edge);
++
++private:
++		void	HandleMouseDown(BMessage* message);
++		void	HandleMouseUp(BMessage* message);
++		void	HandleMouseMoved(BMessage* message,
++					const BPoint& where);
++		void	SendMouse(int type, const BPoint& where,
++				uint32 buttons, uint32 modifiers);
++		void	SendKey(int type, BMessage* message);
++
++	BBitmap*		fBitmap;
++	GdkVosInputFunc	fInput;
++	void*			fInputData;
++	uint32			fButtons;
++	int			fDragMode;
++	int			fDragEdge;
++	BPoint			fDragStart;
++	BRect			fDragFrame;
++};
++
++
++class VosGtkApp : public BApplication {
++public:
++	VosGtkApp(const char* signature, status_t* error)
++		:
++		BApplication(signature, error)
++	{
++	}
++
++	virtual bool	QuitRequested();
++};
++
++
++class VosGtkWindow : public BWindow {
++public:
++	VosGtkWindow(BRect frame, const char* title, window_type type,
++		uint32 flags);
++
++	virtual bool	QuitRequested();
++	virtual void	MessageReceived(BMessage* message);
++	virtual void	FrameMoved(BPoint newPosition);
++	virtual void	FrameResized(float newWidth, float newHeight);
++	virtual void	Zoom(BPoint origin, float width, float height);
++	virtual void	Minimize(bool minimize);
++
++	void			SendState();
++
++	bool			fZoomed;
++	bool			fMinimized;
++	VosGtkView*		fView;
++	GdkVosInputFunc	fInput;
++	void*			fInputData;
++};
++
++
++struct _GdkVosWindow {
++	VosGtkWindow*	window;
++	VosGtkView*	view;
++	BBitmap*	bitmap;
++	int		width;
++	int		height;
++};
++
++
++static BLocker sAppLock("gtk app");
++static BLocker sReadyLock("gtk app ready");
++static bool sAppReady = false;
++static thread_id sAppLooperThread = -1;
++
++
++static int32
++_vos_app_task(void* data)
++{
++	BApplication* app = static_cast<BApplication*>(data);
++
++	app->Lock();
++	sReadyLock.Lock();
++	sAppReady = true;
++	sReadyLock.Unlock();
++	app->Run();
++	return 0;
++}
++
++
++static bool
++_vos_app_is_ready(void)
++{
++	if (!sReadyLock.Lock())
++		return false;
++	bool ready = sAppReady;
++	sReadyLock.Unlock();
++	return ready;
++}
++
++
++static char sSignature[128] = "";
++
++
++/* rgba is non-premultiplied R,G,B,A rows; size is 16 or 32. */
++void
++gdk_vos_set_app_icon(const unsigned char* rgba, int size, int rowstride)
++{
++	if (sSignature[0] == '\0' || (size != 16 && size != 32))
++		return;
++
++	BBitmap bitmap(BRect(0, 0, size - 1, size - 1), B_RGBA32);
++	uint8* out = (uint8*)bitmap.Bits();
++	for (int y = 0; y < size; y++) {
++		const unsigned char* in = rgba + y * rowstride;
++		uint8* row = out + y * bitmap.BytesPerRow();
++		for (int x = 0; x < size; x++) {
++			row[x * 4 + 0] = in[x * 4 + 2];
++			row[x * 4 + 1] = in[x * 4 + 1];
++			row[x * 4 + 2] = in[x * 4 + 0];
++			row[x * 4 + 3] = in[x * 4 + 3];
++		}
++	}
++
++	BMimeType type(sSignature);
++	if (!type.IsInstalled())
++		type.Install();
++	type.SetIcon(&bitmap, size == 16 ? B_MINI_ICON : B_LARGE_ICON);
++}
++
++
++int
++gdk_vos_ensure_app(void)
++{
++	if (!sAppLock.Lock())
++		return -1;
++
++	if (be_app == NULL) {
++		status_t err = B_OK;
++		/* One signature per program so Deskbar can show its own icon. */
++		char comm[64] = "app";
++		FILE* f = fopen("/proc/self/comm", "r");
++		if (f != NULL) {
++			if (fgets(comm, sizeof(comm), f) == NULL)
++				strcpy(comm, "app");
++			fclose(f);
++		}
++		char sig[128];
++		snprintf(sig, sizeof(sig), "application/x-vnd.gtk-");
++		size_t len = strlen(sig);
++		for (const char* c = comm; *c != '\0' && len < sizeof(sig) - 1; c++) {
++			if (isalnum((unsigned char)*c) || *c == '-' || *c == '_')
++				sig[len++] = tolower((unsigned char)*c);
++		}
++		sig[len] = '\0';
++		strncpy(sSignature, sig, sizeof(sSignature) - 1);
++		BApplication* app = new VosGtkApp(sig, &err);
++		if (err != B_OK || app == NULL) {
++			fprintf(stderr, "GTKVOS: BApplication init failed: %d (%s)\n",
++				(int)err, strerror((int)err));
++			delete app;
++			sAppLock.Unlock();
++			return -1;
++		}
++
++		// The constructor left the app locked by this thread; Run() needs
++		// the looper thread to own it.
++		app->Unlock();
++
++		// GTK owns the main loop, the app looper gets a thread of its own.
++		sAppLooperThread = spawn_thread(_vos_app_task, "gtk app looper",
++			B_NORMAL_PRIORITY, app);
++		if (sAppLooperThread < B_OK
++			|| resume_thread(sAppLooperThread) != B_OK) {
++			fprintf(stderr, "GTKVOS: cannot start the app looper\n");
++			if (sAppLooperThread >= B_OK)
++				kill_thread(sAppLooperThread);
++			sAppLooperThread = -1;
++			delete app;
++			sAppLock.Unlock();
++			return -1;
++		}
++	}
++	sAppLock.Unlock();
++
++	// The app looper must be running before any window talks to it.
++	for (int i = 0; i < 5000; i++) {
++		if (_vos_app_is_ready())
++			return 0;
++		snooze(1000);
++	}
++
++	fprintf(stderr, "GTKVOS: the app looper did not start\n");
++	return -1;
++}
++
++
++void
++gdk_vos_screen_frame(int* x, int* y, int* width, int* height)
++{
++	BScreen screen;
++	BRect frame = screen.Frame();
++
++	if (x != NULL)
++		*x = (int)frame.left;
++	if (y != NULL)
++		*y = (int)frame.top;
++	if (width != NULL)
++		*width = (int)frame.Width() + 1;
++	if (height != NULL)
++		*height = (int)frame.Height() + 1;
++}
++
++
++/* The view that took the press owns the release: with a pointer mask on
++   it, a popup under the pointer would report a second, unmatched up. */
++static VosGtkView* sPressView = NULL;
++
++
++VosGtkView::VosGtkView(BRect frame, const char* name)
++	:
++	BView(frame, name, B_FOLLOW_ALL,
++		B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE | B_NAVIGABLE),
++	fBitmap(NULL),
++	fInput(NULL),
++	fInputData(NULL),
++	fButtons(0),
++	fDragMode(0),
++	fDragEdge(0)
++{
++}
++
++
++void
++VosGtkView::SetBitmap(BBitmap* bitmap)
++{
++	fBitmap = bitmap;
++}
++
++
++void
++VosGtkView::SetInputFunc(GdkVosInputFunc func, void* userData)
++{
++	fInput = func;
++	fInputData = userData;
++}
++
++
++void
++VosGtkView::Draw(BRect updateRect)
++{
++	if (fBitmap == NULL || fBitmap->Bits() == NULL) {
++		SetHighColor(0, 0, 0);
++		FillRect(Bounds());
++		return;
++	}
++
++	DrawBitmap(fBitmap, fBitmap->Bounds(), Bounds());
++}
++
++
++void
++VosGtkView::SendMouse(int type, const BPoint& where, uint32 buttons,
++	uint32 modifiers)
++{
++	if (fInput == NULL)
++		return;
++
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.type = type;
++	event.x = where.x;
++	event.y = where.y;
++	event.state = modifiers;
++	event.buttons = buttons;
++	event.button = 0;
++	if ((buttons & B_PRIMARY_MOUSE_BUTTON) != 0
++		&& (fButtons & B_PRIMARY_MOUSE_BUTTON) == 0)
++		event.button = 1;
++	else if ((buttons & B_TERTIARY_MOUSE_BUTTON) != 0
++		&& (fButtons & B_TERTIARY_MOUSE_BUTTON) == 0)
++		event.button = 2;
++	else if ((buttons & B_SECONDARY_MOUSE_BUTTON) != 0
++		&& (fButtons & B_SECONDARY_MOUSE_BUTTON) == 0)
++		event.button = 3;
++
++	fInput(fInputData, &event);
++}
++
++
++void
++VosGtkView::SendKey(int type, BMessage* message)
++{
++	if (fInput == NULL)
++		return;
++
++	uint32 key = 0;
++	uint32 character = 0;
++	uint32 modifiers = 0;
++	{ int32 v = 0; if (message->FindInt32("key", &v) == B_OK) key = (uint32)v; }
++	{ int32 v = 0; if (message->FindInt32("raw_char", &v) == B_OK) character = (uint32)v; }
++	{ int32 v = 0; if (message->FindInt32("modifiers", &v) == B_OK) modifiers = (uint32)v; }
++
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.type = type;
++	event.keycode = key;
++	event.keyval = character;
++	event.modifiers = modifiers;
++	fInput(fInputData, &event);
++}
++
++
++void
++VosGtkView::HandleMouseDown(BMessage* message)
++{
++	MakeFocus(true);
++	SetMouseEventMask(B_POINTER_EVENTS,
++		B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
++	sPressView = this;
++
++	uint32 buttons = 0;
++	uint32 modifiers = 0;
++	{ int32 v = 0; if (message->FindInt32("buttons", &v) == B_OK) buttons = (uint32)v; }
++	{ int32 v = 0; if (message->FindInt32("modifiers", &v) == B_OK) modifiers = (uint32)v; }
++
++	BPoint where;
++	message->FindPoint("where", &where);
++
++	SendMouse(GDK_VOS_INPUT_BUTTON_PRESS, where, buttons, modifiers);
++	fButtons = buttons;
++}
++
++
++void
++VosGtkView::HandleMouseUp(BMessage* message)
++{
++	if (sPressView != NULL && sPressView != this)
++		return;
++	sPressView = NULL;
++
++	uint32 buttons = 0;
++	uint32 modifiers = 0;
++	{ int32 v = 0; if (message->FindInt32("buttons", &v) == B_OK) buttons = (uint32)v; }
++	{ int32 v = 0; if (message->FindInt32("modifiers", &v) == B_OK) modifiers = (uint32)v; }
++
++	BPoint where;
++	message->FindPoint("where", &where);
++
++	uint32 released = fButtons & ~buttons;
++	fButtons = buttons;
++	fDragMode = 0;
++	if (released == 0)
++		return;
++
++	// Report the button that went up, derived from the mask delta.
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.type = GDK_VOS_INPUT_BUTTON_RELEASE;
++	event.x = where.x;
++	event.y = where.y;
++	event.state = modifiers;
++	event.buttons = buttons;
++	if (released & B_PRIMARY_MOUSE_BUTTON)
++		event.button = 1;
++	else if (released & B_TERTIARY_MOUSE_BUTTON)
++		event.button = 2;
++	else if (released & B_SECONDARY_MOUSE_BUTTON)
++		event.button = 3;
++
++	if (fInput != NULL)
++		fInput(fInputData, &event);
++}
++
++
++void
++VosGtkView::HandleMouseMoved(BMessage* message,
++	const BPoint& where)
++{
++	uint32 buttons = 0;
++	uint32 modifiers = 0;
++	{ int32 v = 0; if (message->FindInt32("buttons", &v) == B_OK) buttons = (uint32)v; }
++	{ int32 v = 0; if (message->FindInt32("modifiers", &v) == B_OK) modifiers = (uint32)v; }
++
++	if (fDragMode != 0) {
++		if ((buttons & B_PRIMARY_MOUSE_BUTTON) == 0) {
++			fDragMode = 0;
++			return;
++		}
++		BPoint now = ConvertToScreen(where);
++		float dx = now.x - fDragStart.x;
++		float dy = now.y - fDragStart.y;
++		BRect f = fDragFrame;
++		if (fDragMode == 1) {
++			Window()->MoveTo(f.left + dx, f.top + dy);
++		} else {
++			// GdkWindowEdge: NW N NE W E SW S SE
++			int e = fDragEdge;
++			if (e == 0 || e == 3 || e == 5)
++				f.left += dx;
++			if (e == 2 || e == 4 || e == 7)
++				f.right += dx;
++			if (e == 0 || e == 1 || e == 2)
++				f.top += dy;
++			if (e == 5 || e == 6 || e == 7)
++				f.bottom += dy;
++			if (f.Width() < 50)
++				f.left = f.right - 50;
++			if (f.Height() < 30)
++				f.top = f.bottom - 30;
++			Window()->MoveTo(f.left, f.top);
++			Window()->ResizeTo(f.Width(), f.Height());
++		}
++		return;
++	}
++
++	SendMouse(GDK_VOS_INPUT_MOTION, where, buttons, modifiers);
++}
++
++
++void
++VosGtkView::MouseDown(BPoint where)
++{
++	BMessage* message = Window()->CurrentMessage();
++	if (message != NULL)
++		HandleMouseDown(message);
++}
++
++
++void
++VosGtkView::MouseUp(BPoint where)
++{
++	BMessage* message = Window()->CurrentMessage();
++	if (message != NULL)
++		HandleMouseUp(message);
++}
++
++
++void
++VosGtkView::MouseMoved(BPoint where, uint32 code, const BMessage* dragMessage)
++{
++	BMessage* message = Window()->CurrentMessage();
++	if (message != NULL)
++		HandleMouseMoved(message, where);
++}
++
++
++void
++VosGtkView::KeyDown(const char* bytes, int32 numBytes)
++{
++	BMessage* message = Window()->CurrentMessage();
++	if (message != NULL)
++		SendKey(GDK_VOS_INPUT_KEY_PRESS, message);
++}
++
++
++void
++VosGtkView::KeyUp(const char* bytes, int32 numBytes)
++{
++	BMessage* message = Window()->CurrentMessage();
++	if (message != NULL)
++		SendKey(GDK_VOS_INPUT_KEY_RELEASE, message);
++}
++
++
++void
++VosGtkView::WindowActivated(bool active)
++{
++	if (fInput == NULL)
++		return;
++
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.type = active ? GDK_VOS_INPUT_FOCUS_IN : GDK_VOS_INPUT_FOCUS_OUT;
++	fInput(fInputData, &event);
++}
++
++
++void
++VosGtkView::BeginDrag(int mode, int edge)
++{
++	// Caller holds the window lock; the drag follows the pointer until the
++	// button goes up.
++	BPoint where;
++	uint32 buttons;
++	GetMouse(&where, &buttons, false);
++	if ((buttons & B_PRIMARY_MOUSE_BUTTON) == 0)
++		return;
++
++	fDragStart = ConvertToScreen(where);
++	fDragFrame = Window()->Frame();
++	fDragEdge = edge;
++	fDragMode = mode;
++	SetMouseEventMask(B_POINTER_EVENTS, B_NO_POINTER_HISTORY);
++}
++
++
++bool
++VosGtkApp::QuitRequested()
++{
++	// Ask GTK to close every toplevel; it decides when the process ends.
++	bool any = false;
++	for (int32 i = CountWindows() - 1; i >= 0; i--) {
++		VosGtkWindow* window = dynamic_cast<VosGtkWindow*>(WindowAt(i));
++		if (window != NULL && window->fInput != NULL) {
++			GdkVosInputEvent event;
++			memset(&event, 0, sizeof(event));
++			event.type = GDK_VOS_INPUT_DELETE;
++			window->fInput(window->fInputData, &event);
++			any = true;
++		}
++	}
++	return !any;
++}
++VosGtkWindow::VosGtkWindow(BRect frame, const char* title,
++	window_type type, uint32 flags)
++	:
++	BWindow(frame, title, type, flags, B_ALL_WORKSPACES),
++	fInput(NULL),
++	fInputData(NULL),
++	fZoomed(false),
++	fMinimized(false)
++{
++	fView = new VosGtkView(Bounds(), "gtk-drawing-area");
++	AddChild(fView);
++	fView->MakeFocus(true);
++}
++
++
++bool
++VosGtkWindow::QuitRequested()
++{
++	// GTK owns the lifetime: ask it to delete the toplevel first, a
++	// real destroy comes back through gdk_vos_window_destroy().
++	if (fInput != NULL) {
++		GdkVosInputEvent event;
++		memset(&event, 0, sizeof(event));
++		event.type = GDK_VOS_INPUT_DELETE;
++		fInput(fInputData, &event);
++	}
++	return false;
++}
++
++
++void
++VosGtkWindow::SendState()
++{
++	if (fInput == NULL)
++		return;
++
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.type = GDK_VOS_INPUT_STATE;
++	event.state = (fZoomed ? 1 : 0) | (fMinimized ? 2 : 0);
++	fInput(fInputData, &event);
++}
++
++
++void
++VosGtkWindow::Zoom(BPoint origin, float width, float height)
++{
++	BWindow::Zoom(origin, width, height);
++	fZoomed = !fZoomed;
++	SendState();
++}
++
++
++void
++VosGtkWindow::Minimize(bool minimize)
++{
++	BWindow::Minimize(minimize);
++	fMinimized = minimize;
++	SendState();
++}
++
++
++void
++VosGtkWindow::MessageReceived(BMessage* message)
++{
++	BWindow::MessageReceived(message);
++}
++
++
++/* The frame is what the decorator reports, and that is the size GDK
++ * works with: the content view is inset by the border and the tab.
++ * Both hooks can run on the window thread, the GDK side marshals.
++ */
++void
++VosGtkWindow::FrameMoved(BPoint newPosition)
++{
++	BWindow::FrameMoved(newPosition);
++
++	if (fInput == NULL)
++		return;
++
++	BRect frame = Frame();
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.type = GDK_VOS_INPUT_CONFIGURE;
++	event.x = frame.left;
++	event.y = frame.top;
++	event.width = (int)frame.Width() + 1;
++	event.height = (int)frame.Height() + 1;
++	fInput(fInputData, &event);
++}
++
++
++void
++VosGtkWindow::FrameResized(float newWidth, float newHeight)
++{
++	BWindow::FrameResized(newWidth, newHeight);
++
++	if (fInput == NULL)
++		return;
++
++	BRect frame = Frame();
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.type = GDK_VOS_INPUT_CONFIGURE;
++	event.x = frame.left;
++	event.y = frame.top;
++	event.width = (int)frame.Width() + 1;
++	event.height = (int)frame.Height() + 1;
++	fInput(fInputData, &event);
++}
++
++
++GdkVosWindow*
++gdk_vos_window_new(int x, int y, int width, int height, const char* title,
++	int popup)
++{
++	if (gdk_vos_ensure_app() != 0)
++		return NULL;
++
++	if (width < 1)
++		width = 1;
++	if (height < 1)
++		height = 1;
++
++	window_type type = popup ? B_BORDERED_WINDOW : B_TITLED_WINDOW;
++	uint32 flags = popup ? (B_NOT_RESIZABLE | B_AVOID_FOCUS) : 0;
++
++	/* GTK leaves new toplevels at the origin: centre them. */
++	if (!popup && x == 0 && y == 0) {
++		BRect screen = BScreen().Frame();
++		x = (int)((screen.Width() + 1 - width) / 2);
++		y = (int)((screen.Height() + 1 - height) / 3);
++		if (x < 0)
++			x = 0;
++		if (y < 0)
++			y = 0;
++	}
++
++	BRect frame(x, y, x + width - 1, y + height - 1);
++	VosGtkWindow* window = new VosGtkWindow(frame,
++		title != NULL ? title : "GTK", type, flags);
++	if (popup) {
++		window->SetLook(B_NO_BORDER_WINDOW_LOOK);
++		window->SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
++	}
++
++	/* Run the looper now so a window that is never shown still answers
++	   scripting and can be quit. */
++	window->Run();
++
++	GdkVosWindow* impl = new GdkVosWindow;
++	impl->window = window;
++	impl->view = window->fView;
++	impl->bitmap = NULL;
++	impl->width = 0;
++	impl->height = 0;
++	return impl;
++}
++
++
++void
++gdk_vos_window_set_input_func(GdkVosWindow* window, GdkVosInputFunc func,
++	void* user_data)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	window->window->fInput = func;
++	window->window->fInputData = user_data;
++	window->view->SetInputFunc(func, user_data);
++}
++
++
++void
++gdk_vos_window_show(GdkVosWindow* window)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	window->window->Show();
++}
++
++
++void
++gdk_vos_window_hide(GdkVosWindow* window)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	window->window->Hide();
++}
++
++
++void
++gdk_vos_window_set_title(GdkVosWindow* window, const char* title)
++{
++	if (window == NULL || window->window == NULL || title == NULL)
++		return;
++
++	if (window->window->Lock()) {
++		window->window->SetTitle(title);
++		window->window->Unlock();
++	}
++}
++
++
++void
++gdk_vos_window_move(GdkVosWindow* window, int x, int y)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	if (window->window->Lock()) {
++		window->window->MoveTo((float)x, (float)y);
++		window->window->Unlock();
++	}
++}
++
++
++void
++gdk_vos_window_resize(GdkVosWindow* window, int width, int height)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	if (width < 1)
++		width = 1;
++	if (height < 1)
++		height = 1;
++
++	if (window->window->Lock()) {
++		/* BRect is inclusive: ResizeTo(n) produces n+1 pixels. */
++		window->window->ResizeTo((float)(width - 1),
++			(float)(height - 1));
++		window->window->Unlock();
++	}
++}
++
++
++void
++gdk_vos_window_present(GdkVosWindow* window, const uint8_t* bgra,
++	int stride, int width, int height)
++{
++	if (window == NULL || window->window == NULL || bgra == NULL)
++		return;
++
++	if (width < 1 || height < 1)
++		return;
++
++	if (!window->window->Lock())
++		return;
++
++	if (window->bitmap == NULL || window->width != width
++		|| window->height != height) {
++		delete window->bitmap;
++		window->bitmap = new BBitmap(
++			BRect(0, 0, width - 1, height - 1), B_RGBA32);
++		window->width = width;
++		window->height = height;
++		window->view->SetBitmap(window->bitmap);
++	}
++
++	if (window->bitmap != NULL && window->bitmap->Bits() != NULL) {
++		uint8_t* dst = static_cast<uint8_t*>(window->bitmap->Bits());
++		int dst_stride = window->bitmap->BytesPerRow();
++		int row_bytes = width * 4;
++
++		if (row_bytes > dst_stride)
++			row_bytes = dst_stride;
++
++		for (int row = 0; row < height; row++)
++			memcpy(dst + row * dst_stride, bgra + row * stride,
++				row_bytes);
++	}
++
++	window->view->Invalidate(window->view->Bounds());
++	window->window->Unlock();
++}
++
++
++void
++gdk_vos_window_frame(GdkVosWindow* window, int* x, int* y, int* width,
++	int* height)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	if (!window->window->Lock())
++		return;
++
++	BRect frame = window->window->Frame();
++	if (x != NULL)
++		*x = (int)frame.left;
++	if (y != NULL)
++		*y = (int)frame.top;
++	if (width != NULL)
++		*width = (int)frame.Width() + 1;
++	if (height != NULL)
++		*height = (int)frame.Height() + 1;
++
++	window->window->Unlock();
++}
++
++
++void
++gdk_vos_window_focus(GdkVosWindow* window)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	if (window->window->Lock()) {
++		window->window->Activate();
++		window->window->Unlock();
++	}
++}
++
++
++void
++gdk_vos_window_begin_drag(GdkVosWindow* window, int mode, int edge)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	if (window->window->Lock()) {
++		window->view->BeginDrag(mode, edge);
++		window->window->Unlock();
++	}
++}
++
++
++void
++gdk_vos_window_set_look(GdkVosWindow* window, int bordered)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	if (window->window->Lock()) {
++		window->window->SetLook(bordered ? B_TITLED_WINDOW_LOOK
++			: B_NO_BORDER_WINDOW_LOOK);
++		window->window->Unlock();
++	}
++}
++
++
++void
++gdk_vos_window_set_limits(GdkVosWindow* window, int minW, int minH, int maxW,
++	int maxH)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	if (window->window->Lock()) {
++		window->window->SetSizeLimits(minW, maxW, minH, maxH);
++		uint32 flags = window->window->Flags();
++		if (minW == maxW && minH == maxH)
++			flags |= B_NOT_RESIZABLE | B_NOT_ZOOMABLE;
++		else
++			flags &= ~(B_NOT_RESIZABLE | B_NOT_ZOOMABLE);
++		window->window->SetFlags(flags);
++		window->window->Unlock();
++	}
++}
++
++
++void
++gdk_vos_window_zoom(GdkVosWindow* window, int zoomed)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	if (window->window->Lock()) {
++		if ((zoomed != 0) != window->window->fZoomed)
++			window->window->BWindow::Zoom();
++		window->window->Unlock();
++	}
++}
++
++
++void
++gdk_vos_window_minimize(GdkVosWindow* window, int minimized)
++{
++	if (window == NULL || window->window == NULL)
++		return;
++
++	if (window->window->Lock()) {
++		window->window->Minimize(minimized != 0);
++		window->window->Unlock();
++	}
++}
++
++
++void
++gdk_vos_window_destroy(GdkVosWindow* window)
++{
++	if (window == NULL)
++		return;
++
++	if (window->window != NULL) {
++		VosGtkWindow* native = window->window;
++		bool locked = native->Lock();
++
++		// With the window locked no hook is running: drop the GTK
++		// callbacks and the bitmap the view draws from before the
++		// window goes away.
++		if (locked) {
++			native->fInput = NULL;
++			native->fInputData = NULL;
++			window->view->SetInputFunc(NULL, NULL);
++			window->view->SetBitmap(NULL);
++			delete window->bitmap;
++			window->bitmap = NULL;
++		}
++
++		// Quit() hides the window and drops it on its own thread.
++		native->Quit();
++	}
++
++	delete window;
++}
+--- a/gdk/vos/gdkvoswindow.h
++++ b/gdk/vos/gdkvoswindow.h
+@@ -0,0 +1,81 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#ifndef _GDK_VOS_WINDOW_H
++#define _GDK_VOS_WINDOW_H
++
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef struct _GdkVosWindow GdkVosWindow;
++
++/* Input events pushed from the BWindow looper thread. All coordinates are
++ * view-local pixels; the modifiers stay raw so the GDK side can map them.
++ */
++enum {
++	GDK_VOS_INPUT_MOTION = 1,
++	GDK_VOS_INPUT_BUTTON_PRESS,
++	GDK_VOS_INPUT_BUTTON_RELEASE,
++	GDK_VOS_INPUT_KEY_PRESS,
++	GDK_VOS_INPUT_KEY_RELEASE,
++	GDK_VOS_INPUT_CONFIGURE,
++	GDK_VOS_INPUT_DELETE,
++	GDK_VOS_INPUT_FOCUS_IN,
++	GDK_VOS_INPUT_FOCUS_OUT,
++	GDK_VOS_INPUT_STATE	/* state: bit 0 zoomed, bit 1 minimized */
++};
++
++typedef struct {
++	int		type;
++	float		x;
++	float		y;
++	unsigned int	button;	/* 1..3 */
++	unsigned int	state;		/* raw B_* modifiers of a mouse message */
++	unsigned int	buttons;	/* raw B_* mouse button mask */
++	unsigned int	keyval;	/* unicode char, 0 when the key has none */
++	unsigned int	keycode;	/* hardware (evdev) key code */
++	unsigned int	modifiers;	/* raw B_* modifiers of a key message */
++	int		width;
++	int		height;
++} GdkVosInputEvent;
++
++typedef void (*GdkVosInputFunc) (void *user_data, const GdkVosInputEvent *event);
++
++/* Creates the BApplication if the process has none yet. */
++int gdk_vos_ensure_app (void);
++
++/* Sets the icon Deskbar shows for this program (16 or 32 px RGBA). */
++void gdk_vos_set_app_icon (const unsigned char *rgba, int size, int rowstride);
++
++/* Screen frame of the default screen, in pixels. */
++void gdk_vos_screen_frame (int *x, int *y, int *width, int *height);
++
++GdkVosWindow * gdk_vos_window_new (int x, int y, int width, int height,
++				   const char *title, int popup);
++void gdk_vos_window_set_input_func (GdkVosWindow *window,
++				    GdkVosInputFunc func, void *user_data);
++void gdk_vos_window_show (GdkVosWindow *window);
++void gdk_vos_window_hide (GdkVosWindow *window);
++void gdk_vos_window_set_title (GdkVosWindow *window, const char *title);
++void gdk_vos_window_move (GdkVosWindow *window, int x, int y);
++void gdk_vos_window_resize (GdkVosWindow *window, int width, int height);
++void gdk_vos_window_present (GdkVosWindow *window, const uint8_t *bgra,
++			     int stride, int width, int height);
++void gdk_vos_window_frame (GdkVosWindow *window, int *x, int *y,
++			   int *width, int *height);
++void gdk_vos_window_focus (GdkVosWindow *window);
++void gdk_vos_window_set_look (GdkVosWindow *window, int bordered);
++void gdk_vos_window_set_limits (GdkVosWindow *window, int min_w, int min_h,
++				int max_w, int max_h);
++void gdk_vos_window_zoom (GdkVosWindow *window, int zoomed);
++void gdk_vos_window_minimize (GdkVosWindow *window, int minimized);
++void gdk_vos_window_begin_drag (GdkVosWindow *window, int mode, int edge);
++void gdk_vos_window_destroy (GdkVosWindow *window);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* _GDK_VOS_WINDOW_H */
+--- a/gdk/vos/gdkwindow-vos.c
++++ b/gdk/vos/gdkwindow-vos.c
+@@ -0,0 +1,1585 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#include "config.h"
++
++#include "gdkvosprivate.h"
++
++#include "gdk.h"
++#include "gdkcursor.h"
++#include "gdkdisplay.h"
++#include "gdkevents.h"
++#include "gdkkeys.h"
++#include "gdkprivate.h"
++#include "gdkscreen.h"
++#include "gdkwindow.h"
++#include "gdkvoswindow.h"
++#include "gdkdndprivate.h"
++#include "gdkproperty.h"
++
++#include <string.h>
++
++
++#define WINDOW_IS_TOPLEVEL_OR_FOREIGN(window) \
++  (GDK_WINDOW_TYPE (window) != GDK_WINDOW_CHILD &&   \
++   GDK_WINDOW_TYPE (window) != GDK_WINDOW_OFFSCREEN)
++
++#define WINDOW_IS_TOPLEVEL(window)		     \
++  (GDK_WINDOW_TYPE (window) != GDK_WINDOW_CHILD &&   \
++   GDK_WINDOW_TYPE (window) != GDK_WINDOW_FOREIGN && \
++   GDK_WINDOW_TYPE (window) != GDK_WINDOW_OFFSCREEN)
++
++
++G_DEFINE_TYPE (GdkWindowImplVos, gdk_window_impl_vos, GDK_TYPE_WINDOW_IMPL)
++
++static void gdk_window_impl_vos_finalize (GObject *object);
++
++
++/* Concrete GdkWindow subclass. GdkWindow is registered as an abstract
++ * GType (G_DEFINE_ABSTRACT_TYPE), so _gdk_display_create_window() can
++ * only instantiate a backend-provided subclass through
++ * GdkDisplayClass.window_type. Mirrors GdkBroadwayWindow. */
++
++struct _GdkVosWindow
++{
++  GdkWindow parent;
++};
++
++struct _GdkVosWindowClass
++{
++  GdkWindowClass parent_class;
++};
++
++G_DEFINE_TYPE (GdkVosWindow, gdk_vos_window, GDK_TYPE_WINDOW)
++
++static void
++gdk_vos_window_class_init (GdkVosWindowClass *klass)
++{
++}
++
++static void
++gdk_vos_window_init (GdkVosWindow *window)
++{
++}
++
++
++/* small helpers */
++
++
++static GdkVosDeviceManager *
++vos_device_manager (GdkDisplay *display)
++{
++  if (display->device_manager == NULL ||
++      !GDK_IS_VOS_DEVICE_MANAGER (display->device_manager))
++    return NULL;
++
++  return GDK_VOS_DEVICE_MANAGER (display->device_manager);
++}
++
++static void
++vos_queue_event (GdkDisplay *display,
++		 GdkEvent   *event,
++		 gulong      serial)
++{
++  GList *node;
++
++  node = _gdk_event_queue_append (display, event);
++  _gdk_windowing_got_event (display, node, event, serial);
++}
++
++static guint32
++vos_event_time (void)
++{
++  return (guint32) (g_get_monotonic_time () / 1000);
++}
++
++static GdkModifierType
++vos_pointer_state (const GdkVosInputEvent *e)
++{
++  GdkModifierType state = _gdk_vos_modifier_state (e->state);
++
++  if (e->buttons & 0x01)
++    state |= GDK_BUTTON1_MASK;
++  if (e->buttons & 0x02)
++    state |= GDK_BUTTON2_MASK;
++  if (e->buttons & 0x04)
++    state |= GDK_BUTTON3_MASK;
++
++  return state;
++}
++
++
++/* backing store */
++
++
++static cairo_surface_t *
++vos_create_surface (gint width,
++		    gint height)
++{
++  if (width < 1)
++    width = 1;
++  if (height < 1)
++    height = 1;
++
++  return cairo_image_surface_create (CAIRO_FORMAT_ARGB32, width, height);
++}
++
++static void
++vos_resize_surface (GdkWindow *window)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++
++  if (impl->surface != NULL)
++    {
++      cairo_surface_destroy (impl->surface);
++      impl->surface = NULL;
++    }
++
++  impl->surface = vos_create_surface (window->width, window->height);
++  impl->dirty = TRUE;
++
++  gdk_window_invalidate_rect (window, NULL, TRUE);
++}
++
++static cairo_surface_t *
++gdk_window_vos_ref_cairo_surface (GdkWindow *window)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  GdkWindow *wrapper;
++  gint width, height;
++
++  if (window == NULL || window->impl == NULL)
++    return NULL;
++
++  wrapper = impl->wrapper != NULL ? impl->wrapper : window;
++
++  if (GDK_WINDOW_DESTROYED (wrapper))
++    return NULL;
++
++  width = wrapper->width;
++  height = wrapper->height;
++
++  if (impl->surface == NULL ||
++      cairo_image_surface_get_width (impl->surface) != width ||
++      cairo_image_surface_get_height (impl->surface) != height)
++    {
++      if (impl->surface != NULL)
++	cairo_surface_destroy (impl->surface);
++      impl->surface = vos_create_surface (width, height);
++    }
++
++  /* Children share the toplevel backing store: GTK composites them into
++   * it itself, we only hand out the matching slice of it.
++   */
++  if (window != wrapper)
++    return cairo_surface_create_for_rectangle (impl->surface,
++					       window->abs_x,
++					       window->abs_y,
++					       window->width,
++					       window->height);
++
++  return cairo_surface_reference (impl->surface);
++}
++
++
++/* present */
++
++
++static gboolean
++vos_present_idle (gpointer data)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (data);
++  GdkWindow *window = impl->wrapper;
++  cairo_surface_t *surface;
++  guchar *data_ptr;
++  gint stride, width, height;
++
++  impl->present_scheduled = FALSE;
++
++  if (impl->native == NULL || window == NULL || GDK_WINDOW_DESTROYED (window))
++    {
++      g_object_unref (impl);
++      return G_SOURCE_REMOVE;
++    }
++
++  width = window->width;
++  height = window->height;
++
++  surface = gdk_window_vos_ref_cairo_surface (window);
++  if (surface == NULL)
++    {
++      g_object_unref (impl);
++      return G_SOURCE_REMOVE;
++    }
++
++  cairo_surface_flush (surface);
++  data_ptr = cairo_image_surface_get_data (surface);
++  stride = cairo_image_surface_get_stride (surface);
++
++  if (data_ptr != NULL && cairo_surface_status (surface) == CAIRO_STATUS_SUCCESS)
++    gdk_vos_window_present (impl->native, data_ptr, stride, width, height);
++
++  cairo_surface_destroy (surface);
++  g_object_unref (impl);
++
++  return G_SOURCE_REMOVE;
++}
++
++static void
++vos_schedule_present (GdkWindowImplVos *impl)
++{
++  if (impl->present_scheduled)
++    return;
++
++  impl->present_scheduled = TRUE;
++  g_object_ref (impl);
++
++  /* Always go through an idle: end_paint runs before GTK composites the
++   * temporary paint buffer into our surface.
++   */
++  g_idle_add (vos_present_idle, impl);
++}
++
++void
++_gdk_vos_display_after_process_all_updates (GdkDisplay *display)
++{
++  GdkDisplayVos *self;
++  GList *l;
++
++  if (!GDK_IS_DISPLAY_VOS (display))
++    return;
++
++  self = GDK_DISPLAY_VOS (display);
++
++  for (l = self->toplevels; l != NULL; l = l->next)
++    {
++      GdkWindowImplVos *impl = l->data;
++
++      if (impl->dirty)
++	{
++	  impl->dirty = FALSE;
++	  vos_schedule_present (impl);
++	}
++    }
++}
++
++
++/* input: the native window thread hands us raw events, the GTK side
++ * consumes them on the main loop.
++ */
++
++typedef struct {
++  GdkWindow *window;
++  GdkVosInputEvent event;
++} VosPendingInput;
++
++
++static void
++vos_emit_crossing (GdkWindow      *window,
++		   GdkDisplayVos  *display,
++		   gboolean        enter,
++		   gdouble         x,
++		   gdouble         y,
++		   gdouble         root_x,
++		   gdouble         root_y,
++		   GdkModifierType state,
++		   guint32         time,
++		   gulong          serial)
++{
++  GdkVosDeviceManager *dm = vos_device_manager (GDK_DISPLAY (display));
++  GdkEvent *event;
++
++  if (dm == NULL)
++    return;
++
++  event = gdk_event_new (enter ? GDK_ENTER_NOTIFY : GDK_LEAVE_NOTIFY);
++  event->crossing.window = g_object_ref (window);
++  event->crossing.subwindow = NULL;
++  event->crossing.time = time;
++  event->crossing.x = x;
++  event->crossing.y = y;
++  event->crossing.x_root = root_x;
++  event->crossing.y_root = root_y;
++  event->crossing.mode = GDK_CROSSING_NORMAL;
++  /* Always between toplevels: GtkMenu resets its activate time on an
++   * enter that is not NONLINEAR, which makes a quick release activate. */
++  event->crossing.detail = GDK_NOTIFY_NONLINEAR;
++  event->crossing.focus = FALSE;
++  event->crossing.state = state;
++
++  gdk_event_set_device (event, dm->core_pointer);
++  gdk_event_set_seat (event, gdk_device_get_seat (dm->core_pointer));
++
++  vos_queue_event (GDK_DISPLAY (display), event, serial);
++}
++
++static void
++vos_update_pointer_window (GdkDisplayVos  *display,
++			   GdkWindow      *window,
++			   gdouble         x,
++			   gdouble         y,
++			   gdouble         root_x,
++			   gdouble         root_y,
++			   GdkModifierType state,
++			   guint32         time,
++			   gulong          serial)
++{
++  GdkWindow *target;
++
++  display->pointer_x = root_x;
++  display->pointer_y = root_y;
++  display->pointer_state = state;
++
++  if (x >= 0 && y >= 0 && x < window->width && y < window->height)
++    target = window;
++  else
++    target = NULL;
++
++  if (target == display->pointer_window)
++    return;
++
++  if (display->pointer_window != NULL)
++    {
++      GdkWindow *old = display->pointer_window;
++
++      display->pointer_window = NULL;
++      vos_emit_crossing (old, display, FALSE,
++			 root_x - old->x, root_y - old->y,
++			 root_x, root_y, state, time, serial);
++      g_object_unref (old);
++    }
++
++  if (target != NULL)
++    {
++      display->pointer_window = g_object_ref (target);
++      vos_emit_crossing (target, display, TRUE, x, y, root_x, root_y,
++			 state, time, serial);
++    }
++}
++
++static gboolean
++vos_input_dispatch (gpointer data)
++{
++  VosPendingInput *input = data;
++  GdkWindow *window = input->window;
++  const GdkVosInputEvent *e = &input->event;
++  GdkDisplay *display;
++  GdkDisplayVos *vos_display;
++  GdkVosDeviceManager *dm;
++  GdkEvent *event = NULL;
++  gulong serial;
++  guint32 time;
++
++  if (GDK_WINDOW_DESTROYED (window))
++    {
++      g_object_unref (window);
++      g_free (input);
++      return G_SOURCE_REMOVE;
++    }
++
++  display = gdk_window_get_display (window);
++  vos_display = GDK_DISPLAY_VOS (display);
++  dm = vos_device_manager (display);
++  serial = _gdk_display_get_next_serial (display);
++  time = vos_event_time ();
++  switch (e->type)
++    {
++    case GDK_VOS_INPUT_MOTION:
++    case GDK_VOS_INPUT_BUTTON_PRESS:
++    case GDK_VOS_INPUT_BUTTON_RELEASE:
++      {
++	gdouble root_x = window->x + e->x;
++	gdouble root_y = window->y + e->y;
++	GdkModifierType state = vos_pointer_state (e);
++	GdkWindow *tw = window;
++	gdouble lx = e->x, ly = e->y;
++	GList *l;
++
++	/* The press owner keeps getting the pointer, whatever is under it:
++	 * pick the newest mapped toplevel containing the root position, so a
++	 * popup sees its own coordinates. */
++	for (l = vos_display->toplevels; l != NULL; l = l->next)
++	  {
++	    GdkWindowImplVos *wi = l->data;
++	    GdkWindow *w = wi->wrapper;
++
++	    if (w == NULL || GDK_WINDOW_DESTROYED (w) || !wi->shown)
++	      continue;
++	    if (root_x >= w->x && root_x < w->x + w->width &&
++		root_y >= w->y && root_y < w->y + w->height)
++	      {
++		tw = w;
++		lx = root_x - w->x;
++		ly = root_y - w->y;
++		break;
++	      }
++	  }
++
++	if (e->type == GDK_VOS_INPUT_MOTION)
++	  {
++	    static gdouble last_x = -1, last_y = -1;
++	    static guint last_state = 0;
++
++	    /* Both the press owner and the view under the pointer report the
++	     * same motion; GtkMenu counts them. */
++	    if (root_x == last_x && root_y == last_y && state == last_state)
++	      {
++		g_object_unref (window);
++		g_free (input);
++		return G_SOURCE_REMOVE;
++	      }
++	    last_x = root_x;
++	    last_y = root_y;
++	    last_state = state;
++	  }
++
++	vos_update_pointer_window (vos_display, tw, lx, ly,
++				   root_x, root_y, state, time, serial);
++	if (e->type == GDK_VOS_INPUT_MOTION)
++	  {
++	    event = gdk_event_new (GDK_MOTION_NOTIFY);
++	    event->motion.window = g_object_ref (tw);
++	    event->motion.time = time;
++	    event->motion.x = lx;
++	    event->motion.y = ly;
++	    event->motion.x_root = root_x;
++	    event->motion.y_root = root_y;
++	    event->motion.state = state;
++	    event->motion.is_hint = 0;
++	  }
++	else
++	  {
++	    event = gdk_event_new (e->type == GDK_VOS_INPUT_BUTTON_PRESS ?
++				   GDK_BUTTON_PRESS : GDK_BUTTON_RELEASE);
++	    event->button.window = g_object_ref (tw);
++	    event->button.time = time;
++	    event->button.x = lx;
++	    event->button.y = ly;
++	    event->button.x_root = root_x;
++	    event->button.y_root = root_y;
++	    event->button.state = state;
++	    event->button.button = e->button;
++	  }
++
++	if (dm != NULL)
++	  {
++	    gdk_event_set_device (event, dm->core_pointer);
++	    gdk_event_set_source_device (event, dm->core_pointer);
++	    gdk_event_set_seat (event, gdk_device_get_seat (dm->core_pointer));
++	  }
++	vos_queue_event (display, event, serial);
++      }
++      break;
++
++    case GDK_VOS_INPUT_KEY_PRESS:
++    case GDK_VOS_INPUT_KEY_RELEASE:
++      {
++	GdkModifierType state = _gdk_vos_modifier_state (e->modifiers);
++	gunichar unicode;
++
++	event = gdk_event_new (e->type == GDK_VOS_INPUT_KEY_PRESS ?
++			       GDK_KEY_PRESS : GDK_KEY_RELEASE);
++	event->key.window = g_object_ref (window);
++	event->key.time = time;
++	event->key.state = state;
++	event->key.keyval = _gdk_vos_keyval_for_event (e->keyval, e->keycode);
++	event->key.hardware_keycode = e->keycode;
++	gdk_event_set_scancode (event, e->keycode);
++	event->key.length = 0;
++	event->key.string = NULL;
++	event->key.is_modifier = FALSE;
++
++	unicode = gdk_keyval_to_unicode (event->key.keyval);
++	if (unicode >= 0x20 && unicode != 0x7f)
++	  {
++	    gchar buf[8];
++	    gint length;
++
++	    length = g_unichar_to_utf8 (unicode, buf);
++	    buf[length] = '\0';
++	    event->key.string = g_strdup (buf);
++	    event->key.length = length;
++	  }
++
++	if (dm != NULL)
++	  {
++	    gdk_event_set_device (event, dm->core_keyboard);
++	    gdk_event_set_source_device (event, dm->core_keyboard);
++	    gdk_event_set_seat (event, gdk_device_get_seat (dm->core_keyboard));
++	  }
++	vos_queue_event (display, event, serial);
++      }
++      break;
++
++    case GDK_VOS_INPUT_CONFIGURE:
++      {
++	gint x = (gint) e->x;
++	gint y = (gint) e->y;
++	gint width = e->width > 0 ? e->width : window->width;
++	gint height = e->height > 0 ? e->height : window->height;
++	gboolean size_changed;
++	gboolean position_changed;
++
++	size_changed = (width != window->width || height != window->height);
++	position_changed = (x != window->x || y != window->y);
++
++	if (size_changed)
++	  {
++	    if (window->resize_count > 0)
++	      window->resize_count--;
++
++	    window->width = width;
++	    window->height = height;
++	    _gdk_window_update_size (window);
++	    vos_resize_surface (window);
++	  }
++	else if (position_changed)
++	  {
++	    window->x = x;
++	    window->y = y;
++	  }
++
++	if (!size_changed && !position_changed)
++	  break;
++
++	if (size_changed)
++	  {
++	    window->x = x;
++	    window->y = y;
++	  }
++
++	event = gdk_event_new (GDK_CONFIGURE);
++	event->configure.window = g_object_ref (window);
++	event->configure.x = window->x;
++	event->configure.y = window->y;
++	event->configure.width = window->width;
++	event->configure.height = window->height;
++	vos_queue_event (display, event, serial);
++
++	vos_schedule_present (GDK_WINDOW_IMPL_VOS (window->impl));
++      }
++      break;
++
++    case GDK_VOS_INPUT_FOCUS_IN:
++    case GDK_VOS_INPUT_FOCUS_OUT:
++      event = gdk_event_new (GDK_FOCUS_CHANGE);
++      event->focus_change.window = g_object_ref (window);
++      event->focus_change.in = (e->type == GDK_VOS_INPUT_FOCUS_IN);
++      if (dm != NULL)
++	{
++	  gdk_event_set_device (event, dm->core_pointer);
++	  gdk_event_set_seat (event, gdk_device_get_seat (dm->core_pointer));
++	}
++      vos_queue_event (display, event, serial);
++      break;
++
++    case GDK_VOS_INPUT_STATE:
++      {
++	GdkWindowState set = 0, clear = 0;
++
++	if (e->state & 1)
++	  set |= GDK_WINDOW_STATE_MAXIMIZED;
++	else
++	  clear |= GDK_WINDOW_STATE_MAXIMIZED;
++	if (e->state & 2)
++	  set |= GDK_WINDOW_STATE_ICONIFIED;
++	else
++	  clear |= GDK_WINDOW_STATE_ICONIFIED;
++	gdk_synthesize_window_state (window, clear, set);
++      }
++      break;
++
++    case GDK_VOS_INPUT_DELETE:
++      event = gdk_event_new (GDK_DELETE);
++      event->any.window = g_object_ref (window);
++      vos_queue_event (display, event, serial);
++      break;
++
++    default:
++      break;
++    }
++
++  g_object_unref (window);
++  g_free (input);
++
++  return G_SOURCE_REMOVE;
++}
++
++static void
++vos_input_func (void                   *user_data,
++		const GdkVosInputEvent *native_event)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (user_data);
++  VosPendingInput *input;
++
++  if (impl == NULL || impl->wrapper == NULL ||
++      GDK_WINDOW_DESTROYED (impl->wrapper))
++    return;
++
++  input = g_new0 (VosPendingInput, 1);
++  input->window = g_object_ref (impl->wrapper);
++  input->event = *native_event;
++
++  /* The native window runs on its own thread, never touch GDK from it. */
++  g_idle_add (vos_input_dispatch, input);
++}
++
++
++/* window impl vfuncs */
++
++
++static void
++gdk_window_vos_show (GdkWindow *window,
++		     gboolean   already_mapped)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++
++  if (window->event_mask & GDK_STRUCTURE_MASK)
++    _gdk_make_event (window, GDK_MAP, NULL, FALSE);
++  if (window->parent && window->parent->event_mask & GDK_SUBSTRUCTURE_MASK)
++    _gdk_make_event (window, GDK_MAP, NULL, FALSE);
++
++  impl->shown = TRUE;
++  if (impl->native != NULL)
++    {
++      gdk_vos_window_show (impl->native);
++      vos_schedule_present (impl);
++    }
++}
++
++static void
++gdk_window_vos_hide (GdkWindow *window)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++
++  if (window->event_mask & GDK_STRUCTURE_MASK)
++    _gdk_make_event (window, GDK_UNMAP, NULL, FALSE);
++  if (window->parent && window->parent->event_mask & GDK_SUBSTRUCTURE_MASK)
++    _gdk_make_event (window, GDK_UNMAP, NULL, FALSE);
++
++  impl->shown = FALSE;
++  if (impl->native != NULL)
++    gdk_vos_window_hide (impl->native);
++
++  _gdk_window_clear_update_area (window);
++}
++
++static void
++gdk_window_vos_withdraw (GdkWindow *window)
++{
++  gdk_window_vos_hide (window);
++}
++
++static void
++gdk_window_vos_move_resize (GdkWindow *window,
++			    gboolean   with_move,
++			    gint       x,
++			    gint       y,
++			    gint       width,
++			    gint       height)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  gboolean size_changed = FALSE;
++
++  if (width > 0 || height > 0)
++    {
++      if (width < 1)
++	width = 1;
++      if (height < 1)
++	height = 1;
++
++      if (width != window->width || height != window->height)
++	{
++	  size_changed = TRUE;
++	  window->width = width;
++	  window->height = height;
++	  vos_resize_surface (window);
++	}
++    }
++
++  if (with_move)
++    {
++      window->x = x;
++      window->y = y;
++    }
++
++  if (impl->native != NULL)
++    {
++      if (with_move)
++	gdk_vos_window_move (impl->native, x, y);
++      if (size_changed)
++	gdk_vos_window_resize (impl->native, window->width, window->height);
++    }
++
++  if (size_changed)
++    {
++      /* GTK freezes toplevel updates until the CONFIGURE for its request
++         arrives; the native echo carries the same size and is dropped, so
++         answer here. */
++      GdkDisplay *display = gdk_window_get_display (window);
++      GdkEvent *event = gdk_event_new (GDK_CONFIGURE);
++
++      event->configure.window = g_object_ref (window);
++      event->configure.x = window->x;
++      event->configure.y = window->y;
++      event->configure.width = window->width;
++      event->configure.height = window->height;
++      vos_queue_event (display, event, _gdk_display_get_next_serial (display));
++      vos_schedule_present (impl);
++    }
++}
++
++static void
++gdk_window_vos_raise (GdkWindow *window)
++{
++}
++
++static void
++gdk_window_vos_lower (GdkWindow *window)
++{
++}
++
++static void
++gdk_window_vos_restack_under (GdkWindow *window,
++			      GList     *native_siblings)
++{
++}
++
++static void
++gdk_window_vos_restack_toplevel (GdkWindow *window,
++				 GdkWindow *sibling,
++				 gboolean   above)
++{
++}
++
++static gboolean
++gdk_window_vos_reparent (GdkWindow *window,
++			 GdkWindow *new_parent,
++			 gint       x,
++			 gint       y)
++{
++  return FALSE;
++}
++
++static void
++gdk_window_vos_set_background (GdkWindow      *window,
++			       cairo_pattern_t *pattern)
++{
++}
++
++static void
++gdk_window_vos_set_device_cursor (GdkWindow *window,
++				  GdkDevice *device,
++				  GdkCursor *cursor)
++{
++}
++
++static void
++gdk_window_vos_get_geometry (GdkWindow *window,
++			     gint      *x,
++			     gint      *y,
++			     gint      *width,
++			     gint      *height)
++{
++  if (x)
++    *x = window->x;
++  if (y)
++    *y = window->y;
++  if (width)
++    *width = window->width;
++  if (height)
++    *height = window->height;
++}
++
++static void
++gdk_window_vos_get_root_coords (GdkWindow *window,
++				gint       x,
++				gint       y,
++				gint      *root_x,
++				gint      *root_y)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  GdkWindow *wrapper = impl->wrapper != NULL ? impl->wrapper : window;
++
++  if (root_x)
++    *root_x = x + wrapper->x;
++  if (root_y)
++    *root_y = y + wrapper->y;
++}
++
++static gboolean
++gdk_window_vos_get_device_state (GdkWindow       *window,
++				 GdkDevice       *device,
++				 gdouble         *x,
++				 gdouble         *y,
++				 GdkModifierType *mask)
++{
++  GdkWindow *child;
++
++  if (window == NULL || GDK_WINDOW_DESTROYED (window))
++    return FALSE;
++
++  GDK_DEVICE_GET_CLASS (device)->query_state (device, window,
++					      NULL, &child,
++					      NULL, NULL,
++					      x, y, mask);
++  return child != NULL;
++}
++
++static void
++gdk_window_vos_end_paint (GdkWindow *window)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++
++  impl->dirty = TRUE;
++  vos_schedule_present (impl);
++}
++
++static GdkEventMask
++gdk_window_vos_get_events (GdkWindow *window)
++{
++  if (GDK_WINDOW_DESTROYED (window))
++    return 0;
++
++  return 0;
++}
++
++static void
++gdk_window_vos_set_events (GdkWindow   *window,
++			   GdkEventMask event_mask)
++{
++}
++
++static cairo_region_t *
++gdk_window_vos_get_shape (GdkWindow *window)
++{
++  return NULL;
++}
++
++static cairo_region_t *
++gdk_window_vos_get_input_shape (GdkWindow *window)
++{
++  return NULL;
++}
++
++static void
++gdk_window_vos_shape_combine_region (GdkWindow            *window,
++				     const cairo_region_t *shape_region,
++				     gint                  offset_x,
++				     gint                  offset_y)
++{
++}
++
++static void
++gdk_window_vos_input_shape_combine_region (GdkWindow            *window,
++					   const cairo_region_t *shape_region,
++					   gint                  offset_x,
++					   gint                  offset_y)
++{
++}
++
++static void
++gdk_window_vos_destroy (GdkWindow *window,
++			gboolean   recursing,
++			gboolean   foreign_destroy)
++{
++  GdkWindowImplVos *impl;
++  GdkDisplayVos *display;
++
++  if (window == NULL || window->impl == NULL)
++    return;
++
++  impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  display = GDK_DISPLAY_VOS (gdk_window_get_display (window));
++
++  if (display != NULL && GDK_IS_DISPLAY_VOS (display))
++    display->toplevels = g_list_remove (display->toplevels, impl);
++
++  if (impl->surface != NULL)
++    {
++      cairo_surface_destroy (impl->surface);
++      impl->surface = NULL;
++    }
++
++  if (impl->native != NULL)
++    {
++      /* No further input once GTK is tearing the window down. */
++      gdk_vos_window_set_input_func (impl->native, NULL, NULL);
++      gdk_vos_window_destroy (impl->native);
++      impl->native = NULL;
++    }
++
++  if (display != NULL && GDK_IS_DISPLAY_VOS (display) &&
++      display->pointer_window == window)
++    {
++      g_clear_object (&display->pointer_window);
++    }
++}
++
++static void
++gdk_window_vos_destroy_notify (GdkWindow *window)
++{
++  if (!GDK_WINDOW_DESTROYED (window))
++    {
++      if (GDK_WINDOW_TYPE (window) != GDK_WINDOW_FOREIGN)
++	g_warning ("GdkWindow %p unexpectedly destroyed", window);
++
++      _gdk_window_destroy (window, TRUE);
++    }
++
++  g_object_unref (window);
++}
++
++static void
++gdk_window_vos_focus (GdkWindow *window,
++		      guint32    timestamp)
++{
++  GdkWindowImplVos *impl;
++
++  if (GDK_WINDOW_DESTROYED (window) || !window->accept_focus)
++    return;
++
++  impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  if (impl->native != NULL)
++    gdk_vos_window_focus (impl->native);
++}
++
++static void
++gdk_window_vos_set_title (GdkWindow   *window,
++			  const gchar *title)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++
++  g_free (impl->title);
++  impl->title = g_strdup (title);
++
++  if (impl->native != NULL)
++    gdk_vos_window_set_title (impl->native, title);
++}
++
++static GdkWindowTypeHint
++gdk_window_vos_get_type_hint (GdkWindow *window)
++{
++  return GDK_WINDOW_TYPE_HINT_NORMAL;
++}
++
++static void
++gdk_window_vos_set_type_hint (GdkWindow        *window,
++			      GdkWindowTypeHint hint)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  gboolean bordered;
++
++  switch (hint)
++    {
++    case GDK_WINDOW_TYPE_HINT_NORMAL:
++    case GDK_WINDOW_TYPE_HINT_DIALOG:
++    case GDK_WINDOW_TYPE_HINT_UTILITY:
++    case GDK_WINDOW_TYPE_HINT_TOOLBAR:
++      bordered = TRUE;
++      break;
++    default:
++      bordered = FALSE;
++      break;
++    }
++
++  if (impl->native != NULL && window->window_type == GDK_WINDOW_TOPLEVEL)
++    gdk_vos_window_set_look (impl->native, bordered);
++}
++
++static void
++gdk_window_vos_set_modal_hint (GdkWindow *window,
++			       gboolean   modal)
++{
++}
++
++static void
++gdk_window_vos_set_skip_taskbar_hint (GdkWindow *window,
++				      gboolean   skips_taskbar)
++{
++}
++
++static void
++gdk_window_vos_set_skip_pager_hint (GdkWindow *window,
++				    gboolean   skips_pager)
++{
++}
++
++static void
++gdk_window_vos_set_urgency_hint (GdkWindow *window,
++				 gboolean   urgent)
++{
++}
++
++static void
++gdk_window_vos_set_geometry_hints (GdkWindow         *window,
++				   const GdkGeometry *geometry,
++				   GdkWindowHints     geom_mask)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  int min_w = 1, min_h = 1, max_w = 32768, max_h = 32768;
++
++  if (impl->native == NULL || window->window_type != GDK_WINDOW_TOPLEVEL)
++    return;
++
++  if (geom_mask & GDK_HINT_MIN_SIZE)
++    {
++      min_w = MAX (geometry->min_width, 1);
++      min_h = MAX (geometry->min_height, 1);
++    }
++  if (geom_mask & GDK_HINT_MAX_SIZE)
++    {
++      max_w = geometry->max_width;
++      max_h = geometry->max_height;
++    }
++
++  gdk_vos_window_set_limits (impl->native, min_w, min_h, max_w, max_h);
++}
++
++static void
++gdk_window_vos_set_role (GdkWindow   *window,
++			 const gchar *role)
++{
++}
++
++static void
++gdk_window_vos_set_startup_id (GdkWindow   *window,
++			       const gchar *startup_id)
++{
++}
++
++static void
++gdk_window_vos_set_transient_for (GdkWindow *window,
++				  GdkWindow *parent)
++{
++}
++
++static void
++gdk_window_vos_get_frame_extents (GdkWindow    *window,
++				  GdkRectangle *rect)
++{
++  g_return_if_fail (rect != NULL);
++
++  rect->x = window->x;
++  rect->y = window->y;
++  rect->width = window->width;
++  rect->height = window->height;
++}
++
++static void
++gdk_window_vos_set_override_redirect (GdkWindow *window,
++				      gboolean   override_redirect)
++{
++}
++
++static void
++gdk_window_vos_set_accept_focus (GdkWindow *window,
++				 gboolean   accept_focus)
++{
++  accept_focus = accept_focus != FALSE;
++
++  if (window->accept_focus != accept_focus)
++    window->accept_focus = accept_focus;
++}
++
++static void
++gdk_window_vos_set_focus_on_map (GdkWindow *window,
++				 gboolean   focus_on_map)
++{
++  focus_on_map = focus_on_map != FALSE;
++
++  if (window->focus_on_map != focus_on_map)
++    window->focus_on_map = focus_on_map;
++}
++
++static void
++gdk_window_vos_set_icon_list (GdkWindow *window,
++			      GList     *pixbufs)
++{
++  static gboolean done = FALSE;
++  GdkPixbuf *best = NULL;
++  GList *l;
++  gint sizes[2] = { 32, 16 };
++  gint i;
++
++  if (done || pixbufs == NULL)
++    return;
++
++  for (l = pixbufs; l != NULL; l = l->next)
++    {
++      GdkPixbuf *pb = l->data;
++      if (best == NULL ||
++	  gdk_pixbuf_get_width (pb) > gdk_pixbuf_get_width (best))
++	best = pb;
++    }
++
++  for (i = 0; i < 2; i++)
++    {
++      GdkPixbuf *scaled = gdk_pixbuf_scale_simple (best, sizes[i], sizes[i],
++						   GDK_INTERP_BILINEAR);
++      GdkPixbuf *rgba;
++
++      if (scaled == NULL)
++	continue;
++      rgba = gdk_pixbuf_get_has_alpha (scaled) ? g_object_ref (scaled)
++	: gdk_pixbuf_add_alpha (scaled, FALSE, 0, 0, 0);
++      gdk_vos_set_app_icon (gdk_pixbuf_read_pixels (rgba), sizes[i],
++			    gdk_pixbuf_get_rowstride (rgba));
++      g_object_unref (rgba);
++      g_object_unref (scaled);
++    }
++  done = TRUE;
++}
++
++static void
++gdk_window_vos_set_icon_name (GdkWindow   *window,
++			      const gchar *name)
++{
++  if (GDK_WINDOW_DESTROYED (window) ||
++      !WINDOW_IS_TOPLEVEL_OR_FOREIGN (window))
++    return;
++
++  g_object_set_qdata (G_OBJECT (window),
++		      g_quark_from_static_string ("gdk-icon-name-set"),
++		      GUINT_TO_POINTER (name != NULL));
++}
++
++static void
++gdk_window_vos_iconify (GdkWindow *window)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++
++  if (impl->native != NULL)
++    gdk_vos_window_minimize (impl->native, 1);
++}
++
++static void
++gdk_window_vos_deiconify (GdkWindow *window)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++
++  if (impl->native != NULL)
++    gdk_vos_window_minimize (impl->native, 0);
++}
++
++static void
++gdk_window_vos_stick (GdkWindow *window)
++{
++}
++
++static void
++gdk_window_vos_unstick (GdkWindow *window)
++{
++}
++
++static void
++gdk_window_vos_maximize (GdkWindow *window)
++{
++  if (GDK_WINDOW_DESTROYED (window) ||
++      !WINDOW_IS_TOPLEVEL_OR_FOREIGN (window))
++    return;
++
++  if (GDK_WINDOW_IMPL_VOS (window->impl)->native != NULL)
++    gdk_vos_window_zoom (GDK_WINDOW_IMPL_VOS (window->impl)->native, 1);
++  gdk_synthesize_window_state (window, 0, GDK_WINDOW_STATE_MAXIMIZED);
++}
++
++static void
++gdk_window_vos_unmaximize (GdkWindow *window)
++{
++  if (GDK_WINDOW_DESTROYED (window) ||
++      !WINDOW_IS_TOPLEVEL_OR_FOREIGN (window))
++    return;
++
++  if (GDK_WINDOW_IMPL_VOS (window->impl)->native != NULL)
++    gdk_vos_window_zoom (GDK_WINDOW_IMPL_VOS (window->impl)->native, 0);
++  gdk_synthesize_window_state (window, GDK_WINDOW_STATE_MAXIMIZED, 0);
++}
++
++static void
++gdk_window_vos_fullscreen (GdkWindow *window)
++{
++  if (GDK_WINDOW_DESTROYED (window) ||
++      !WINDOW_IS_TOPLEVEL_OR_FOREIGN (window))
++    return;
++
++  gdk_synthesize_window_state (window, 0, GDK_WINDOW_STATE_FULLSCREEN);
++}
++
++static void
++gdk_window_vos_unfullscreen (GdkWindow *window)
++{
++  if (GDK_WINDOW_DESTROYED (window) ||
++      !WINDOW_IS_TOPLEVEL_OR_FOREIGN (window))
++    return;
++
++  gdk_synthesize_window_state (window, GDK_WINDOW_STATE_FULLSCREEN, 0);
++}
++
++static void
++gdk_window_vos_set_keep_above (GdkWindow *window,
++			       gboolean   setting)
++{
++}
++
++static void
++gdk_window_vos_set_keep_below (GdkWindow *window,
++			       gboolean   setting)
++{
++}
++
++static GdkWindow *
++gdk_window_vos_get_group (GdkWindow *window)
++{
++  if (GDK_WINDOW_DESTROYED (window) ||
++      !WINDOW_IS_TOPLEVEL (window))
++    return NULL;
++
++  return window;
++}
++
++static void
++gdk_window_vos_set_group (GdkWindow *window,
++			  GdkWindow *leader)
++{
++}
++
++static void
++gdk_window_vos_set_decorations (GdkWindow      *window,
++				GdkWMDecoration decorations)
++{
++  /* GTK passes 0 for every client-side decorated window; the native tab
++   * stays, the type hint decides the look.
++   */
++}
++
++static void
++gdk_window_vos_set_shadow_width (GdkWindow *window,
++				 gint       left,
++				 gint       right,
++				 gint       top,
++				 gint       bottom)
++{
++}
++
++static gboolean
++gdk_window_vos_get_decorations (GdkWindow       *window,
++				GdkWMDecoration *decorations)
++{
++  if (GDK_WINDOW_DESTROYED (window) ||
++      !WINDOW_IS_TOPLEVEL_OR_FOREIGN (window))
++    return FALSE;
++
++  return FALSE;
++}
++
++static void
++gdk_window_vos_set_functions (GdkWindow    *window,
++			      GdkWMFunction functions)
++{
++}
++
++static void
++gdk_window_vos_set_opacity (GdkWindow *window,
++			    gdouble    opacity)
++{
++}
++
++static void
++gdk_window_vos_set_composited (GdkWindow *window,
++			       gboolean   composited)
++{
++}
++
++static gboolean
++gdk_window_vos_beep (GdkWindow *window)
++{
++  return FALSE;
++}
++
++static void
++gdk_window_vos_begin_resize_drag (GdkWindow     *window,
++				  GdkWindowEdge  edge,
++				  GdkDevice     *device,
++				  gint           button,
++				  gint           root_x,
++				  gint           root_y,
++				  guint32        timestamp)
++{
++  GdkWindowImplVos *impl;
++
++  if (GDK_WINDOW_DESTROYED (window) ||
++      !WINDOW_IS_TOPLEVEL_OR_FOREIGN (window))
++    return;
++
++  impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  if (impl->native != NULL)
++    gdk_vos_window_begin_drag (impl->native, 2, (int) edge);
++}
++
++static void
++gdk_window_vos_begin_move_drag (GdkWindow *window,
++				GdkDevice *device,
++				gint       button,
++				gint       root_x,
++				gint       root_y,
++				guint32    timestamp)
++{
++  GdkWindowImplVos *impl;
++
++  if (GDK_WINDOW_DESTROYED (window) ||
++      !WINDOW_IS_TOPLEVEL_OR_FOREIGN (window))
++    return;
++
++  impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  if (impl->native != NULL)
++    gdk_vos_window_begin_drag (impl->native, 1, 0);
++}
++
++
++/* Hooks GTK reaches through GdkWindowImplClass without a NULL check.
++ * V\OS has no X properties and no drag and drop protocol, so these are
++ * stubs; drag and drop itself is out of scope. */
++
++static void
++gdk_window_vos_register_dnd (GdkWindow *window)
++{
++}
++
++static GdkDragProtocol
++gdk_window_vos_get_drag_protocol (GdkWindow *window, GdkWindow **target)
++{
++  if (target != NULL)
++    *target = NULL;
++
++  return GDK_DRAG_PROTO_NONE;
++}
++
++static GdkDragContext *
++gdk_window_vos_drag_begin (GdkWindow  *window,
++			   GdkDevice  *device,
++			   GList      *targets,
++			   gint        x_root,
++			   gint        y_root)
++{
++  GdkDragContext *context;
++
++  context = g_object_new (GDK_TYPE_DRAG_CONTEXT, NULL);
++  context->display = gdk_window_get_display (window);
++  context->source_window = window;
++  context->device = device;
++  context->targets = g_list_copy (targets);
++  context->is_source = TRUE;
++
++  return context;
++}
++
++static void
++gdk_window_vos_sync_rendering (GdkWindow *window)
++{
++}
++
++static gboolean
++gdk_window_vos_get_property (GdkWindow   *window,
++			     GdkAtom      property,
++			     GdkAtom      type,
++			     gulong       offset,
++			     gulong       length,
++			     gint         pdelete,
++			     GdkAtom     *actual_property_type,
++			     gint        *actual_format_type,
++			     gint        *actual_length,
++			     guchar     **data)
++{
++  if (actual_property_type != NULL)
++    *actual_property_type = GDK_NONE;
++  if (actual_format_type != NULL)
++    *actual_format_type = 0;
++  if (actual_length != NULL)
++    *actual_length = 0;
++  if (data != NULL)
++    *data = NULL;
++
++  return FALSE;
++}
++
++static void
++gdk_window_vos_change_property (GdkWindow    *window,
++				GdkAtom       property,
++				GdkAtom       type,
++				gint          format,
++				GdkPropMode   mode,
++				const guchar *data,
++				gint          nelements)
++{
++}
++
++static void
++gdk_window_vos_delete_property (GdkWindow *window, GdkAtom property)
++{
++}
++
++static void
++gdk_window_vos_destroy_foreign (GdkWindow *window)
++{
++}
++
++
++/* impl type */
++
++
++static void
++gdk_window_impl_vos_class_init (GdkWindowImplVosClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++  GdkWindowImplClass *impl_class = GDK_WINDOW_IMPL_CLASS (klass);
++
++  object_class->finalize = gdk_window_impl_vos_finalize;
++
++  impl_class->ref_cairo_surface = gdk_window_vos_ref_cairo_surface;
++  impl_class->show = gdk_window_vos_show;
++  impl_class->hide = gdk_window_vos_hide;
++  impl_class->withdraw = gdk_window_vos_withdraw;
++  impl_class->set_events = gdk_window_vos_set_events;
++  impl_class->get_events = gdk_window_vos_get_events;
++  impl_class->raise = gdk_window_vos_raise;
++  impl_class->lower = gdk_window_vos_lower;
++  impl_class->restack_under = gdk_window_vos_restack_under;
++  impl_class->restack_toplevel = gdk_window_vos_restack_toplevel;
++  impl_class->move_resize = gdk_window_vos_move_resize;
++  impl_class->set_background = gdk_window_vos_set_background;
++  impl_class->reparent = gdk_window_vos_reparent;
++  impl_class->set_device_cursor = gdk_window_vos_set_device_cursor;
++  impl_class->get_geometry = gdk_window_vos_get_geometry;
++  impl_class->get_root_coords = gdk_window_vos_get_root_coords;
++  impl_class->get_device_state = gdk_window_vos_get_device_state;
++  impl_class->end_paint = gdk_window_vos_end_paint;
++  impl_class->get_shape = gdk_window_vos_get_shape;
++  impl_class->get_input_shape = gdk_window_vos_get_input_shape;
++  impl_class->shape_combine_region = gdk_window_vos_shape_combine_region;
++  impl_class->input_shape_combine_region = gdk_window_vos_input_shape_combine_region;
++  impl_class->destroy = gdk_window_vos_destroy;
++  impl_class->destroy_notify = gdk_window_vos_destroy_notify;
++  impl_class->focus = gdk_window_vos_focus;
++  impl_class->set_type_hint = gdk_window_vos_set_type_hint;
++  impl_class->get_type_hint = gdk_window_vos_get_type_hint;
++  impl_class->set_modal_hint = gdk_window_vos_set_modal_hint;
++  impl_class->set_skip_taskbar_hint = gdk_window_vos_set_skip_taskbar_hint;
++  impl_class->set_skip_pager_hint = gdk_window_vos_set_skip_pager_hint;
++  impl_class->set_urgency_hint = gdk_window_vos_set_urgency_hint;
++  impl_class->set_geometry_hints = gdk_window_vos_set_geometry_hints;
++  impl_class->set_title = gdk_window_vos_set_title;
++  impl_class->set_role = gdk_window_vos_set_role;
++  impl_class->set_startup_id = gdk_window_vos_set_startup_id;
++  impl_class->set_transient_for = gdk_window_vos_set_transient_for;
++  impl_class->get_frame_extents = gdk_window_vos_get_frame_extents;
++  impl_class->set_override_redirect = gdk_window_vos_set_override_redirect;
++  impl_class->set_accept_focus = gdk_window_vos_set_accept_focus;
++  impl_class->set_focus_on_map = gdk_window_vos_set_focus_on_map;
++  impl_class->set_icon_list = gdk_window_vos_set_icon_list;
++  impl_class->set_icon_name = gdk_window_vos_set_icon_name;
++  impl_class->iconify = gdk_window_vos_iconify;
++  impl_class->deiconify = gdk_window_vos_deiconify;
++  impl_class->stick = gdk_window_vos_stick;
++  impl_class->unstick = gdk_window_vos_unstick;
++  impl_class->maximize = gdk_window_vos_maximize;
++  impl_class->unmaximize = gdk_window_vos_unmaximize;
++  impl_class->fullscreen = gdk_window_vos_fullscreen;
++  impl_class->unfullscreen = gdk_window_vos_unfullscreen;
++  impl_class->set_keep_above = gdk_window_vos_set_keep_above;
++  impl_class->set_keep_below = gdk_window_vos_set_keep_below;
++  impl_class->get_group = gdk_window_vos_get_group;
++  impl_class->set_group = gdk_window_vos_set_group;
++  impl_class->set_decorations = gdk_window_vos_set_decorations;
++  impl_class->set_shadow_width = gdk_window_vos_set_shadow_width;
++  impl_class->get_decorations = gdk_window_vos_get_decorations;
++  impl_class->set_functions = gdk_window_vos_set_functions;
++  impl_class->begin_resize_drag = gdk_window_vos_begin_resize_drag;
++  impl_class->begin_move_drag = gdk_window_vos_begin_move_drag;
++  impl_class->set_opacity = gdk_window_vos_set_opacity;
++  impl_class->set_composited = gdk_window_vos_set_composited;
++  impl_class->beep = gdk_window_vos_beep;
++  impl_class->register_dnd = gdk_window_vos_register_dnd;
++  impl_class->get_drag_protocol = gdk_window_vos_get_drag_protocol;
++  impl_class->drag_begin = gdk_window_vos_drag_begin;
++  impl_class->sync_rendering = gdk_window_vos_sync_rendering;
++  impl_class->get_property = gdk_window_vos_get_property;
++  impl_class->change_property = gdk_window_vos_change_property;
++  impl_class->delete_property = gdk_window_vos_delete_property;
++  impl_class->destroy_foreign = gdk_window_vos_destroy_foreign;
++}
++
++static void
++gdk_window_impl_vos_init (GdkWindowImplVos *self)
++{
++  self->wrapper = NULL;
++  self->surface = NULL;
++  self->native = NULL;
++  self->title = NULL;
++  self->dirty = FALSE;
++}
++
++static void
++gdk_window_impl_vos_finalize (GObject *object)
++{
++  GdkWindowImplVos *self = GDK_WINDOW_IMPL_VOS (object);
++
++  if (self->surface != NULL)
++    {
++      cairo_surface_destroy (self->surface);
++      self->surface = NULL;
++    }
++
++  if (self->native != NULL)
++    {
++      gdk_vos_window_set_input_func (self->native, NULL, NULL);
++      gdk_vos_window_destroy (self->native);
++      self->native = NULL;
++    }
++
++  g_free (self->title);
++  self->title = NULL;
++
++  G_OBJECT_CLASS (gdk_window_impl_vos_parent_class)->finalize (object);
++}
++
++
++/* called by the display when a native toplevel is created */
++
++
++void
++_gdk_vos_display_create_window_impl (GdkDisplay    *display,
++				     GdkWindow     *window,
++				     GdkWindow     *real_parent,
++				     GdkScreen     *screen,
++				     GdkEventMask   event_mask,
++				     GdkWindowAttr *attributes,
++				     gint           attributes_mask)
++{
++  GdkWindowImplVos *impl;
++  GdkDisplayVos *vos_display;
++  GdkVosWindow *native;
++  const gchar *title = NULL;
++  gboolean popup;
++
++  impl = g_object_new (GDK_TYPE_WINDOW_IMPL_VOS, NULL);
++  window->impl = (GdkWindowImpl *) impl;
++  impl->wrapper = window;
++  impl->screen = screen;
++
++  if (attributes_mask & GDK_WA_TITLE)
++    title = attributes->title;
++
++  popup = (window->window_type != GDK_WINDOW_TOPLEVEL);
++
++  native = gdk_vos_window_new (window->x, window->y,
++			       window->width, window->height,
++			       title != NULL ? title : "GTK", popup);
++  impl->native = native;
++
++  if (native != NULL)
++    gdk_vos_window_set_input_func (native, vos_input_func, impl);
++
++  vos_display = GDK_DISPLAY_VOS (display);
++  if (GDK_IS_DISPLAY_VOS (vos_display))
++    vos_display->toplevels = g_list_prepend (vos_display->toplevels, impl);
++}
+--- a/gdk/vos/meson.build
++++ b/gdk/vos/meson.build
+@@ -0,0 +1,107 @@
++# Copyright 2026, Dario Casalinuovo. All rights reserved.
++
++cpp = meson.get_compiler('cpp')
++
++vos_headers = get_option('vos_headers')
++vos_libdir = get_option('vos_libdir')
++
++if vos_headers == ''
++  error('The vos backend needs -Dvos_headers=<dir> pointing at the VOS headers')
++endif
++
++if vos_libdir == ''
++  error('The vos backend needs -Dvos_libdir=<dir> pointing at libbe.so')
++endif
++
++gdk_vos_sources = files([
++  'gdkdevice-vos.c',
++  'gdkeventsource-vos.c',
++  'gdkdisplay-vos.c',
++  'gdkkeys-vos.c',
++  'gdkscreen-vos.c',
++  'gdkwindow-vos.c',
++  'gdkvosappcompat.c',
++  'gdkvoswindow.cpp',
++])
++
++# The VOS headers install one directory per kit, mirror that layout. The
++# order matches the in-tree build: public kits first so that they win
++# over the private variants of the same names.
++vos_kit_dirs = [
++  '',
++  'build',
++  'build/config_headers',
++  'config',
++  'os',
++  'os/account',
++  'os/add-ons/file_system',
++  'os/add-ons/graphics',
++  'os/add-ons/input_server',
++  'os/add-ons/network_settings',
++  'os/add-ons/registrar',
++  'os/add-ons/tracker',
++  'os/app',
++  'os/arch/x86_64',
++  'os/config',
++  'os/device',
++  'os/drivers',
++  'os/drivers/bus',
++  'os/experimental',
++  'os/game',
++  'os/hwaccel',
++  'os/interface',
++  'os/kernel',
++  'os/locale',
++  'os/location',
++  'os/mail',
++  'os/media2',
++  'os/midi',
++  'os/midi2',
++  'os/net',
++  'os/opengl',
++  'os/posix/compat/sys',
++  'os/storage',
++  'os/support',
++  'os/telephony',
++  'os/web',
++  'posix',
++  'private',
++  'private/app',
++  'private/interface',
++  'private/kernel',
++  'private/shared',
++  'private/storage',
++  'libs/agg',
++  'libs/linprog',
++]
++
++gdk_vos_cargs = []
++foreach kit : vos_kit_dirs
++  if kit == ''
++    gdk_vos_cargs += ['-I' + vos_headers]
++  else
++    gdk_vos_cargs += ['-I' + vos_headers / kit]
++  endif
++endforeach
++
++# In-tree builds force-include the Linux compatibility header, mirror that.
++gdk_vos_cargs += ['-include', 'LinuxBuildCompatibility.h']
++
++gdk_vos_deps = [
++  cc.find_library('be', dirs: [vos_libdir]),
++  cc.find_library('root', dirs: [vos_libdir]),
++  cpp.find_library('stdc++'),
++]
++
++libgdk_vos = static_library('gdk-vos',
++  sources: [gdk_vos_sources, gdk_gen_headers],
++  include_directories: [confinc, gdkinc],
++  c_args: [
++    '-DGDK_COMPILATION',
++    '-DG_LOG_DOMAIN="Gdk"',
++  ] + common_cflags,
++  cpp_args: [
++    '-DG_LOG_DOMAIN="Gdk"',
++  ] + gdk_vos_cargs,
++  dependencies: [gdk_deps, gdk_vos_deps],
++)

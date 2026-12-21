@@ -1,0 +1,30 @@
+Description: gdk/vos: unhook GTK and Quit() only with the window locked
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-21
+
+--- a/gdk/vos/gdkvoswindow.cpp
++++ b/gdk/vos/gdkvoswindow.cpp
+@@ -707,10 +707,19 @@
+ 			delete window->bitmap;
+ 			window->bitmap = NULL;
+ 		}
+ 
+-		// Quit() hides the window and drops it on its own thread.
+-		window->window->Quit();
++		// Quit() needs the looper locked; it unlocks and the window
++		// deletes itself, so nothing may touch it afterwards. A window
++		// that cannot be locked is left alone rather than quit unlocked.
++		if (locked) {
++			// Detach the window from the GDK surface while locked.
++			static_cast<VosGtkWindow*>(window->window)->fImpl = NULL;
++			if (window->dragDrop != NULL)
++				g_object_unref(window->dragDrop);
++			window->dragDrop = NULL;
++			window->window->Quit();
++		}
+ 	}
+ 
+ 	delete window;
+ }

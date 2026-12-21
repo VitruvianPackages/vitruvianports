@@ -1,0 +1,93 @@
+Description: gtk: GtkPlug/GtkSocket stub types for builds without X11
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-21
+
+--- /dev/null
++++ b/gtk/gtkplug-socket-vos-stub.c
+@@ -0,0 +1,71 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++/* ABI shims for the X11-only GtkPlug/GtkSocket widgets.
++ *
++ * GTK 3 compiles gtkplug.c/gtksocket.c only with the X11 backend, but the
++ * distro binaries that link libgtk-3.so.0 reference gtk_plug_get_type,
++ * gtk_plug_new, gtk_socket_new and gtk_socket_get_id unconditionally:
++ * libswt-pi3-gtk-*.so (Angry IP Scanner, Stegosuite, TuxGuitar - the store
++ * corpus this kit is demand-built for) carries all four. The V\OS kit
++ * builds without X11, so without these the SWT JNI library cannot even
++ * load (undefined symbol: gtk_socket_get_id).
++ *
++ * The *_get_type() stub registers a real, useless GType so
++ * G_TYPE_CHECK_INSTANCE_TYPE() evaluates to FALSE without criticals; the
++ * constructors return NULL, which only a GtkSocket embedding path would
++ * ever observe, and none of the four apps embeds one.
++ */
++
++#include <glib-object.h>
++
++#define VOS_COMPAT __attribute__ ((visibility ("default")))
++
++static GType
++vos_stub_type (const char *name)
++{
++  GType type = g_type_from_name (name);
++
++  if (type == G_TYPE_INVALID)
++    {
++      static const GTypeInfo info = {
++        sizeof (GObjectClass),
++        NULL, NULL, NULL, NULL, NULL,
++        sizeof (GObject),
++        0,
++        NULL, NULL
++      };
++
++      type = g_type_register_static (G_TYPE_OBJECT, name, &info, 0);
++    }
++
++  return type;
++}
++
++VOS_COMPAT GType      gtk_plug_get_type (void);
++VOS_COMPAT void *     gtk_plug_new (unsigned long socket_id);
++VOS_COMPAT void *     gtk_socket_new (void);
++VOS_COMPAT unsigned long gtk_socket_get_id (void *socket_);
++
++GType
++gtk_plug_get_type (void)
++{
++  return vos_stub_type ("GtkPlug");
++}
++
++void *
++gtk_plug_new (unsigned long socket_id)
++{
++  return NULL;
++}
++
++void *
++gtk_socket_new (void)
++{
++  return NULL;
++}
++
++unsigned long
++gtk_socket_get_id (void *socket_)
++{
++  return 0;
++}
+--- a/gtk/meson.build
++++ b/gtk/meson.build
+@@ -918,6 +918,10 @@
+ 
+ if not (x11_enabled or win32_enabled or quartz_enabled)
+   gtk_sources += gtk_stub_sources
++
++if vos_enabled
++  gtk_sources += files('gtkplug-socket-vos-stub.c')
++endif
+ endif
+ 
+ if cloudproviders_enabled

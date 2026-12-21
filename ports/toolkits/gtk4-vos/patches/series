@@ -1,0 +1,9 @@
+0001-meson-add-the-vos-backend-option.patch
+0002-gdk-vos-native-backend.patch
+0003-gdkdisplaymanager-register-the-vos-backend.patch
+0005-gdk-vos-clipboard-backend.patch
+0006-gdk-vos-window-state-and-events.patch
+0007-gdk-vos-quit-requires-lock.patch
+0008-gdk-vos-input-dnd-and-monitors.patch
+0009-libgtk4-record-the-vos-backend-exports.patch
+0010-gdk-vos-gtk-4.24-vfuncs.patch

@@ -1,0 +1,141 @@
+Description: gdk/vos: follow the gtk 4.24 draw context, seat, drag and surface vfuncs
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-22
+
+diff --git a/gdk/vos/gdkcairocontext-vos.c b/gdk/vos/gdkcairocontext-vos.c
+index 58426af..c7b2371 100644
+--- a/gdk/vos/gdkcairocontext-vos.c
++++ b/gdk/vos/gdkcairocontext-vos.c
+@@ -15,7 +15,7 @@ G_DEFINE_TYPE (GdkCairoContextVos, gdk_cairo_context_vos, GDK_TYPE_CAIRO_CONTEXT
+ 
+ static void
+ gdk_cairo_context_vos_begin_frame (GdkDrawContext  *draw_context,
+-				   GdkMemoryDepth   depth,
++				   gpointer         context_data,
+ 				   cairo_region_t  *region,
+ 				   GdkColorState  **out_color_state,
+ 				   GdkMemoryDepth  *out_depth)
+@@ -46,6 +46,7 @@ gdk_cairo_context_vos_begin_frame (GdkDrawContext  *draw_context,
+ 
+ static void
+ gdk_cairo_context_vos_end_frame (GdkDrawContext *draw_context,
++				 gpointer        context_data,
+ 				 cairo_region_t *painted)
+ {
+ 	GdkCairoContextVos *self = GDK_CAIRO_CONTEXT_VOS (draw_context);
+diff --git a/gdk/vos/gdkdisplay-vos.c b/gdk/vos/gdkdisplay-vos.c
+index 0fca492..a2b2d26 100644
+--- a/gdk/vos/gdkdisplay-vos.c
++++ b/gdk/vos/gdkdisplay-vos.c
+@@ -37,24 +37,6 @@ gdk_device_vos_set_surface_cursor (GdkDevice *device,
+ {
+ }
+ 
+-static GdkGrabStatus
+-gdk_device_vos_grab (GdkDevice     *device,
+-		     GdkSurface    *surface,
+-		     gboolean       owner_events,
+-		     GdkEventMask   event_mask,
+-		     GdkSurface    *confine_to,
+-		     GdkCursor     *cursor,
+-		     guint32        time_)
+-{
+-	return GDK_GRAB_SUCCESS;
+-}
+-
+-static void
+-gdk_device_vos_ungrab (GdkDevice *device,
+-		       guint32    time_)
+-{
+-}
+-
+ static GdkSurface *
+ gdk_device_vos_surface_at_position (GdkDevice     *device,
+ 				    double        *win_x,
+@@ -70,8 +52,6 @@ gdk_device_vos_class_init (GdkDeviceVosClass *klass)
+ 	GdkDeviceClass *device_class = GDK_DEVICE_CLASS (klass);
+ 
+ 	device_class->set_surface_cursor = gdk_device_vos_set_surface_cursor;
+-	device_class->grab = gdk_device_vos_grab;
+-	device_class->ungrab = gdk_device_vos_ungrab;
+ 	device_class->surface_at_position = gdk_device_vos_surface_at_position;
+ }
+ 
+@@ -91,23 +71,15 @@ gdk_seat_vos_get_capabilities (GdkSeat *seat)
+ }
+ 
+ static GdkGrabStatus
+-gdk_seat_vos_grab (GdkSeat                *seat,
+-		   GdkSurface             *surface,
+-		   GdkSeatCapabilities     capabilities,
+-		   gboolean                owner_events,
+-		   GdkCursor              *cursor,
+-		   GdkEvent               *event,
+-		   GdkSeatGrabPrepareFunc  prepare_func,
+-		   gpointer                prepare_func_data)
+-{
+-	if (prepare_func)
+-		prepare_func (seat, surface, prepare_func_data);
+-
++gdk_seat_vos_grab (GdkSeat    *seat,
++		   GdkSurface *surface)
++{
+ 	return GDK_GRAB_SUCCESS;
+ }
+ 
+ static void
+-gdk_seat_vos_ungrab (GdkSeat *seat)
++gdk_seat_vos_ungrab (GdkSeat    *seat,
++		     GdkSurface *surface)
+ {
+ }
+ 
+diff --git a/gdk/vos/gdkdnd-vos.cpp b/gdk/vos/gdkdnd-vos.cpp
+index cf13a1b..f454b5d 100644
+--- a/gdk/vos/gdkdnd-vos.cpp
++++ b/gdk/vos/gdkdnd-vos.cpp
+@@ -79,7 +79,7 @@ gdk_drag_vos_drop_done (GdkDrag *drag, gboolean success)
+ 
+ 
+ static void
+-gdk_drag_vos_set_cursor (GdkDrag *drag, GdkCursor *cursor)
++gdk_drag_vos_update_cursor (GdkDrag *drag)
+ {
+ }
+ 
+@@ -120,7 +120,7 @@ gdk_drag_vos_class_init (GdkDragVosClass *klass)
+ 	drag_class->get_drag_surface = gdk_drag_vos_get_drag_surface;
+ 	drag_class->set_hotspot = gdk_drag_vos_set_hotspot;
+ 	drag_class->drop_done = gdk_drag_vos_drop_done;
+-	drag_class->set_cursor = gdk_drag_vos_set_cursor;
++	drag_class->update_cursor = gdk_drag_vos_update_cursor;
+ 	drag_class->cancel = gdk_drag_vos_cancel;
+ 	drag_class->drop_performed = gdk_drag_vos_drop_performed;
+ 	drag_class->dnd_finished = gdk_drag_vos_dnd_finished;
+diff --git a/gdk/vos/gdksurface-vos.c b/gdk/vos/gdksurface-vos.c
+index 185c493..aa8613b 100644
+--- a/gdk/vos/gdksurface-vos.c
++++ b/gdk/vos/gdksurface-vos.c
+@@ -296,7 +296,7 @@ gdk_surface_vos_hide (GdkSurface *surface)
+ 	if (self->native != NULL)
+ 		gdk_vos_window_hide (self->native);
+ 
+-	_gdk_surface_clear_update_area (surface);
++	g_clear_pointer (&surface->update_area, cairo_region_destroy);
+ }
+ 
+ static void
+diff --git a/gdk/vos/meson.build b/gdk/vos/meson.build
+index 3a2500d..9ba8859 100644
+--- a/gdk/vos/meson.build
++++ b/gdk/vos/meson.build
+@@ -101,6 +101,7 @@ libgdk_vos = static_library('gdk-vos',
+   cpp_args: [
+     '-DGTK_COMPILATION',
+     '-DG_LOG_DOMAIN="Gdk"',
++    '-fpermissive',
+   ] + gdk_vos_cargs,
+   dependencies: [gdk_deps, gdk_vos_deps],
+ )

@@ -1,0 +1,28 @@
+Description: gdk: register the vos backend with the display manager
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-21
+
+--- a/gdk/gdkdisplaymanager.c
++++ b/gdk/gdkdisplaymanager.c
+@@ -58,5 +58,9 @@
+ #endif
+ 
++#ifdef GDK_WINDOWING_VOS
++#include "vos/gdkvosprivate.h"
++#endif
++
+ /**
+  * GdkDisplayManager:
+  *
+@@ -281,6 +285,9 @@
+ #ifdef GDK_WINDOWING_BROADWAY
+   { "broadway", _gdk_broadway_display_open },
+ #endif
++#ifdef GDK_WINDOWING_VOS
++  { "vos",      _gdk_vos_display_open },
++#endif
+   /* NULL-terminating this array so we can use commas above */
+   { NULL, NULL }
+ };

@@ -1,0 +1,96 @@
+Description: meson: add the vos backend options and wire them into the build
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-21
+
+--- a/meson.options
++++ b/meson.options
+@@ -34,6 +34,21 @@
+        value: true,
+        description : 'Enable the Android gdk backend (only when building on Android)')
+ 
++option('vos-backend',
++       type: 'boolean',
++       value: false,
++       description : 'Enable the VOS gdk backend (BApplication/BWindow/BView)')
++
++option('vos-headers',
++       type: 'string',
++       value: '',
++       description : 'Directory holding the VOS InterfaceKit headers')
++
++option('vos-libdir',
++       type: 'string',
++       value: '',
++       description : 'Directory holding libbe.so for the vos backend')
++
+ # Media backends
+ # For distros: GTK guarantees support for WebM video (VP8 and VP9), so a supported build
+ # should provide that.
+--- a/meson.build
++++ b/meson.build
+@@ -123,6 +123,7 @@
+ macos_enabled    = get_option('macos-backend')
+ win32_enabled    = get_option('win32-backend')
+ android_enabled  = get_option('android-backend')
++vos_enabled      = get_option('vos-backend')
+ vulkan_enabled   = get_option('vulkan')
+ 
+ os_unix   = false
+@@ -405,10 +405,17 @@
+ common_ldflags = cc.get_supported_link_arguments([
+   '-Wl,-Bsymbolic',
+   '-Wl,-z,relro',
+   '-Wl,-z,now',
+ ])
++if vos_enabled
++  # libbe.so comes from the V\OS guest, whose glibc is newer than the one
++  # linked here: its versioned references (sqrtf@GLIBC_2.43) resolve only
++  # at runtime on the guest, so do not demand them at link time.
++  common_ldflags += ['-Wl,--allow-shlib-undefined']
++endif
++
+ 
+ confinc = include_directories('.')
+ gdkinc = include_directories('gdk')
+ gskinc = include_directories('gsk')
+ gtkinc = include_directories('gtk')
+@@ -916,7 +917,7 @@
+ gtk_packages = [ 'gio-2.0 @0@'.format(glib_req) ]
+ 
+ enabled_backends = []
+-foreach backend: [ 'android', 'broadway', 'macos', 'wayland', 'win32', 'x11', ]
++foreach backend: [ 'android', 'broadway', 'macos', 'vos', 'wayland', 'win32', 'x11', ]
+   if get_variable('@0@_enabled'.format(backend))
+     enabled_backends += backend
+   endif
+--- a/gdk/gdkconfig.h.meson
++++ b/gdk/gdkconfig.h.meson
+@@ -16,6 +16,7 @@
+ #mesondefine GDK_WINDOWING_MACOS
+ #mesondefine GDK_WINDOWING_WAYLAND
+ #mesondefine GDK_WINDOWING_WIN32
++#mesondefine GDK_WINDOWING_VOS
+ 
+ #mesondefine GDK_RENDERING_CAIRO
+ #mesondefine GDK_RENDERING_GL
+--- a/gdk/meson.build
++++ b/gdk/meson.build
+@@ -189,6 +189,7 @@
+ gdkconfig_cdata.set('GDK_WINDOWING_WIN32', win32_enabled)
+ gdkconfig_cdata.set('GDK_WINDOWING_BROADWAY', broadway_enabled)
+ gdkconfig_cdata.set('GDK_WINDOWING_MACOS', macos_enabled)
++gdkconfig_cdata.set('GDK_WINDOWING_VOS', vos_enabled)
+ gdkconfig_cdata.set('GDK_RENDERING_CAIRO', true)
+ gdkconfig_cdata.set('GDK_RENDERING_GL', true)
+ gdkconfig_cdata.set('GDK_RENDERING_VULKAN', have_vulkan)
+@@ -276,7 +277,7 @@
+ 
+ gdk_backends = []
+ gdk_backends_gen_headers = []  # non-public generated headers
+-foreach backend : ['android', 'broadway', 'wayland', 'win32', 'x11', 'macos']
++foreach backend : ['android', 'broadway', 'wayland', 'win32', 'x11', 'macos', 'vos']
+   if get_variable('@0@_enabled'.format(backend))
+     subdir(backend)
+     gdk_deps += get_variable('gdk_@0@_deps'.format(backend))
