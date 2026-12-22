@@ -26,7 +26,7 @@
  		$(configure_flags_common) \
  		$(configure_flags_deb) \
 +		-Dvos_backend=true \
-+		-Dvos_headers=/usr/include/vos \
++		-Dvos_headers=/system/develop/headers \
 +		-Dvos_libdir=/usr/lib/$(DEB_HOST_MULTIARCH) \
  		$(NULL)
  ifneq ($(filter %-udeb,$(built_binaries)),)

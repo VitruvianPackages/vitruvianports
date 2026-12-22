@@ -1,8 +1,10 @@
 Description: gdk: add the native V\OS GDK backend
+ Every window is a BSurface read from the GTK main loop through the fd of its
+ event port, so the backend has no looper, no window thread and no lock.
 Author: VitruvianOS Packagers <maintainers@v-os.dev>
 Forwarded: not-needed
 Origin: vendor
-Last-Update: 2026-12-21
+Last-Update: 2026-12-22
 
 --- a/gdk/vos/gdkdevice-vos.c
 +++ b/gdk/vos/gdkdevice-vos.c
@@ -835,7 +837,7 @@ Last-Update: 2026-12-21
 +}
 --- a/gdk/vos/gdkeventsource-vos.c
 +++ b/gdk/vos/gdkeventsource-vos.c
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,90 @@
 +/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
 +
 +#include "config.h"
@@ -851,8 +853,7 @@ Last-Update: 2026-12-21
 +
 +
 +/* The VOS event source only watches the display queue: input itself is
-+ * pushed there by the window code when the native window thread hands
-+ * us an event.
++ * pushed there by the window code when it drains a surface fd.
 + */
 +
 +typedef struct {
@@ -1613,7 +1614,7 @@ Last-Update: 2026-12-21
 +}
 --- a/gdk/vos/gdkvosappcompat.c
 +++ b/gdk/vos/gdkvosappcompat.c
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,310 @@
 +/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
 +
 +/* ABI compatibility shims for distro GTK3 applications.
@@ -1621,8 +1622,9 @@ Last-Update: 2026-12-21
 + * Debian builds GTK3 with the X11, Wayland and Broadway backends all
 + * compiled in, so every binary in the archive is linked against the
 + * handful of gdk_x11_ and gdk_wayland_ entry points those backends
-+ * export. The V\OS native build deliberately contains no X11 and no
-+ * Wayland stack, which leaves those applications unable to even load.
++ * export. This port keeps those backends enabled and the kit may be
++ * built without them, so each shim below is compiled only when the real
++ * backend that would provide it is absent.
 + *
 + * The functions below satisfy the dynamic linker only. Every one of them
 + * is reached from application code behind a GDK_IS_X11_DISPLAY(),
@@ -1635,6 +1637,7 @@ Last-Update: 2026-12-21
 + * criticals instead of simply evaluating to FALSE.
 + */
 +
++#include <dlfcn.h>
 +#include "config.h"
 +
 +#include "gdkvosprivate.h"
@@ -1647,6 +1650,9 @@ Last-Update: 2026-12-21
 +/* The backend is built with -fvisibility=hidden; export these the same
 + * way a real X11/Wayland backend would. */
 +#define VOS_COMPAT __attribute__ ((visibility ("default")))
++
++#ifndef GDK_WINDOWING_X11
++static void *vos_x11_display_cached (void);
 +
 +VOS_COMPAT GType      gdk_x11_display_get_type (void);
 +VOS_COMPAT GType      gdk_x11_window_get_type (void);
@@ -1663,14 +1669,16 @@ Last-Update: 2026-12-21
 +VOS_COMPAT void       gdk_x11_set_sm_client_id (const gchar *sm_client_id);
 +VOS_COMPAT GdkWindow *gdk_x11_window_foreign_new_for_display (GdkDisplay *display, unsigned long window);
 +VOS_COMPAT GdkWindow *gdk_x11_window_lookup_for_display (GdkDisplay *display, unsigned long window);
-+VOS_COMPAT unsigned long gdk_x11_window_get_xid (GdkWindow *window);
 +VOS_COMPAT void       gdk_x11_window_set_user_time (GdkWindow *window, guint32 timestamp);
++#endif /* !GDK_WINDOWING_X11 */
 +
++#ifndef GDK_WINDOWING_WAYLAND
 +VOS_COMPAT GType      gdk_wayland_display_get_type (void);
 +VOS_COMPAT GType      gdk_wayland_window_get_type (void);
 +VOS_COMPAT void       gdk_wayland_display_set_startup_notification_id (GdkDisplay *display, const gchar *startup_id);
++#endif /* !GDK_WINDOWING_WAYLAND */
 +
-+
++#if !defined (GDK_WINDOWING_X11) || !defined (GDK_WINDOWING_WAYLAND)
 +static GType
 +vos_compat_type (const char *name)
 +{
@@ -1691,8 +1699,10 @@ Last-Update: 2026-12-21
 +
 +  return type;
 +}
++#endif /* X11 or Wayland shim */
 +
 +/* --- GdkX11Display / GdkX11Window ------------------------------------ */
++#ifndef GDK_WINDOWING_X11
 +
 +GType
 +gdk_x11_display_get_type (void)
@@ -1715,7 +1725,8 @@ Last-Update: 2026-12-21
 +void *
 +gdk_x11_display_get_xdisplay (GdkDisplay *display)
 +{
-+  return NULL;
++  (void) display;
++  return vos_x11_display_cached ();
 +}
 +
 +void
@@ -1784,7 +1795,7 @@ Last-Update: 2026-12-21
 +  return NULL;
 +}
 +
-+unsigned long
++VOS_COMPAT unsigned long
 +gdk_x11_window_get_xid (GdkWindow *window)
 +{
 +  return 0;
@@ -1795,7 +1806,9 @@ Last-Update: 2026-12-21
 +                              guint32    timestamp)
 +{
 +}
++#endif /* !GDK_WINDOWING_X11 */
 +
++#ifndef GDK_WINDOWING_WAYLAND
 +/* --- GdkWaylandDisplay / GdkWaylandWindow ---------------------------- */
 +
 +GType
@@ -1815,9 +1828,106 @@ Last-Update: 2026-12-21
 +                                                 const gchar *startup_id)
 +{
 +}
++#endif /* !GDK_WINDOWING_WAYLAND */
++
++#ifndef GDK_WINDOWING_X11
++/* --- X11 utility entry points demanded by the store corpus ------------- */
++
++/* The four store apps this kit is built for reach five more gdk_x11_*
++ * entry points than the set above: libswt-pi3-gtk (Angry IP Scanner,
++ * Stegosuite, TuxGuitar) links gdk_x11_display_utf8_to_compound_text and
++ * gdk_x11_get_default_xdisplay, and JavaFX's libglassgtk3 (PDFsam) links
++ * gdk_x11_get_default_screen, gdk_x11_get_default_xdisplay,
++ * gdk_x11_screen_get_window_manager_name and gdk_x11_screen_lookup_visual.
++ * Each is reached only from code that already knows it is talking to an
++ * X11 display, which a V\OS window never is, so these satisfy the linker
++ * and hand back the empty result. */
++
++VOS_COMPAT gint        gdk_x11_get_default_screen (void);
++VOS_COMPAT void *      gdk_x11_get_default_xdisplay (void);
++VOS_COMPAT gboolean    gdk_x11_display_utf8_to_compound_text (GdkDisplay *display, const gchar *str, GdkAtom *encoding, gint *format, guchar **ctext, gint *length);
++VOS_COMPAT const char *gdk_x11_screen_get_window_manager_name (GdkScreen *screen);
++VOS_COMPAT GdkVisual * gdk_x11_screen_lookup_visual (GdkScreen *screen, unsigned long xvisualid);
++
++/* JavaFX (libglassgtk3) calls these unconditionally from
++ * rebuild_screens() and feeds the result straight into XInternAtom(),
++ * so returning NULL segfaults.  Hand back a real connection to the
++ * session's X endpoint instead; when there is none (DISPLAY unset or
++ * no server) the NULL result matches the old behaviour and only X11
++ * clients are affected. */
++static void *s_vos_x11_library;
++static void *s_vos_x11_display;
++
++static void *
++vos_x11_display_cached (void)
++{
++  if (s_vos_x11_display == NULL && s_vos_x11_library != (void *) 1)
++    {
++      if (s_vos_x11_library == NULL)
++        {
++          s_vos_x11_library = dlopen ("libX11.so.6", RTLD_LAZY | RTLD_GLOBAL);
++          if (s_vos_x11_library == NULL)
++            s_vos_x11_library = (void *) 1;
++        }
++      if (s_vos_x11_library != (void *) 1)
++        {
++          void *(*x_open_display) (const char *) =
++            (void *(*)(const char *)) dlsym (s_vos_x11_library, "XOpenDisplay");
++          if (x_open_display != NULL)
++            s_vos_x11_display = x_open_display (NULL);
++          if (s_vos_x11_display == NULL)
++            s_vos_x11_library = (void *) 1; /* no server; do not retry */
++        }
++    }
++  return s_vos_x11_display;
++}
++
++gint
++gdk_x11_get_default_screen (void)
++{
++  return 0;
++}
++
++void *
++gdk_x11_get_default_xdisplay (void)
++{
++  return vos_x11_display_cached ();
++}
++
++void
++gdk_x11_display_set_window_scale (GdkDisplay *display, int scale)
++{
++  (void) display;
++  (void) scale;
++}
++
++gboolean
++gdk_x11_display_utf8_to_compound_text (GdkDisplay *display,
++                                       const gchar *str,
++                                       GdkAtom     *encoding,
++                                       gint        *format,
++                                       guchar     **ctext,
++                                       gint        *length)
++{
++  return FALSE;
++}
++
++const char *
++gdk_x11_screen_get_window_manager_name (GdkScreen *screen)
++{
++  return "";
++}
++
++GdkVisual *
++gdk_x11_screen_lookup_visual (GdkScreen   *screen,
++                              unsigned long xvisualid)
++{
++  return NULL;
++}
++#endif /* !GDK_WINDOWING_X11 */
 --- a/gdk/vos/gdkvosprivate.h
 +++ b/gdk/vos/gdkvosprivate.h
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,238 @@
 +/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
 +
 +#ifndef _GDK_VOS_PRIVATE_H
@@ -1930,8 +2040,9 @@ Last-Update: 2026-12-21
 +  /* Backing store of a native window, in CAIRO_FORMAT_ARGB32. */
 +  cairo_surface_t *surface;
 +
-+  /* The native BWindow/BView pair, only set for toplevels. */
-+  GdkVosWindow *native;
++  /* The native surface, polled from the main loop through its fd. */
++  GdkVosSurface *native;
++  GSource *source;
 +
 +  char *title;
 +  guint dirty : 1;
@@ -2057,7 +2168,7 @@ Last-Update: 2026-12-21
 +#endif /* _GDK_VOS_PRIVATE_H */
 --- a/gdk/vos/gdkvoswindow.cpp
 +++ b/gdk/vos/gdkvoswindow.cpp
-@@ -0,0 +1,968 @@
+@@ -0,0 +1,672 @@
 +/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
 +
 +#include "gdkvoswindow.h"
@@ -2065,135 +2176,55 @@ Last-Update: 2026-12-21
 +#include <AppDefs.h>
 +#include <Application.h>
 +#include <Bitmap.h>
-+#include <Locker.h>
++#include <InterfaceDefs.h>
 +#include <Message.h>
 +#include <MimeType.h>
-+#include <ctype.h>
 +#include <Point.h>
 +#include <Rect.h>
 +#include <Screen.h>
-+#include <View.h>
-+#include <Window.h>
++#include <Surface.h>
 +
 +#include <OS.h>
++#include <ctype.h>
 +#include <stdio.h>
 +#include <string.h>
++#include <unistd.h>
++
++#include <new>
 +
 +
-+class VosGtkView : public BView {
-+public:
-+	VosGtkView(BRect frame, const char* name);
-+
-+	virtual void	Draw(BRect updateRect);
-+	virtual void	MouseDown(BPoint where);
-+	virtual void	MouseUp(BPoint where);
-+	virtual void	MouseMoved(BPoint where, uint32 code,
-+				const BMessage* dragMessage);
-+	virtual void	KeyDown(const char* bytes, int32 numBytes);
-+	virtual void	KeyUp(const char* bytes, int32 numBytes);
-+	virtual void	WindowActivated(bool active);
-+
-+			void	SetBitmap(BBitmap* bitmap);
-+			void	SetInputFunc(GdkVosInputFunc func,
-+				void* userData);
-+
-+		void	BeginDrag(int mode, int edge);
-+
-+private:
-+		void	HandleMouseDown(BMessage* message);
-+		void	HandleMouseUp(BMessage* message);
-+		void	HandleMouseMoved(BMessage* message,
-+					const BPoint& where);
-+		void	SendMouse(int type, const BPoint& where,
-+				uint32 buttons, uint32 modifiers);
-+		void	SendKey(int type, BMessage* message);
-+
-+	BBitmap*		fBitmap;
-+	GdkVosInputFunc	fInput;
-+	void*			fInputData;
-+	uint32			fButtons;
-+	int			fDragMode;
-+	int			fDragEdge;
-+	BPoint			fDragStart;
-+	BRect			fDragFrame;
++/* Every surface is read from the GTK main loop: its event port is turned
++ * into an fd, the GDK side polls it and calls gdk_vos_window_dispatch().
++ * No looper, no window thread and no lock are involved.
++ */
++struct _GdkVosSurface {
++	BPrivate::BSurface*	surface;
++	int			fd;
++	GdkVosInputFunc		input;
++	void*			inputData;
++	bool			popup;
++	bool			zoomed;
++	bool			minimized;
++	bool			pointerEvents;
++	BRect			restoreFrame;
++	int			dragMode;
++	int			dragEdge;
++	BPoint			dragStart;
++	BRect			dragFrame;
 +};
 +
 +
-+class VosGtkApp : public BApplication {
-+public:
-+	VosGtkApp(const char* signature, status_t* error)
-+		:
-+		BApplication(signature, error)
-+	{
-+	}
++// Decoration size, for zooming.
++static const float kBorder = 5;
++static const float kTab = 22;
 +
-+	virtual bool	QuitRequested();
-+};
-+
-+
-+class VosGtkWindow : public BWindow {
-+public:
-+	VosGtkWindow(BRect frame, const char* title, window_type type,
-+		uint32 flags);
-+
-+	virtual bool	QuitRequested();
-+	virtual void	MessageReceived(BMessage* message);
-+	virtual void	FrameMoved(BPoint newPosition);
-+	virtual void	FrameResized(float newWidth, float newHeight);
-+	virtual void	Zoom(BPoint origin, float width, float height);
-+	virtual void	Minimize(bool minimize);
-+
-+	void			SendState();
-+
-+	bool			fZoomed;
-+	bool			fMinimized;
-+	VosGtkView*		fView;
-+	GdkVosInputFunc	fInput;
-+	void*			fInputData;
-+};
-+
-+
-+struct _GdkVosWindow {
-+	VosGtkWindow*	window;
-+	VosGtkView*	view;
-+	BBitmap*	bitmap;
-+	int		width;
-+	int		height;
-+};
-+
-+
-+static BLocker sAppLock("gtk app");
-+static BLocker sReadyLock("gtk app ready");
-+static bool sAppReady = false;
-+static thread_id sAppLooperThread = -1;
-+
-+
-+static int32
-+_vos_app_task(void* data)
-+{
-+	BApplication* app = static_cast<BApplication*>(data);
-+
-+	app->Lock();
-+	sReadyLock.Lock();
-+	sAppReady = true;
-+	sReadyLock.Unlock();
-+	app->Run();
-+	return 0;
-+}
-+
-+
-+static bool
-+_vos_app_is_ready(void)
-+{
-+	if (!sReadyLock.Lock())
-+		return false;
-+	bool ready = sAppReady;
-+	sReadyLock.Unlock();
-+	return ready;
-+}
-+
-+
++static BApplication* sApp = NULL;
 +static char sSignature[128] = "";
++
++// Button state and pointer position are shared by every surface: the one
++// that sees a transition first reports it, the others see none.
++static uint32 sButtons = 0;
++static BPoint sPointer;
 +
 +
 +/* rgba is non-premultiplied R,G,B,A rows; size is 16 or 32. */
@@ -2226,66 +2257,38 @@ Last-Update: 2026-12-21
 +int
 +gdk_vos_ensure_app(void)
 +{
-+	if (!sAppLock.Lock())
++	if (be_app != NULL)
++		return 0;
++
++	/* One signature per program so Deskbar can show its own icon. */
++	char comm[64] = "app";
++	FILE* f = fopen("/proc/self/comm", "r");
++	if (f != NULL) {
++		if (fgets(comm, sizeof(comm), f) == NULL)
++			strcpy(comm, "app");
++		fclose(f);
++	}
++
++	char sig[128];
++	snprintf(sig, sizeof(sig), "application/x-vnd.gtk-");
++	size_t len = strlen(sig);
++	for (const char* c = comm; *c != '\0' && len < sizeof(sig) - 1; c++) {
++		if (isalnum((unsigned char)*c) || *c == '-' || *c == '_')
++			sig[len++] = tolower((unsigned char)*c);
++	}
++	sig[len] = '\0';
++	strncpy(sSignature, sig, sizeof(sSignature) - 1);
++
++	// Registered with the roster but never run: surfaces are polled from
++	// the toolkit loop.
++	sApp = new(std::nothrow) BApplication(sig);
++	if (sApp == NULL || sApp->InitCheck() != B_OK) {
++		fprintf(stderr, "GTKVOS: BApplication init failed\n");
++		delete sApp;
++		sApp = NULL;
 +		return -1;
-+
-+	if (be_app == NULL) {
-+		status_t err = B_OK;
-+		/* One signature per program so Deskbar can show its own icon. */
-+		char comm[64] = "app";
-+		FILE* f = fopen("/proc/self/comm", "r");
-+		if (f != NULL) {
-+			if (fgets(comm, sizeof(comm), f) == NULL)
-+				strcpy(comm, "app");
-+			fclose(f);
-+		}
-+		char sig[128];
-+		snprintf(sig, sizeof(sig), "application/x-vnd.gtk-");
-+		size_t len = strlen(sig);
-+		for (const char* c = comm; *c != '\0' && len < sizeof(sig) - 1; c++) {
-+			if (isalnum((unsigned char)*c) || *c == '-' || *c == '_')
-+				sig[len++] = tolower((unsigned char)*c);
-+		}
-+		sig[len] = '\0';
-+		strncpy(sSignature, sig, sizeof(sSignature) - 1);
-+		BApplication* app = new VosGtkApp(sig, &err);
-+		if (err != B_OK || app == NULL) {
-+			fprintf(stderr, "GTKVOS: BApplication init failed: %d (%s)\n",
-+				(int)err, strerror((int)err));
-+			delete app;
-+			sAppLock.Unlock();
-+			return -1;
-+		}
-+
-+		// The constructor left the app locked by this thread; Run() needs
-+		// the looper thread to own it.
-+		app->Unlock();
-+
-+		// GTK owns the main loop, the app looper gets a thread of its own.
-+		sAppLooperThread = spawn_thread(_vos_app_task, "gtk app looper",
-+			B_NORMAL_PRIORITY, app);
-+		if (sAppLooperThread < B_OK
-+			|| resume_thread(sAppLooperThread) != B_OK) {
-+			fprintf(stderr, "GTKVOS: cannot start the app looper\n");
-+			if (sAppLooperThread >= B_OK)
-+				kill_thread(sAppLooperThread);
-+			sAppLooperThread = -1;
-+			delete app;
-+			sAppLock.Unlock();
-+			return -1;
-+		}
 +	}
-+	sAppLock.Unlock();
-+
-+	// The app looper must be running before any window talks to it.
-+	for (int i = 0; i < 5000; i++) {
-+		if (_vos_app_is_ready())
-+			return 0;
-+		snooze(1000);
-+	}
-+
-+	fprintf(stderr, "GTKVOS: the app looper did not start\n");
-+	return -1;
++	return 0;
 +}
 +
 +
@@ -2306,420 +2309,7 @@ Last-Update: 2026-12-21
 +}
 +
 +
-+/* The view that took the press owns the release: with a pointer mask on
-+   it, a popup under the pointer would report a second, unmatched up. */
-+static VosGtkView* sPressView = NULL;
-+
-+
-+VosGtkView::VosGtkView(BRect frame, const char* name)
-+	:
-+	BView(frame, name, B_FOLLOW_ALL,
-+		B_WILL_DRAW | B_FULL_UPDATE_ON_RESIZE | B_NAVIGABLE),
-+	fBitmap(NULL),
-+	fInput(NULL),
-+	fInputData(NULL),
-+	fButtons(0),
-+	fDragMode(0),
-+	fDragEdge(0)
-+{
-+}
-+
-+
-+void
-+VosGtkView::SetBitmap(BBitmap* bitmap)
-+{
-+	fBitmap = bitmap;
-+}
-+
-+
-+void
-+VosGtkView::SetInputFunc(GdkVosInputFunc func, void* userData)
-+{
-+	fInput = func;
-+	fInputData = userData;
-+}
-+
-+
-+void
-+VosGtkView::Draw(BRect updateRect)
-+{
-+	if (fBitmap == NULL || fBitmap->Bits() == NULL) {
-+		SetHighColor(0, 0, 0);
-+		FillRect(Bounds());
-+		return;
-+	}
-+
-+	DrawBitmap(fBitmap, fBitmap->Bounds(), Bounds());
-+}
-+
-+
-+void
-+VosGtkView::SendMouse(int type, const BPoint& where, uint32 buttons,
-+	uint32 modifiers)
-+{
-+	if (fInput == NULL)
-+		return;
-+
-+	GdkVosInputEvent event;
-+	memset(&event, 0, sizeof(event));
-+	event.type = type;
-+	event.x = where.x;
-+	event.y = where.y;
-+	event.state = modifiers;
-+	event.buttons = buttons;
-+	event.button = 0;
-+	if ((buttons & B_PRIMARY_MOUSE_BUTTON) != 0
-+		&& (fButtons & B_PRIMARY_MOUSE_BUTTON) == 0)
-+		event.button = 1;
-+	else if ((buttons & B_TERTIARY_MOUSE_BUTTON) != 0
-+		&& (fButtons & B_TERTIARY_MOUSE_BUTTON) == 0)
-+		event.button = 2;
-+	else if ((buttons & B_SECONDARY_MOUSE_BUTTON) != 0
-+		&& (fButtons & B_SECONDARY_MOUSE_BUTTON) == 0)
-+		event.button = 3;
-+
-+	fInput(fInputData, &event);
-+}
-+
-+
-+void
-+VosGtkView::SendKey(int type, BMessage* message)
-+{
-+	if (fInput == NULL)
-+		return;
-+
-+	uint32 key = 0;
-+	uint32 character = 0;
-+	uint32 modifiers = 0;
-+	{ int32 v = 0; if (message->FindInt32("key", &v) == B_OK) key = (uint32)v; }
-+	{ int32 v = 0; if (message->FindInt32("raw_char", &v) == B_OK) character = (uint32)v; }
-+	{ int32 v = 0; if (message->FindInt32("modifiers", &v) == B_OK) modifiers = (uint32)v; }
-+
-+	GdkVosInputEvent event;
-+	memset(&event, 0, sizeof(event));
-+	event.type = type;
-+	event.keycode = key;
-+	event.keyval = character;
-+	event.modifiers = modifiers;
-+	fInput(fInputData, &event);
-+}
-+
-+
-+void
-+VosGtkView::HandleMouseDown(BMessage* message)
-+{
-+	MakeFocus(true);
-+	SetMouseEventMask(B_POINTER_EVENTS,
-+		B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
-+	sPressView = this;
-+
-+	uint32 buttons = 0;
-+	uint32 modifiers = 0;
-+	{ int32 v = 0; if (message->FindInt32("buttons", &v) == B_OK) buttons = (uint32)v; }
-+	{ int32 v = 0; if (message->FindInt32("modifiers", &v) == B_OK) modifiers = (uint32)v; }
-+
-+	BPoint where;
-+	message->FindPoint("where", &where);
-+
-+	SendMouse(GDK_VOS_INPUT_BUTTON_PRESS, where, buttons, modifiers);
-+	fButtons = buttons;
-+}
-+
-+
-+void
-+VosGtkView::HandleMouseUp(BMessage* message)
-+{
-+	if (sPressView != NULL && sPressView != this)
-+		return;
-+	sPressView = NULL;
-+
-+	uint32 buttons = 0;
-+	uint32 modifiers = 0;
-+	{ int32 v = 0; if (message->FindInt32("buttons", &v) == B_OK) buttons = (uint32)v; }
-+	{ int32 v = 0; if (message->FindInt32("modifiers", &v) == B_OK) modifiers = (uint32)v; }
-+
-+	BPoint where;
-+	message->FindPoint("where", &where);
-+
-+	uint32 released = fButtons & ~buttons;
-+	fButtons = buttons;
-+	fDragMode = 0;
-+	if (released == 0)
-+		return;
-+
-+	// Report the button that went up, derived from the mask delta.
-+	GdkVosInputEvent event;
-+	memset(&event, 0, sizeof(event));
-+	event.type = GDK_VOS_INPUT_BUTTON_RELEASE;
-+	event.x = where.x;
-+	event.y = where.y;
-+	event.state = modifiers;
-+	event.buttons = buttons;
-+	if (released & B_PRIMARY_MOUSE_BUTTON)
-+		event.button = 1;
-+	else if (released & B_TERTIARY_MOUSE_BUTTON)
-+		event.button = 2;
-+	else if (released & B_SECONDARY_MOUSE_BUTTON)
-+		event.button = 3;
-+
-+	if (fInput != NULL)
-+		fInput(fInputData, &event);
-+}
-+
-+
-+void
-+VosGtkView::HandleMouseMoved(BMessage* message,
-+	const BPoint& where)
-+{
-+	uint32 buttons = 0;
-+	uint32 modifiers = 0;
-+	{ int32 v = 0; if (message->FindInt32("buttons", &v) == B_OK) buttons = (uint32)v; }
-+	{ int32 v = 0; if (message->FindInt32("modifiers", &v) == B_OK) modifiers = (uint32)v; }
-+
-+	if (fDragMode != 0) {
-+		if ((buttons & B_PRIMARY_MOUSE_BUTTON) == 0) {
-+			fDragMode = 0;
-+			return;
-+		}
-+		BPoint now = ConvertToScreen(where);
-+		float dx = now.x - fDragStart.x;
-+		float dy = now.y - fDragStart.y;
-+		BRect f = fDragFrame;
-+		if (fDragMode == 1) {
-+			Window()->MoveTo(f.left + dx, f.top + dy);
-+		} else {
-+			// GdkWindowEdge: NW N NE W E SW S SE
-+			int e = fDragEdge;
-+			if (e == 0 || e == 3 || e == 5)
-+				f.left += dx;
-+			if (e == 2 || e == 4 || e == 7)
-+				f.right += dx;
-+			if (e == 0 || e == 1 || e == 2)
-+				f.top += dy;
-+			if (e == 5 || e == 6 || e == 7)
-+				f.bottom += dy;
-+			if (f.Width() < 50)
-+				f.left = f.right - 50;
-+			if (f.Height() < 30)
-+				f.top = f.bottom - 30;
-+			Window()->MoveTo(f.left, f.top);
-+			Window()->ResizeTo(f.Width(), f.Height());
-+		}
-+		return;
-+	}
-+
-+	SendMouse(GDK_VOS_INPUT_MOTION, where, buttons, modifiers);
-+}
-+
-+
-+void
-+VosGtkView::MouseDown(BPoint where)
-+{
-+	BMessage* message = Window()->CurrentMessage();
-+	if (message != NULL)
-+		HandleMouseDown(message);
-+}
-+
-+
-+void
-+VosGtkView::MouseUp(BPoint where)
-+{
-+	BMessage* message = Window()->CurrentMessage();
-+	if (message != NULL)
-+		HandleMouseUp(message);
-+}
-+
-+
-+void
-+VosGtkView::MouseMoved(BPoint where, uint32 code, const BMessage* dragMessage)
-+{
-+	BMessage* message = Window()->CurrentMessage();
-+	if (message != NULL)
-+		HandleMouseMoved(message, where);
-+}
-+
-+
-+void
-+VosGtkView::KeyDown(const char* bytes, int32 numBytes)
-+{
-+	BMessage* message = Window()->CurrentMessage();
-+	if (message != NULL)
-+		SendKey(GDK_VOS_INPUT_KEY_PRESS, message);
-+}
-+
-+
-+void
-+VosGtkView::KeyUp(const char* bytes, int32 numBytes)
-+{
-+	BMessage* message = Window()->CurrentMessage();
-+	if (message != NULL)
-+		SendKey(GDK_VOS_INPUT_KEY_RELEASE, message);
-+}
-+
-+
-+void
-+VosGtkView::WindowActivated(bool active)
-+{
-+	if (fInput == NULL)
-+		return;
-+
-+	GdkVosInputEvent event;
-+	memset(&event, 0, sizeof(event));
-+	event.type = active ? GDK_VOS_INPUT_FOCUS_IN : GDK_VOS_INPUT_FOCUS_OUT;
-+	fInput(fInputData, &event);
-+}
-+
-+
-+void
-+VosGtkView::BeginDrag(int mode, int edge)
-+{
-+	// Caller holds the window lock; the drag follows the pointer until the
-+	// button goes up.
-+	BPoint where;
-+	uint32 buttons;
-+	GetMouse(&where, &buttons, false);
-+	if ((buttons & B_PRIMARY_MOUSE_BUTTON) == 0)
-+		return;
-+
-+	fDragStart = ConvertToScreen(where);
-+	fDragFrame = Window()->Frame();
-+	fDragEdge = edge;
-+	fDragMode = mode;
-+	SetMouseEventMask(B_POINTER_EVENTS, B_NO_POINTER_HISTORY);
-+}
-+
-+
-+bool
-+VosGtkApp::QuitRequested()
-+{
-+	// Ask GTK to close every toplevel; it decides when the process ends.
-+	bool any = false;
-+	for (int32 i = CountWindows() - 1; i >= 0; i--) {
-+		VosGtkWindow* window = dynamic_cast<VosGtkWindow*>(WindowAt(i));
-+		if (window != NULL && window->fInput != NULL) {
-+			GdkVosInputEvent event;
-+			memset(&event, 0, sizeof(event));
-+			event.type = GDK_VOS_INPUT_DELETE;
-+			window->fInput(window->fInputData, &event);
-+			any = true;
-+		}
-+	}
-+	return !any;
-+}
-+VosGtkWindow::VosGtkWindow(BRect frame, const char* title,
-+	window_type type, uint32 flags)
-+	:
-+	BWindow(frame, title, type, flags, B_ALL_WORKSPACES),
-+	fInput(NULL),
-+	fInputData(NULL),
-+	fZoomed(false),
-+	fMinimized(false)
-+{
-+	fView = new VosGtkView(Bounds(), "gtk-drawing-area");
-+	AddChild(fView);
-+	fView->MakeFocus(true);
-+}
-+
-+
-+bool
-+VosGtkWindow::QuitRequested()
-+{
-+	// GTK owns the lifetime: ask it to delete the toplevel first, a
-+	// real destroy comes back through gdk_vos_window_destroy().
-+	if (fInput != NULL) {
-+		GdkVosInputEvent event;
-+		memset(&event, 0, sizeof(event));
-+		event.type = GDK_VOS_INPUT_DELETE;
-+		fInput(fInputData, &event);
-+	}
-+	return false;
-+}
-+
-+
-+void
-+VosGtkWindow::SendState()
-+{
-+	if (fInput == NULL)
-+		return;
-+
-+	GdkVosInputEvent event;
-+	memset(&event, 0, sizeof(event));
-+	event.type = GDK_VOS_INPUT_STATE;
-+	event.state = (fZoomed ? 1 : 0) | (fMinimized ? 2 : 0);
-+	fInput(fInputData, &event);
-+}
-+
-+
-+void
-+VosGtkWindow::Zoom(BPoint origin, float width, float height)
-+{
-+	BWindow::Zoom(origin, width, height);
-+	fZoomed = !fZoomed;
-+	SendState();
-+}
-+
-+
-+void
-+VosGtkWindow::Minimize(bool minimize)
-+{
-+	BWindow::Minimize(minimize);
-+	fMinimized = minimize;
-+	SendState();
-+}
-+
-+
-+void
-+VosGtkWindow::MessageReceived(BMessage* message)
-+{
-+	BWindow::MessageReceived(message);
-+}
-+
-+
-+/* The frame is what the decorator reports, and that is the size GDK
-+ * works with: the content view is inset by the border and the tab.
-+ * Both hooks can run on the window thread, the GDK side marshals.
-+ */
-+void
-+VosGtkWindow::FrameMoved(BPoint newPosition)
-+{
-+	BWindow::FrameMoved(newPosition);
-+
-+	if (fInput == NULL)
-+		return;
-+
-+	BRect frame = Frame();
-+	GdkVosInputEvent event;
-+	memset(&event, 0, sizeof(event));
-+	event.type = GDK_VOS_INPUT_CONFIGURE;
-+	event.x = frame.left;
-+	event.y = frame.top;
-+	event.width = (int)frame.Width() + 1;
-+	event.height = (int)frame.Height() + 1;
-+	fInput(fInputData, &event);
-+}
-+
-+
-+void
-+VosGtkWindow::FrameResized(float newWidth, float newHeight)
-+{
-+	BWindow::FrameResized(newWidth, newHeight);
-+
-+	if (fInput == NULL)
-+		return;
-+
-+	BRect frame = Frame();
-+	GdkVosInputEvent event;
-+	memset(&event, 0, sizeof(event));
-+	event.type = GDK_VOS_INPUT_CONFIGURE;
-+	event.x = frame.left;
-+	event.y = frame.top;
-+	event.width = (int)frame.Width() + 1;
-+	event.height = (int)frame.Height() + 1;
-+	fInput(fInputData, &event);
-+}
-+
-+
-+GdkVosWindow*
++GdkVosSurface*
 +gdk_vos_window_new(int x, int y, int width, int height, const char* title,
 +	int popup)
 +{
@@ -2731,7 +2321,9 @@ Last-Update: 2026-12-21
 +	if (height < 1)
 +		height = 1;
 +
-+	window_type type = popup ? B_BORDERED_WINDOW : B_TITLED_WINDOW;
++	window_look look = popup ? B_NO_BORDER_WINDOW_LOOK : B_TITLED_WINDOW_LOOK;
++	window_feel feel = popup ? B_FLOATING_ALL_WINDOW_FEEL
++		: B_NORMAL_WINDOW_FEEL;
 +	uint32 flags = popup ? (B_NOT_RESIZABLE | B_AVOID_FOCUS) : 0;
 +
 +	/* GTK leaves new toplevels at the origin: centre them. */
@@ -2746,90 +2338,368 @@ Last-Update: 2026-12-21
 +	}
 +
 +	BRect frame(x, y, x + width - 1, y + height - 1);
-+	VosGtkWindow* window = new VosGtkWindow(frame,
-+		title != NULL ? title : "GTK", type, flags);
-+	if (popup) {
-+		window->SetLook(B_NO_BORDER_WINDOW_LOOK);
-+		window->SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
++	BPrivate::BSurface* surface = new(std::nothrow) BPrivate::BSurface(frame,
++		title != NULL ? title : "GTK", look, feel, flags);
++	if (surface == NULL || surface->InitCheck() != B_OK) {
++		fprintf(stderr, "GTKVOS: cannot create a surface\n");
++		delete surface;
++		return NULL;
 +	}
 +
-+	/* Run the looper now so a window that is never shown still answers
-+	   scripting and can be quit. */
-+	window->Run();
++	GdkVosSurface* window = new GdkVosSurface;
++	window->surface = surface;
++	window->fd = port_to_fd(surface->EventPort());
++	window->input = NULL;
++	window->inputData = NULL;
++	window->popup = popup != 0;
++	window->zoomed = false;
++	window->minimized = false;
++	window->pointerEvents = false;
++	window->dragMode = 0;
++	window->dragEdge = 0;
++	return window;
++}
 +
-+	GdkVosWindow* impl = new GdkVosWindow;
-+	impl->window = window;
-+	impl->view = window->fView;
-+	impl->bitmap = NULL;
-+	impl->width = 0;
-+	impl->height = 0;
-+	return impl;
++
++int
++gdk_vos_window_fd(GdkVosSurface* window)
++{
++	return window != NULL ? window->fd : -1;
 +}
 +
 +
 +void
-+gdk_vos_window_set_input_func(GdkVosWindow* window, GdkVosInputFunc func,
++gdk_vos_window_set_input_func(GdkVosSurface* window, GdkVosInputFunc func,
 +	void* user_data)
 +{
-+	if (window == NULL || window->window == NULL)
++	if (window == NULL)
 +		return;
 +
-+	window->window->fInput = func;
-+	window->window->fInputData = user_data;
-+	window->view->SetInputFunc(func, user_data);
++	window->input = func;
++	window->inputData = user_data;
++}
++
++
++static void
++_send(GdkVosSurface* window, const GdkVosInputEvent& event)
++{
++	if (window->input != NULL)
++		window->input(window->inputData, &event);
++}
++
++
++static void
++_send_state(GdkVosSurface* window)
++{
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.type = GDK_VOS_INPUT_STATE;
++	event.state = (window->zoomed ? 1 : 0) | (window->minimized ? 2 : 0);
++	_send(window, event);
++}
++
++
++static void
++_send_configure(GdkVosSurface* window)
++{
++	BRect frame = window->surface->Frame();
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.type = GDK_VOS_INPUT_CONFIGURE;
++	event.x = frame.left;
++	event.y = frame.top;
++	event.width = (int)frame.Width() + 1;
++	event.height = (int)frame.Height() + 1;
++	_send(window, event);
++}
++
++
++static void
++_zoom(GdkVosSurface* window)
++{
++	BPrivate::BSurface* surface = window->surface;
++	if (window->zoomed) {
++		surface->MoveTo(window->restoreFrame.LeftTop());
++		surface->ResizeTo(window->restoreFrame.Width(),
++			window->restoreFrame.Height());
++		window->zoomed = false;
++	} else {
++		window->restoreFrame = surface->Frame();
++		BRect screen = BScreen().Frame();
++		surface->MoveTo(BPoint(screen.left + kBorder, screen.top + kTab));
++		surface->ResizeTo(screen.Width() - 2 * kBorder,
++			screen.Height() - kTab - kBorder);
++		window->zoomed = true;
++	}
++	_send_state(window);
++}
++
++
++static BPoint
++_local_where(GdkVosSurface* window, BMessage& message, BPoint* screenWhere)
++{
++	BPoint where;
++	BPoint origin = window->surface->Frame().LeftTop();
++	if (message.FindPoint("be:view_where", &where) == B_OK) {
++		*screenWhere = where + origin;
++		return where;
++	}
++	if (message.FindPoint("screen_where", screenWhere) != B_OK
++		&& message.FindPoint("where", screenWhere) != B_OK) {
++		*screenWhere = sPointer;
++	}
++	return *screenWhere - origin;
++}
++
++
++static int
++_button_number(uint32 mask)
++{
++	if (mask & B_PRIMARY_MOUSE_BUTTON)
++		return 1;
++	if (mask & B_TERTIARY_MOUSE_BUTTON)
++		return 2;
++	if (mask & B_SECONDARY_MOUSE_BUTTON)
++		return 3;
++	return 0;
++}
++
++
++static void
++_drag(GdkVosSurface* window, const BPoint& screenWhere)
++{
++	float dx = screenWhere.x - window->dragStart.x;
++	float dy = screenWhere.y - window->dragStart.y;
++	BRect f = window->dragFrame;
++	if (window->dragMode == 1) {
++		window->surface->MoveTo(BPoint(f.left + dx, f.top + dy));
++		return;
++	}
++
++	// GdkWindowEdge: NW N NE W E SW S SE
++	int e = window->dragEdge;
++	if (e == 0 || e == 3 || e == 5)
++		f.left += dx;
++	if (e == 2 || e == 4 || e == 7)
++		f.right += dx;
++	if (e == 0 || e == 1 || e == 2)
++		f.top += dy;
++	if (e == 5 || e == 6 || e == 7)
++		f.bottom += dy;
++	if (f.Width() < 50)
++		f.left = f.right - 50;
++	if (f.Height() < 30)
++		f.top = f.bottom - 30;
++	window->surface->MoveTo(f.LeftTop());
++	window->surface->ResizeTo(f.Width(), f.Height());
++}
++
++
++static void
++_handle_mouse(GdkVosSurface* window, BMessage& message)
++{
++	BPoint screenWhere;
++	BPoint where = _local_where(window, message, &screenWhere);
++	sPointer = screenWhere;
++
++	int32 value = 0;
++	uint32 buttons = 0;
++	uint32 modifiers = 0;
++	if (message.FindInt32("buttons", &value) == B_OK)
++		buttons = (uint32)value;
++	if (message.FindInt32("modifiers", &value) == B_OK)
++		modifiers = (uint32)value;
++
++	if (window->dragMode != 0) {
++		if ((buttons & B_PRIMARY_MOUSE_BUTTON) == 0) {
++			window->dragMode = 0;
++			sButtons = buttons;
++		} else
++			_drag(window, screenWhere);
++		return;
++	}
++
++	uint32 pressed = buttons & ~sButtons;
++	uint32 released = sButtons & ~buttons;
++	sButtons = buttons;
++
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.x = where.x;
++	event.y = where.y;
++	event.state = modifiers;
++	event.buttons = buttons;
++
++	if (pressed != 0) {
++		if (!window->pointerEvents) {
++			// The press owner keeps the pointer until the button goes up.
++			window->surface->SetEventMask(B_POINTER_EVENTS,
++				B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
++			window->pointerEvents = true;
++		}
++		event.type = GDK_VOS_INPUT_BUTTON_PRESS;
++		event.button = _button_number(pressed);
++		_send(window, event);
++	}
++
++	if (released != 0) {
++		event.type = GDK_VOS_INPUT_BUTTON_RELEASE;
++		event.button = _button_number(released);
++		_send(window, event);
++	}
++
++	if (buttons == 0 && window->pointerEvents) {
++		window->surface->SetEventMask(0, 0);
++		window->pointerEvents = false;
++	}
++
++	if (message.what == B_MOUSE_MOVED && pressed == 0 && released == 0) {
++		event.type = GDK_VOS_INPUT_MOTION;
++		event.button = 0;
++		_send(window, event);
++	}
++}
++
++
++static void
++_handle_key(GdkVosSurface* window, BMessage& message, bool down)
++{
++	int32 key = 0;
++	int32 evdev = 0;
++	int32 raw = 0;
++	int32 modifiers = 0;
++	message.FindInt32("key", &key);
++	if (message.FindInt32("be:evdev_code", &evdev) != B_OK)
++		evdev = key;
++	message.FindInt32("raw_char", &raw);
++	message.FindInt32("modifiers", &modifiers);
++
++	const char* bytes = NULL;
++	if (message.FindString("bytes", &bytes) == B_OK && bytes != NULL
++		&& (unsigned char)bytes[0] >= 0x20 && (unsigned char)bytes[0] < 0x80
++		&& (unsigned char)bytes[0] != 0x7f) {
++		raw = (unsigned char)bytes[0];
++	}
++
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.type = down ? GDK_VOS_INPUT_KEY_PRESS : GDK_VOS_INPUT_KEY_RELEASE;
++	event.keycode = (unsigned int)evdev;
++	event.keyval = (unsigned int)raw;
++	event.modifiers = (unsigned int)modifiers;
++	_send(window, event);
 +}
 +
 +
 +void
-+gdk_vos_window_show(GdkVosWindow* window)
++gdk_vos_window_dispatch(GdkVosSurface* window)
 +{
-+	if (window == NULL || window->window == NULL)
++	if (window == NULL || window->surface == NULL)
 +		return;
 +
-+	window->window->Show();
-+}
++	BMessage message;
++	while (window->surface != NULL
++		&& window->surface->NextEvent(&message, 0) == B_OK) {
++		switch (message.what) {
++			case B_MOUSE_MOVED:
++			case B_MOUSE_DOWN:
++			case B_MOUSE_UP:
++				_handle_mouse(window, message);
++				break;
 +
++			case B_KEY_DOWN:
++			case B_UNMAPPED_KEY_DOWN:
++				_handle_key(window, message, true);
++				break;
 +
-+void
-+gdk_vos_window_hide(GdkVosWindow* window)
-+{
-+	if (window == NULL || window->window == NULL)
-+		return;
++			case B_KEY_UP:
++			case B_UNMAPPED_KEY_UP:
++				_handle_key(window, message, false);
++				break;
 +
-+	window->window->Hide();
-+}
++			case B_WINDOW_ACTIVATED:
++			{
++				GdkVosInputEvent event;
++				memset(&event, 0, sizeof(event));
++				event.type = message.GetBool("active", false)
++					? GDK_VOS_INPUT_FOCUS_IN : GDK_VOS_INPUT_FOCUS_OUT;
++				_send(window, event);
++				break;
++			}
 +
++			case B_WINDOW_MOVED:
++			case B_WINDOW_RESIZED:
++				_send_configure(window);
++				break;
 +
-+void
-+gdk_vos_window_set_title(GdkVosWindow* window, const char* title)
-+{
-+	if (window == NULL || window->window == NULL || title == NULL)
-+		return;
++			case B_QUIT_REQUESTED:
++			{
++				GdkVosInputEvent event;
++				memset(&event, 0, sizeof(event));
++				event.type = GDK_VOS_INPUT_DELETE;
++				_send(window, event);
++				break;
++			}
 +
-+	if (window->window->Lock()) {
-+		window->window->SetTitle(title);
-+		window->window->Unlock();
++			case B_MINIMIZE:
++			{
++				bool minimize;
++				if (message.FindBool("minimize", &minimize) == B_OK) {
++					window->surface->Minimize(minimize);
++					window->minimized = minimize;
++					_send_state(window);
++				}
++				break;
++			}
++
++			case B_ZOOM:
++				_zoom(window);
++				break;
++
++			default:
++				break;
++		}
++		message.MakeEmpty();
 +	}
 +}
 +
 +
 +void
-+gdk_vos_window_move(GdkVosWindow* window, int x, int y)
++gdk_vos_window_show(GdkVosSurface* window)
 +{
-+	if (window == NULL || window->window == NULL)
-+		return;
-+
-+	if (window->window->Lock()) {
-+		window->window->MoveTo((float)x, (float)y);
-+		window->window->Unlock();
-+	}
++	if (window != NULL)
++		window->surface->Show();
 +}
 +
 +
 +void
-+gdk_vos_window_resize(GdkVosWindow* window, int width, int height)
++gdk_vos_window_hide(GdkVosSurface* window)
 +{
-+	if (window == NULL || window->window == NULL)
++	if (window != NULL)
++		window->surface->Hide();
++}
++
++
++void
++gdk_vos_window_set_title(GdkVosSurface* window, const char* title)
++{
++	if (window != NULL && title != NULL)
++		window->surface->SetTitle(title);
++}
++
++
++void
++gdk_vos_window_move(GdkVosSurface* window, int x, int y)
++{
++	if (window != NULL)
++		window->surface->MoveTo(BPoint((float)x, (float)y));
++}
++
++
++void
++gdk_vos_window_resize(GdkVosSurface* window, int width, int height)
++{
++	if (window == NULL)
 +		return;
 +
 +	if (width < 1)
@@ -2837,67 +2707,44 @@ Last-Update: 2026-12-21
 +	if (height < 1)
 +		height = 1;
 +
-+	if (window->window->Lock()) {
-+		/* BRect is inclusive: ResizeTo(n) produces n+1 pixels. */
-+		window->window->ResizeTo((float)(width - 1),
-+			(float)(height - 1));
-+		window->window->Unlock();
-+	}
++	/* BRect is inclusive: ResizeTo(n) produces n+1 pixels. */
++	window->surface->ResizeTo((float)(width - 1), (float)(height - 1));
 +}
 +
 +
 +void
-+gdk_vos_window_present(GdkVosWindow* window, const uint8_t* bgra,
-+	int stride, int width, int height)
++gdk_vos_window_present(GdkVosSurface* window, const uint8_t* bgra, int stride,
++	int width, int height)
 +{
-+	if (window == NULL || window->window == NULL || bgra == NULL)
++	if (window == NULL || bgra == NULL || width < 1 || height < 1)
 +		return;
 +
-+	if (width < 1 || height < 1)
++	BBitmap* buffer = window->surface->Buffer();
++	if (buffer == NULL || buffer->Bits() == NULL)
 +		return;
 +
-+	if (!window->window->Lock())
-+		return;
++	int bufferWidth = buffer->Bounds().IntegerWidth() + 1;
++	int bufferHeight = buffer->Bounds().IntegerHeight() + 1;
++	int columns = width < bufferWidth ? width : bufferWidth;
++	int rows = height < bufferHeight ? height : bufferHeight;
 +
-+	if (window->bitmap == NULL || window->width != width
-+		|| window->height != height) {
-+		delete window->bitmap;
-+		window->bitmap = new BBitmap(
-+			BRect(0, 0, width - 1, height - 1), B_RGBA32);
-+		window->width = width;
-+		window->height = height;
-+		window->view->SetBitmap(window->bitmap);
-+	}
++	uint8_t* dst = static_cast<uint8_t*>(buffer->Bits());
++	int dstStride = buffer->BytesPerRow();
++	for (int row = 0; row < rows; row++)
++		memcpy(dst + row * dstStride, bgra + row * stride, columns * 4);
 +
-+	if (window->bitmap != NULL && window->bitmap->Bits() != NULL) {
-+		uint8_t* dst = static_cast<uint8_t*>(window->bitmap->Bits());
-+		int dst_stride = window->bitmap->BytesPerRow();
-+		int row_bytes = width * 4;
-+
-+		if (row_bytes > dst_stride)
-+			row_bytes = dst_stride;
-+
-+		for (int row = 0; row < height; row++)
-+			memcpy(dst + row * dst_stride, bgra + row * stride,
-+				row_bytes);
-+	}
-+
-+	window->view->Invalidate(window->view->Bounds());
-+	window->window->Unlock();
++	window->surface->Present(BRect(0, 0, columns - 1, rows - 1));
 +}
 +
 +
 +void
-+gdk_vos_window_frame(GdkVosWindow* window, int* x, int* y, int* width,
++gdk_vos_window_frame(GdkVosSurface* window, int* x, int* y, int* width,
 +	int* height)
 +{
-+	if (window == NULL || window->window == NULL)
++	if (window == NULL)
 +		return;
 +
-+	if (!window->window->Lock())
-+		return;
-+
-+	BRect frame = window->window->Frame();
++	BRect frame = window->surface->Frame();
 +	if (x != NULL)
 +		*x = (int)frame.left;
 +	if (y != NULL)
@@ -2906,129 +2753,97 @@ Last-Update: 2026-12-21
 +		*width = (int)frame.Width() + 1;
 +	if (height != NULL)
 +		*height = (int)frame.Height() + 1;
-+
-+	window->window->Unlock();
 +}
 +
 +
 +void
-+gdk_vos_window_focus(GdkVosWindow* window)
++gdk_vos_window_focus(GdkVosSurface* window)
 +{
-+	if (window == NULL || window->window == NULL)
-+		return;
-+
-+	if (window->window->Lock()) {
-+		window->window->Activate();
-+		window->window->Unlock();
-+	}
++	if (window != NULL)
++		window->surface->Activate();
 +}
 +
 +
 +void
-+gdk_vos_window_begin_drag(GdkVosWindow* window, int mode, int edge)
++gdk_vos_window_set_look(GdkVosSurface* window, int bordered)
 +{
-+	if (window == NULL || window->window == NULL)
-+		return;
-+
-+	if (window->window->Lock()) {
-+		window->view->BeginDrag(mode, edge);
-+		window->window->Unlock();
-+	}
-+}
-+
-+
-+void
-+gdk_vos_window_set_look(GdkVosWindow* window, int bordered)
-+{
-+	if (window == NULL || window->window == NULL)
-+		return;
-+
-+	if (window->window->Lock()) {
-+		window->window->SetLook(bordered ? B_TITLED_WINDOW_LOOK
++	if (window != NULL) {
++		window->surface->SetLook(bordered ? B_TITLED_WINDOW_LOOK
 +			: B_NO_BORDER_WINDOW_LOOK);
-+		window->window->Unlock();
 +	}
 +}
 +
 +
 +void
-+gdk_vos_window_set_limits(GdkVosWindow* window, int minW, int minH, int maxW,
++gdk_vos_window_set_limits(GdkVosSurface* window, int minW, int minH, int maxW,
 +	int maxH)
-+{
-+	if (window == NULL || window->window == NULL)
-+		return;
-+
-+	if (window->window->Lock()) {
-+		window->window->SetSizeLimits(minW, maxW, minH, maxH);
-+		uint32 flags = window->window->Flags();
-+		if (minW == maxW && minH == maxH)
-+			flags |= B_NOT_RESIZABLE | B_NOT_ZOOMABLE;
-+		else
-+			flags &= ~(B_NOT_RESIZABLE | B_NOT_ZOOMABLE);
-+		window->window->SetFlags(flags);
-+		window->window->Unlock();
-+	}
-+}
-+
-+
-+void
-+gdk_vos_window_zoom(GdkVosWindow* window, int zoomed)
-+{
-+	if (window == NULL || window->window == NULL)
-+		return;
-+
-+	if (window->window->Lock()) {
-+		if ((zoomed != 0) != window->window->fZoomed)
-+			window->window->BWindow::Zoom();
-+		window->window->Unlock();
-+	}
-+}
-+
-+
-+void
-+gdk_vos_window_minimize(GdkVosWindow* window, int minimized)
-+{
-+	if (window == NULL || window->window == NULL)
-+		return;
-+
-+	if (window->window->Lock()) {
-+		window->window->Minimize(minimized != 0);
-+		window->window->Unlock();
-+	}
-+}
-+
-+
-+void
-+gdk_vos_window_destroy(GdkVosWindow* window)
 +{
 +	if (window == NULL)
 +		return;
 +
-+	if (window->window != NULL) {
-+		VosGtkWindow* native = window->window;
-+		bool locked = native->Lock();
++	window->surface->SetSizeLimits(minW, maxW, minH, maxH);
++	uint32 flags = window->popup ? (B_NOT_RESIZABLE | B_AVOID_FOCUS) : 0;
++	if (minW == maxW && minH == maxH)
++		flags |= B_NOT_RESIZABLE | B_NOT_ZOOMABLE;
++	window->surface->SetFlags(flags);
++}
 +
-+		// With the window locked no hook is running: drop the GTK
-+		// callbacks and the bitmap the view draws from before the
-+		// window goes away.
-+		if (locked) {
-+			native->fInput = NULL;
-+			native->fInputData = NULL;
-+			window->view->SetInputFunc(NULL, NULL);
-+			window->view->SetBitmap(NULL);
-+			delete window->bitmap;
-+			window->bitmap = NULL;
-+		}
 +
-+		// Quit() hides the window and drops it on its own thread.
-+		native->Quit();
++void
++gdk_vos_window_zoom(GdkVosSurface* window, int zoomed)
++{
++	if (window != NULL && (zoomed != 0) != window->zoomed)
++		_zoom(window);
++}
++
++
++void
++gdk_vos_window_minimize(GdkVosSurface* window, int minimized)
++{
++	if (window == NULL)
++		return;
++
++	window->surface->Minimize(minimized != 0);
++	window->minimized = minimized != 0;
++	_send_state(window);
++}
++
++
++void
++gdk_vos_window_begin_drag(GdkVosSurface* window, int mode, int edge)
++{
++	if (window == NULL || (sButtons & B_PRIMARY_MOUSE_BUTTON) == 0)
++		return;
++
++	window->dragStart = sPointer;
++	window->dragFrame = window->surface->Frame();
++	window->dragEdge = edge;
++	window->dragMode = mode;
++	if (!window->pointerEvents) {
++		window->surface->SetEventMask(B_POINTER_EVENTS,
++			B_LOCK_WINDOW_FOCUS | B_NO_POINTER_HISTORY);
++		window->pointerEvents = true;
 +	}
++}
 +
++
++void
++gdk_vos_window_destroy(GdkVosSurface* window)
++{
++	if (window == NULL)
++		return;
++
++	window->input = NULL;
++	window->inputData = NULL;
++	if (window->fd >= 0)
++		close(window->fd);
++	delete window->surface;
++	window->surface = NULL;
 +	delete window;
 +}
 --- a/gdk/vos/gdkvoswindow.h
 +++ b/gdk/vos/gdkvoswindow.h
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,84 @@
 +/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
 +
 +#ifndef _GDK_VOS_WINDOW_H
@@ -3040,9 +2855,9 @@ Last-Update: 2026-12-21
 +extern "C" {
 +#endif
 +
-+typedef struct _GdkVosWindow GdkVosWindow;
++typedef struct _GdkVosSurface GdkVosSurface;
 +
-+/* Input events pushed from the BWindow looper thread. All coordinates are
++/* Input events read from the surface port by gdk_vos_window_dispatch(). All coordinates are
 + * view-local pixels; the modifiers stay raw so the GDK side can map them.
 + */
 +enum {
@@ -3083,27 +2898,30 @@ Last-Update: 2026-12-21
 +/* Screen frame of the default screen, in pixels. */
 +void gdk_vos_screen_frame (int *x, int *y, int *width, int *height);
 +
-+GdkVosWindow * gdk_vos_window_new (int x, int y, int width, int height,
++GdkVosSurface * gdk_vos_window_new (int x, int y, int width, int height,
 +				   const char *title, int popup);
-+void gdk_vos_window_set_input_func (GdkVosWindow *window,
++/* The pollable fd of the surface event port, and the call that drains it. */
++int gdk_vos_window_fd (GdkVosSurface *window);
++void gdk_vos_window_dispatch (GdkVosSurface *window);
++void gdk_vos_window_set_input_func (GdkVosSurface *window,
 +				    GdkVosInputFunc func, void *user_data);
-+void gdk_vos_window_show (GdkVosWindow *window);
-+void gdk_vos_window_hide (GdkVosWindow *window);
-+void gdk_vos_window_set_title (GdkVosWindow *window, const char *title);
-+void gdk_vos_window_move (GdkVosWindow *window, int x, int y);
-+void gdk_vos_window_resize (GdkVosWindow *window, int width, int height);
-+void gdk_vos_window_present (GdkVosWindow *window, const uint8_t *bgra,
++void gdk_vos_window_show (GdkVosSurface *window);
++void gdk_vos_window_hide (GdkVosSurface *window);
++void gdk_vos_window_set_title (GdkVosSurface *window, const char *title);
++void gdk_vos_window_move (GdkVosSurface *window, int x, int y);
++void gdk_vos_window_resize (GdkVosSurface *window, int width, int height);
++void gdk_vos_window_present (GdkVosSurface *window, const uint8_t *bgra,
 +			     int stride, int width, int height);
-+void gdk_vos_window_frame (GdkVosWindow *window, int *x, int *y,
++void gdk_vos_window_frame (GdkVosSurface *window, int *x, int *y,
 +			   int *width, int *height);
-+void gdk_vos_window_focus (GdkVosWindow *window);
-+void gdk_vos_window_set_look (GdkVosWindow *window, int bordered);
-+void gdk_vos_window_set_limits (GdkVosWindow *window, int min_w, int min_h,
++void gdk_vos_window_focus (GdkVosSurface *window);
++void gdk_vos_window_set_look (GdkVosSurface *window, int bordered);
++void gdk_vos_window_set_limits (GdkVosSurface *window, int min_w, int min_h,
 +				int max_w, int max_h);
-+void gdk_vos_window_zoom (GdkVosWindow *window, int zoomed);
-+void gdk_vos_window_minimize (GdkVosWindow *window, int minimized);
-+void gdk_vos_window_begin_drag (GdkVosWindow *window, int mode, int edge);
-+void gdk_vos_window_destroy (GdkVosWindow *window);
++void gdk_vos_window_zoom (GdkVosSurface *window, int zoomed);
++void gdk_vos_window_minimize (GdkVosSurface *window, int minimized);
++void gdk_vos_window_begin_drag (GdkVosSurface *window, int mode, int edge);
++void gdk_vos_window_destroy (GdkVosSurface *window);
 +
 +#ifdef __cplusplus
 +}
@@ -3112,7 +2930,7 @@ Last-Update: 2026-12-21
 +#endif /* _GDK_VOS_WINDOW_H */
 --- a/gdk/vos/gdkwindow-vos.c
 +++ b/gdk/vos/gdkwindow-vos.c
-@@ -0,0 +1,1585 @@
+@@ -0,0 +1,1639 @@
 +/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
 +
 +#include "config.h"
@@ -3130,6 +2948,7 @@ Last-Update: 2026-12-21
 +#include "gdkvoswindow.h"
 +#include "gdkdndprivate.h"
 +#include "gdkproperty.h"
++#include <glib-unix.h>
 +
 +#include <string.h>
 +
@@ -3378,9 +3197,7 @@ Last-Update: 2026-12-21
 +}
 +
 +
-+/* input: the native window thread hands us raw events, the GTK side
-+ * consumes them on the main loop.
-+ */
++/* input: raw events are read from the surface fds on the main loop. */
 +
 +typedef struct {
 +  GdkWindow *window;
@@ -3734,8 +3551,29 @@ Last-Update: 2026-12-21
 +  input->window = g_object_ref (impl->wrapper);
 +  input->event = *native_event;
 +
-+  /* The native window runs on its own thread, never touch GDK from it. */
-+  g_idle_add (vos_input_dispatch, input);
++  /* Called from the main loop while the surface is drained. */
++  vos_input_dispatch (input);
++}
++
++static gboolean
++vos_native_ready (gint         fd,
++		  GIOCondition condition,
++		  gpointer     data)
++{
++  gdk_vos_window_dispatch (data);
++
++  return G_SOURCE_CONTINUE;
++}
++
++static void
++vos_detach_source (GdkWindowImplVos *impl)
++{
++  if (impl->source != NULL)
++    {
++      g_source_destroy (impl->source);
++      g_source_unref (impl->source);
++      impl->source = NULL;
++    }
 +}
 +
 +
@@ -3759,6 +3597,30 @@ Last-Update: 2026-12-21
 +      gdk_vos_window_show (impl->native);
 +      vos_schedule_present (impl);
 +    }
++
++  /* The native window is created at its final size, so FrameResized never
++     echoes back the resize GTK is waiting for. gtkwindow froze toplevel
++     updates for that outstanding request (configure_request_count); without
++     a CONFIGURE the freeze never thaws and every later update is dropped
++     (black windows). Synthesize the reply here. */
++  if (window->resize_count > 0)
++    {
++      GdkDisplay *display = gdk_window_get_display (window);
++      GdkEvent *event = gdk_event_new (GDK_CONFIGURE);
++
++      window->resize_count--;
++      event->configure.window = g_object_ref (window);
++      event->configure.x = window->x;
++      event->configure.y = window->y;
++      event->configure.width = window->width;
++      event->configure.height = window->height;
++      vos_queue_event (display, event, _gdk_display_get_next_serial (display));
++    }
++
++  /* Force an initial paint: apps that map at their final size (SWT) never
++     hit vos_resize_surface, so without this their first present ships the
++     empty backing store and nothing ever invalidates again. */
++  gdk_window_invalidate_rect (window, NULL, TRUE);
 +}
 +
 +static void
@@ -4018,6 +3880,7 @@ Last-Update: 2026-12-21
 +  if (impl->native != NULL)
 +    {
 +      /* No further input once GTK is tearing the window down. */
++      vos_detach_source (impl);
 +      gdk_vos_window_set_input_func (impl->native, NULL, NULL);
 +      gdk_vos_window_destroy (impl->native);
 +      impl->native = NULL;
@@ -4646,6 +4509,7 @@ Last-Update: 2026-12-21
 +
 +  if (self->native != NULL)
 +    {
++      vos_detach_source (self);
 +      gdk_vos_window_set_input_func (self->native, NULL, NULL);
 +      gdk_vos_window_destroy (self->native);
 +      self->native = NULL;
@@ -4672,7 +4536,7 @@ Last-Update: 2026-12-21
 +{
 +  GdkWindowImplVos *impl;
 +  GdkDisplayVos *vos_display;
-+  GdkVosWindow *native;
++  GdkVosSurface *native;
 +  const gchar *title = NULL;
 +  gboolean popup;
 +
@@ -4692,7 +4556,15 @@ Last-Update: 2026-12-21
 +  impl->native = native;
 +
 +  if (native != NULL)
-+    gdk_vos_window_set_input_func (native, vos_input_func, impl);
++    {
++      gdk_vos_window_set_input_func (native, vos_input_func, impl);
++
++      impl->source = g_unix_fd_source_new (gdk_vos_window_fd (native), G_IO_IN);
++      g_source_set_priority (impl->source, GDK_PRIORITY_EVENTS);
++      g_source_set_callback (impl->source, (GSourceFunc) vos_native_ready,
++			     native, NULL);
++      g_source_attach (impl->source, NULL);
++    }
 +
 +  vos_display = GDK_DISPLAY_VOS (display);
 +  if (GDK_IS_DISPLAY_VOS (vos_display))
@@ -4700,7 +4572,7 @@ Last-Update: 2026-12-21
 +}
 --- a/gdk/vos/meson.build
 +++ b/gdk/vos/meson.build
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,108 @@
 +# Copyright 2026, Dario Casalinuovo. All rights reserved.
 +
 +cpp = meson.get_compiler('cpp')
@@ -4804,6 +4676,7 @@ Last-Update: 2026-12-21
 +    '-DG_LOG_DOMAIN="Gdk"',
 +  ] + common_cflags,
 +  cpp_args: [
++    '-fvisibility-inlines-hidden',
 +    '-DG_LOG_DOMAIN="Gdk"',
 +  ] + gdk_vos_cargs,
 +  dependencies: [gdk_deps, gdk_vos_deps],

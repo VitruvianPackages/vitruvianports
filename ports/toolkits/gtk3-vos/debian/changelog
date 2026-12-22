@@ -9,7 +9,7 @@ gtk+3.0 (3.24.52-3+vos1) unstable; urgency=medium
     linked by every GTK app, a parallel copy under another path would be
     linked by nothing.
   * rules.diff: Build-Depends += vos-dev, -Dvos_backend=true with
-    -Dvos_headers=/usr/include/vos and -Dvos_libdir=/usr/lib/<multiarch>.
+    -Dvos_headers=/system/develop/headers and -Dvos_libdir=/usr/lib/<multiarch>.
   * Known limitation of the vos backend's GdkKeymap: it maps keycodes to
     keyvals with a fixed evdev table (an identity mapping for everything
     else). Text input is unaffected - characters come from the input
