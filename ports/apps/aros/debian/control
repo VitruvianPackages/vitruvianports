@@ -1,0 +1,23 @@
+Source: aros
+Section: otherosfs
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, vos-dev, g++, make, git,
+ ca-certificates, curl, wget, patch, file, zip, unzip, rsync, xz-utils,
+ gawk, flex, bison, netpbm, autoconf, automake, libtool, gettext,
+ pkg-config, cmake, nasm, python3, python3-mako, python3-yaml,
+ python3-setuptools, python3-numpy, libpng-dev, zlib1g-dev, libexpat1-dev,
+ libfreetype-dev, libx11-dev, libxext-dev, libxxf86vm-dev, libxcursor-dev,
+ libxrandr-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/aros-development-team/AROS
+
+Package: aros
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: AROS research operating system, hosted on V\OS
+ AROS is an open source reimplementation of the AmigaOS 3.x API. This
+ build runs as an ordinary V\OS program. Two launchers are installed:
+ AROS shows the whole AROS screen in one window, and AROS Windows shows
+ every AROS window as a native V\OS window.

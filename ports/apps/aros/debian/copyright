@@ -1,0 +1,14 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: AROS
+Source: https://github.com/aros-development-team/AROS
+
+Files: *
+Copyright: 1995-2026, The AROS Development Team
+License: AROS-Public-License
+ The AROS Public License (APL) is a modification of the Mozilla Public
+ License 1.1. The full text is in the file LICENSE in the source, and
+ individual files state their own terms where they differ.
+
+Files: debian/*
+Copyright: 2026, Dario Casalinuovo
+License: AROS-Public-License

@@ -1,0 +1,54 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+
+export DEB_BUILD_OPTIONS += nostrip
+export HOME = $(CURDIR)/debian/home
+
+APPDIR = debian/aros/system/apps/AROS
+BUILD = $(CURDIR)/build
+OUT = $(BUILD)/bin/linux-x86_64/AROS
+VOSINC = -I/usr/include/vos -I/usr/include/vos/os -I/usr/include/vos/os/app \
+	-I/usr/include/vos/os/kernel -I/usr/include/vos/os/interface \
+	-I/usr/include/vos/os/support -I/usr/include/vos/os/storage \
+	-I/usr/include/vos/os/add-ons/graphics -I/usr/include/vos/posix
+BT = /usr/lib/vos/buildtools
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_configure:
+	mkdir -p $(HOME)
+	while read path url sha; do \
+		test -e $$path/.git && continue; \
+		mkdir -p $$path && git -C $$path init -q && \
+		git -C $$path fetch -q --depth 1 $$url $$sha && \
+		git -C $$path checkout -q FETCH_HEAD || exit 1; \
+	done < debian/submodules.txt
+	mkdir -p $(BUILD)
+	cd $(BUILD) && ../configure --target=linux-x86_64
+
+override_dh_auto_build:
+	$(MAKE) -j6 -C $(BUILD)
+	$(MAKE) -C $(BUILD) vos-vosgfx vos-vosgfx-monitor
+	g++ -shared -fPIC -O2 -o $(OUT)/libvoshost.so \
+		arch/all-hosted/hidd/vos/host/vos_host.cpp $(VOSINC) -lbe -lroot
+	for m in aros:AROS aros-windows:AROS-Windows; do \
+		src=$${m%%:*}; name=$${m##*:}; \
+		flags=; test $$src = aros-windows && flags=-DWINDOW_MODE; \
+		g++ -O2 $$flags -DAROS_ROOT='"/system/apps/AROS"' \
+			-o debian/launcher/$$name debian/launcher/launcher.cpp && \
+		$(BT)/rc -o debian/launcher/$$src.rsrc debian/launcher/$$src.rdef && \
+		$(BT)/xres -o debian/launcher/$$name debian/launcher/$$src.rsrc || exit 1; \
+	done
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+	install -d $(APPDIR)
+	cp -a $(OUT)/. $(APPDIR)/
+	rm -r $(APPDIR)/Developer
+	rm -f $(APPDIR)/Developer.info $(APPDIR)/Devs/Monitors/X11 $(APPDIR)/Devs/Monitors/X11.info
+	install -m 0755 debian/launcher/AROS debian/launcher/AROS-Windows $(APPDIR)/
+
+override_dh_auto_clean:
+	rm -r -f $(BUILD) debian/home

@@ -1,0 +1,4807 @@
+Description: Add a hosted display, keyboard and mouse driver for V\OS
+ The vosgfx HIDD shows the AROS screen in a native V\OS window, or with
+ VOS_WINMAP=1 maps every AROS window to its own native window. The
+ host half is built as libvoshost.so. The remaining changes make the
+ hosted kernel, hostdisk, configure and the icon image modules build and
+ run with it.
+Author: Dario Casalinuovo <b.vitruvio@gmail.com>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-22
+---
+diff --git a/.gitignore b/.gitignore
+index 935cbc9f4b..efb82396a7 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -3076,3 +3076,4 @@ mmakefile
+ /workbench/devs/camd/mmakefile
+ /workbench/devs/camd/applemidi/mmakefile
+ /workbench/devs/camd/networkmidi2/mmakefile
++/build
+diff --git a/arch/all-hosted/hidd/vos/disk_startup.c b/arch/all-hosted/hidd/vos/disk_startup.c
+new file mode 100644
+index 0000000000..c69fdf3330
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/disk_startup.c
+@@ -0,0 +1,49 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: Disk-resident part of the V\OS display driver.
++    Lang: English.
++*/
++
++#include <aros/debug.h>
++
++#include <proto/exec.h>
++#include <proto/dos.h>
++
++#include <dos/dosextens.h>
++
++#include "vos_class.h"
++
++/* Minimum required library version */
++#define VOS_VERSION 42
++
++/************************************************************************/
++
++/*
++ * This program is not a driver itself. It is the activation point that
++ * AROSMonDrvs runs from DEVS:Monitors: opening the driver library runs
++ * its startup code, which registers the keyboard, mouse and display
++ * drivers with the system. The keymap is compiled into the driver, so
++ * unlike the x11 backend there is no keymap file to load here.
++ */
++
++int main(void)
++{
++    struct Library *VOSClBase;
++
++    if (FindName(&SysBase->LibList, VOS_LIBNAME))
++    {
++        /* Driver already loaded */
++        return RETURN_OK;
++    }
++
++    VOSClBase = OpenLibrary(VOS_LIBNAME, VOS_VERSION);
++    if (!VOSClBase) {
++        bug("[VOS:DiskStart] No VOS driver in the system\n");
++        return RETURN_FAIL;
++    }
++
++    CloseLibrary(VOSClBase);
++
++    return RETURN_OK;
++}
+diff --git a/arch/all-hosted/hidd/vos/host/vos_host.cpp b/arch/all-hosted/hidd/vos/host/vos_host.cpp
+new file mode 100644
+index 0000000000..c7b44ae984
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/host/vos_host.cpp
+@@ -0,0 +1,589 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: Host-side glue between the AROS V\OS HIDD and the V\OS app_server.
++
++    This file is compiled by the HOST toolchain (g++) against V\OS headers
++    and libbe.so, and packaged as libvoshost.so. The AROS-side HIDD loads
++    it through hostlib.resource and talks to it through the flat C API
++    declared in vos_hostlib.h.
++
++    Threading model:
++    - vos_host_init() spawns a dedicated thread which creates the
++      BApplication and runs its message loop. V\OS's BApplication::Run()
++      does NOT return while the app is running (it runs the looper on the
++      calling thread, exactly like a normal V\OS application main() does),
++      so it must never be invoked from the AROS-side calling thread.
++    - Every BWindow runs in its own looper thread; input callbacks are
++      fired from those threads, exactly like the X11 backend fires them
++      from the X event thread.
++    - The AROS task renders directly into the BBitmap bits and calls
++      vos_host_present() to flush the changed rectangle.
++*/
++
++#include <Application.h>
++#include <Window.h>
++#include <View.h>
++#include <Bitmap.h>
++#include <Screen.h>
++#include <Message.h>
++#include <Point.h>
++#include <String.h>
++#include <OS.h>
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++/* Event kinds, must match vos.h */
++#define VHOST_EVT_PRESS   0
++#define VHOST_EVT_RELEASE 1
++#define VHOST_EVT_MOTION  2
++#define VHOST_EVT_WHEEL   3
++
++/* Window op kinds, must match vos_hostlib.h */
++#define VHOST_WIN_NONE    0
++#define VHOST_WIN_MOVED   1
++#define VHOST_WIN_RESIZED 2
++#define VHOST_WIN_CLOSED  3
++#define VHOST_WIN_FOCUSED 4
++
++typedef void (*vos_kbd_cb_t)(void *data, int code);
++typedef void (*vos_mouse_cb_t)(void *data, int x, int y, int kind,
++                               int button, int wheel_delta);
++typedef void (*vos_focus_cb_t)(void *data, int focus);
++typedef void (*vos_win_cb_t)(void *data, void *cookie, int op,
++                             int x, int y);
++
++/* Input callbacks are global: the HIDD installs them once, and every
++   window fires them from its own looper thread. */
++static vos_kbd_cb_t    gKbdCB    = NULL;
++static void           *gKbdData  = NULL;
++static vos_mouse_cb_t  gMouseCB  = NULL;
++static void           *gMouseData = NULL;
++static vos_focus_cb_t  gFocusCB  = NULL;
++static void           *gFocusData = NULL;
++static vos_win_cb_t    gWinCB    = NULL;
++static void           *gWinData  = NULL;
++
++class VOSView;
++class VOSWindow;
++
++struct VOSWinData
++{
++    VOSWindow      *window;
++    VOSView        *view;
++    BBitmap        *bitmap;
++    int             width;
++    int             height;
++    int32           buttons;    /* last known V\OS button mask */
++    void           *cookie;     /* HIDD window-map node, NULL = screen win */
++    int             originX;    /* AROS screen coords of the content top-left */
++    int             originY;
++};
++
++static void vos_view_route(VOSWinData *data, BMessage *msg);
++
++class VOSView : public BView
++{
++public:
++    VOSView(BRect frame, VOSWinData *data)
++        : BView(frame, "vosview", B_FOLLOW_ALL_SIDES, B_WILL_DRAW),
++          fData(data)
++    {
++        SetViewColor(0, 0, 0, 255);
++    }
++
++    virtual void Draw(BRect updateRect)
++    {
++        if (fData->bitmap != NULL)
++            DrawBitmapAsync(fData->bitmap, updateRect, updateRect);
++    }
++
++    virtual void MessageReceived(BMessage *msg)
++    {
++        switch (msg->what)
++        {
++            case B_MOUSE_DOWN:
++            case B_MOUSE_UP:
++            case B_MOUSE_MOVED:
++            case B_MOUSE_WHEEL_CHANGED:
++            case B_KEY_DOWN:
++            case B_KEY_UP:
++            case B_UNMAPPED_KEY_DOWN:
++            case B_UNMAPPED_KEY_UP:
++                /* The app server aims mouse (and focus-routed key) messages
++                   at the view under the cursor; BView would swallow them.
++                   Route them through the window handler that owns the host
++                   input bridge. Unmapped keys ride the same route: they are
++                   the modifier presses. */
++                vos_view_route(fData, msg);
++                break;
++            default:
++                BView::MessageReceived(msg);
++                break;
++        }
++    }
++
++private:
++    VOSWinData *fData;
++};
++
++class VOSWindow : public BWindow
++{
++public:
++    VOSWindow(BRect frame, VOSWinData *data, const char *title, bool mapped)
++        : BWindow(frame, title != NULL ? title : "AROS", B_TITLED_WINDOW,
++                  mapped ? B_FRAME_EVENTS
++                         : B_QUIT_ON_WINDOW_CLOSE | B_FRAME_EVENTS
++                           | B_NOT_RESIZABLE | B_NOT_ZOOMABLE),
++          fData(data),
++          fMapped(mapped)
++    {
++    }
++
++    virtual void MessageReceived(BMessage *msg)
++    {
++        switch (msg->what)
++        {
++            case B_KEY_DOWN:
++            case B_KEY_UP:
++            case B_UNMAPPED_KEY_DOWN:
++            case B_UNMAPPED_KEY_UP:
++            {
++                /* input_server emits B_UNMAPPED_KEY_* whenever xkb yields no
++                   bytes for the key - that is every modifier press. The
++                   message still carries the hybrid "key" code, and without
++                   forwarding it AROS never sees Shift/Ctrl/Alt go down. */
++                int32 key = -1;
++                if (msg->FindInt32("key", &key) == B_OK && key >= 0)
++                {
++                    bool up = msg->what == B_KEY_UP
++                        || msg->what == B_UNMAPPED_KEY_UP;
++                    if (up)
++                        key |= 0x100;   /* glue contract: bit 8 = key up */
++                    if (gKbdCB != NULL)
++                        gKbdCB(gKbdData, key);
++
++                    static const bool trace
++                        = getenv("VOS_KBD_TRACE") != NULL;
++                    if (trace)
++                    {
++                        int32 rawChar = 0;
++                        msg->FindInt32("raw_char", &rawChar);
++                        fprintf(stderr,
++                            "vos_host: key %s code=0x%x raw_char=0x%x\n",
++                            up ? "up" : "down", key & 0xff, rawChar);
++                    }
++                }
++                break;
++            }
++
++            case B_MOUSE_DOWN:
++            case B_MOUSE_UP:
++            {
++                BPoint where;
++                int32 buttons = 0;
++                if (msg->FindPoint("be:view_where", &where) != B_OK &&
++                    msg->FindPoint("where", &where) != B_OK)
++                    break;
++                if (msg->FindInt32("buttons", &buttons) != B_OK)
++                    break;
++
++                HandleButtons(where, buttons,
++                    msg->what == B_MOUSE_DOWN ? VHOST_EVT_PRESS
++                                              : VHOST_EVT_RELEASE);
++                break;
++            }
++
++            case B_MOUSE_MOVED:
++            {
++                BPoint where;
++                int32 buttons = 0;
++                if (msg->FindPoint("be:view_where", &where) != B_OK &&
++                    msg->FindPoint("where", &where) != B_OK)
++                    break;
++                msg->FindInt32("buttons", &buttons);
++
++                fData->buttons = buttons;
++                if (gMouseCB != NULL)
++                    gMouseCB(gMouseData,
++                             (int)where.x + fData->originX,
++                             (int)where.y + fData->originY,
++                             VHOST_EVT_MOTION, 0, 0);
++                break;
++            }
++
++            case B_MOUSE_WHEEL_CHANGED:
++            {
++                float delta = 0.0f;
++                if (msg->FindFloat("be:wheel_delta_y", &delta) != B_OK)
++                    break;
++                if (gMouseCB != NULL)
++                    gMouseCB(gMouseData, 0, 0,
++                             VHOST_EVT_WHEEL, 0,
++                             delta > 0.0f ? 1 : -1);
++                break;
++            }
++
++            default:
++                BWindow::MessageReceived(msg);
++                break;
++        }
++    }
++
++    virtual void FrameResized(float newWidth, float newHeight)
++    {
++        RecreateBitmap((int)newWidth + 1, (int)newHeight + 1);
++        if (gWinCB != NULL && fData->cookie != NULL)
++            gWinCB(gWinData, fData->cookie, VHOST_WIN_RESIZED,
++                   (int)newWidth + 1, (int)newHeight + 1);
++        BWindow::FrameResized(newWidth, newHeight);
++    }
++
++    virtual void FrameMoved(BPoint newPosition)
++    {
++        if (gWinCB != NULL && fData->cookie != NULL)
++            gWinCB(gWinData, fData->cookie, VHOST_WIN_MOVED,
++                   (int)newPosition.x, (int)newPosition.y);
++        BWindow::FrameMoved(newPosition);
++    }
++
++    virtual void WindowActivated(bool focus)
++    {
++        if (gFocusCB != NULL)
++            gFocusCB(gFocusData, focus ? 1 : 0);
++        if (gWinCB != NULL && fData->cookie != NULL)
++            gWinCB(gWinData, fData->cookie, VHOST_WIN_FOCUSED,
++                   focus ? 1 : 0, 0);
++        BWindow::WindowActivated(focus);
++    }
++
++    virtual bool QuitRequested()
++    {
++        fprintf(stderr, "vos_host: QuitRequested mapped=%d cookie=%p\n",
++                fMapped ? 1 : 0, fData->cookie);
++        /* Mapped AROS windows never tear down the host side here: the
++           HIDD forwards the close to AROS and destroys the window when
++           intuition confirms it (AFTER_CLOSEWINDOW). */
++        if (fMapped)
++        {
++            if (gWinCB != NULL && fData->cookie != NULL)
++                gWinCB(gWinData, fData->cookie, VHOST_WIN_CLOSED, 0, 0);
++            Hide();
++            return false;
++        }
++        return BWindow::QuitRequested();
++    }
++
++    void RecreateBitmap(int width, int height)
++    {
++        BBitmap *old = fData->bitmap;
++        BBitmap *fresh = new BBitmap(BRect(0, 0, width - 1, height - 1),
++                                     B_RGBA32);
++        /* Carry the picture over: the new store starts black and AROS
++           only repaints what it dirties, so a bare swap blanks the screen. */
++        if (old != NULL && fresh->IsValid() && old->IsValid())
++        {
++            int rows = old->Bounds().IntegerHeight() + 1;
++            int cols = old->Bounds().IntegerWidth() + 1;
++            if (rows > height) rows = height;
++            if (cols > width) cols = width;
++            uint8 *src = (uint8 *)old->Bits();
++            uint8 *dst = (uint8 *)fresh->Bits();
++            memset(dst, 0, fresh->BitsLength());
++            for (int r = 0; r < rows; r++)
++                memcpy(dst + r * fresh->BytesPerRow(),
++                       src + r * old->BytesPerRow(), cols * 4);
++        }
++        fData->bitmap = fresh;
++        delete old;
++        fData->width = width;
++        fData->height = height;
++        if (fData->view != NULL && fData->bitmap->IsValid())
++            fData->view->Invalidate();
++    }
++
++    BBitmap *Bitmap() { return fData->bitmap; }
++
++private:
++    /* Translate a V\OS button mask (1=left, 2=right, 4=middle) into
++       HIDD button codes (1=left, 2=right, 3=middle) and report the
++       buttons that changed state since the last event. */
++    void HandleButtons(BPoint where, int32 buttons, int kind)
++    {
++        int32 changed = buttons ^ fData->buttons;
++        fData->buttons = buttons;
++
++        static const int32 vosbits[3] = { 1, 2, 4 };
++        static const int   hiddbtn[3] = { 1, 2, 3 };
++
++        int ax = (int)where.x + fData->originX;
++        int ay = (int)where.y + fData->originY;
++
++        for (int i = 0; i < 3; i++)
++        {
++            if (changed & vosbits[i])
++            {
++                /* Only report the transition matching this event kind */
++                if (kind == VHOST_EVT_PRESS && (buttons & vosbits[i]))
++                {
++                    if (gMouseCB != NULL)
++                        gMouseCB(gMouseData, ax, ay,
++                                 VHOST_EVT_PRESS, hiddbtn[i], 0);
++                }
++                else if (kind == VHOST_EVT_RELEASE && !(buttons & vosbits[i]))
++                {
++                    if (gMouseCB != NULL)
++                        gMouseCB(gMouseData, ax, ay,
++                                 VHOST_EVT_RELEASE, hiddbtn[i], 0);
++                }
++            }
++        }
++    }
++
++    VOSWinData    *fData;
++    bool           fMapped;
++};
++
++static void vos_view_route(VOSWinData *data, BMessage *msg)
++{
++    data->window->MessageReceived(msg);
++}
++
++static BApplication *gApp = NULL;
++static BString gSignature;
++static volatile int gAppReady = 0;
++
++/*
++ * Dedicated app-looper thread. The BApplication is created AND run on
++ * this thread so the looper lock ownership matches a normal V\OS
++ * application (main() -> new App -> be_app->Run()).
++ */
++static int32 vos_app_thread(void *data)
++{
++    (void)data;
++    gApp = new BApplication(gSignature.String());
++    gAppReady = 1;
++    if (gApp->InitCheck() == B_OK)
++        gApp->Run();    /* blocks until Quit() - this is the looper thread */
++    return 0;
++}
++
++extern "C" {
++
++int vos_host_init(const char *signature)
++{
++    thread_id tid;
++
++    if (gApp != NULL)
++        return 1;
++
++    gSignature = signature;
++    gAppReady = 0;
++
++    tid = spawn_thread(vos_app_thread, "vos host app",
++                       B_NORMAL_PRIORITY, NULL);
++    if (tid < B_OK)
++        return 0;
++    resume_thread(tid);
++
++    /* Wait until the BApplication exists (and is registered with the
++       roster) so the caller can use the rest of the glue right away. */
++    while (!gAppReady)
++        usleep(1000);
++
++    return (gApp != NULL && gApp->InitCheck() == B_OK);
++}
++
++void vos_host_exit(void)
++{
++    if (gApp != NULL)
++    {
++        gApp->Lock();
++        gApp->Quit();
++        gApp = NULL;
++    }
++}
++
++int vos_host_screen_size(int *w, int *h)
++{
++    BRect frame = BScreen().Frame();
++    if (w) *w = (int)frame.Width() + 1;
++    if (h) *h = (int)frame.Height() + 1;
++    return 1;
++}
++
++void *vos_host_create_window(int x, int y, int w, int h,
++                              const char *title, void *cookie)
++{
++    VOSWinData *data = new VOSWinData;
++    memset(data, 0, sizeof(*data));
++    data->width = w;
++    data->height = h;
++    data->cookie = cookie;
++
++    data->bitmap = new BBitmap(BRect(0, 0, w - 1, h - 1), B_RGBA32);
++    if (!data->bitmap->IsValid())
++    {
++        delete data->bitmap;
++        delete data;
++        return NULL;
++    }
++
++    data->window = new VOSWindow(BRect(x, y, x + w - 1, y + h - 1), data,
++                                 title, cookie != NULL);
++    data->view = new VOSView(BRect(0, 0, w - 1, h - 1), data);
++    data->window->AddChild(data->view);
++
++    return data;
++}
++
++void vos_host_destroy_window(void *win)
++{
++    VOSWinData *data = (VOSWinData *)win;
++    if (data == NULL)
++        return;
++
++    data->window->Lock();
++    data->window->Quit();
++    delete data->bitmap;
++    delete data;
++}
++
++void vos_host_show_window(void *win)
++{
++    VOSWinData *data = (VOSWinData *)win;
++    if (data != NULL)
++    {
++        data->window->Show();
++    }
++}
++
++int vos_host_resize_window(void *win, int w, int h)
++{
++    VOSWinData *data = (VOSWinData *)win;
++    if (data == NULL)
++        return 0;
++    /* The screen window is fixed size; only a mode change moves it, so
++       the limits follow the requested size before the resize. */
++    if (data->window->Lock())
++    {
++        data->window->SetSizeLimits(w - 1, w - 1, h - 1, h - 1);
++        data->window->Unlock();
++    }
++    data->window->ResizeTo(w - 1, h - 1);
++    return 1;
++}
++
++void *vos_host_bits(void *win)
++{
++    VOSWinData *data = (VOSWinData *)win;
++    if (data == NULL || data->bitmap == NULL)
++        return NULL;
++    return data->bitmap->Bits();
++}
++
++int vos_host_bytes_per_row(void *win)
++{
++    VOSWinData *data = (VOSWinData *)win;
++    if (data == NULL || data->bitmap == NULL)
++        return 0;
++    return data->bitmap->BytesPerRow();
++}
++
++void vos_host_present(void *win, int x, int y, int w, int h)
++{
++    VOSWinData *data = (VOSWinData *)win;
++    if (data == NULL || data->bitmap == NULL || data->view == NULL)
++        return;
++
++    if (data->window->Lock())
++    {
++        BRect rect(x, y, x + w - 1, y + h - 1);
++        data->view->DrawBitmapAsync(data->bitmap, rect, rect);
++        data->view->Flush();
++        data->window->Unlock();
++    }
++}
++
++void vos_host_set_kbd_callback(vos_kbd_cb_t cb, void *data)
++{
++    gKbdCB = cb;
++    gKbdData = data;
++}
++
++void vos_host_set_mouse_callback(vos_mouse_cb_t cb, void *data)
++{
++    gMouseCB = cb;
++    gMouseData = data;
++}
++
++void vos_host_set_focus_callback(vos_focus_cb_t cb, void *data)
++{
++    gFocusCB = cb;
++    gFocusData = data;
++}
++
++void vos_host_set_win_callback(vos_win_cb_t cb, void *data)
++{
++    gWinCB = cb;
++    gWinData = data;
++}
++
++void vos_host_set_title(void *win, const char *title)
++{
++    VOSWinData *data = (VOSWinData *)win;
++    if (data == NULL || title == NULL)
++        return;
++    data->window->SetTitle(title);
++}
++
++void vos_host_move_window(void *win, int x, int y)
++{
++    VOSWinData *data = (VOSWinData *)win;
++    if (data == NULL)
++        return;
++    data->window->MoveTo(x, y);
++}
++
++void vos_host_window_pos(void *win, int *x, int *y)
++{
++    VOSWinData *data = (VOSWinData *)win;
++    if (data == NULL)
++        return;
++    if (data->window->Lock())
++    {
++        BRect frame = data->window->Frame();
++        if (x != NULL)
++            *x = (int)frame.left;
++        if (y != NULL)
++            *y = (int)frame.top;
++        data->window->Unlock();
++    }
++}
++
++void vos_host_activate_window(void *win)
++{
++    VOSWinData *data = (VOSWinData *)win;
++    if (data == NULL)
++        return;
++    data->window->Activate(true);
++}
++
++void vos_host_set_origin(void *win, int x, int y)
++{
++    VOSWinData *data = (VOSWinData *)win;
++    if (data == NULL)
++        return;
++    data->originX = x;
++    data->originY = y;
++}
++
++const char *vos_host_getenv(const char *name)
++{
++    return getenv(name);
++}
++
++} /* extern "C" */
+diff --git a/arch/all-hosted/hidd/vos/mmakefile.src b/arch/all-hosted/hidd/vos/mmakefile.src
+new file mode 100644
+index 0000000000..0f3b6d018c
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/mmakefile.src
+@@ -0,0 +1,34 @@
++include $(SRCDIR)/config/aros.cfg
++
++DISK_FILES  := disk_startup
++DISK_EXEDIR := $(AROS_DEVS)/Monitors
++
++#MM- vos-vosgfx : vos-vosgfx-vosgfx vos-vosgfx-monitor
++
++FILES :=  \
++    vos_hostlib \
++    vos_init \
++    vos_keytable \
++    vos_winmap \
++    vosgfx_hiddclass \
++    vosgfx_displayclass \
++    vosgfx_onbitmap \
++    vos_kbdclass \
++    vos_mouseclass \
++    vosgfx_bitmapclass
++
++#MM vos-vosgfx : includes
++%build_module mmake=vos-vosgfx \
++  modname=vosgfx modtype=hidd version=$(AROS_TARGET_PLATFORM) \
++  files=$(FILES) uselibs="hiddstubs intuition"
++
++#MM vos-vosgfx-monitor : vos-vosgfx-includes
++%build_prog mmake=vos-vosgfx-monitor \
++    progname=VOS targetdir=$(DISK_EXEDIR) \
++    files=$(DISK_FILES)
++
++USER_CPPFLAGS := -DHOST_OS_$(ARCH)
++USER_INCLUDES := -isystem $(GENINCDIR) $(KERNEL_INCLUDES)
++USER_CFLAGS := -Wno-attributes
++
++%common
+diff --git a/arch/all-hosted/hidd/vos/vos.h b/arch/all-hosted/hidd/vos/vos.h
+new file mode 100644
+index 0000000000..74f9c2da7b
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vos.h
+@@ -0,0 +1,239 @@
++#ifndef HIDD_VOS_H
++#define HIDD_VOS_H
++
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: Include for the V\OS gfx HIDD.
++    Lang: English.
++*/
++
++#include <aros/config.h>
++
++#include <oop/oop.h>
++#include <proto/exec.h>
++#include <hidd/input.h>
++
++#include "vos_class.h"
++
++/****************************************************************************************/
++
++/*
++ * Pixel format driven by the host: B_RGBA32, little endian.
++ * One 32 bit word reads 0xAARRGGBB; in memory the bytes are B, G, R, A.
++ */
++#ifdef VOS_TRACE
++#define vosdbg(...) bug(__VA_ARGS__)
++#else
++#define vosdbg(...) do { } while (0)
++#endif
++
++#define VOS_DEPTH            32
++#define VOS_BYTES_PER_PIXEL  4
++#define VOS_RED_MASK         0x00FF0000
++#define VOS_GREEN_MASK       0x0000FF00
++#define VOS_BLUE_MASK        0x000000FF
++#define VOS_ALPHA_MASK       0xFF000000
++/*
++ * AROS HIDD shift convention is NOT the raw bit position of the mask.
++ * MAP_RGBA()/GET_COLCOMP() (rom/hidds/gfx/include/gfx.h) compute the
++ * component as ((value << 16) >> shift) & mask with the color component
++ * left justified in 16 bits, so for an 8 bit component sitting at bit
++ * position p the shift must be (24 - p) - i.e. counted from the MSB
++ * (see the comment in wingdi_hiddclass.c and the BGRA32 entry of
++ * rom/hidds/gfx/stdpixfmts_le.h, which has exactly our masks with
++ * shifts 8/16/24/0). Using the LSB positions here made red and blue
++ * always map to 0 and green to the low byte of the component, so every
++ * palette fill rendered as green-only (grey 0x9999 -> 0x00990000).
++ */
++#define VOS_RED_SHIFT        8
++#define VOS_GREEN_SHIFT      16
++#define VOS_BLUE_SHIFT       24
++#define VOS_ALPHA_SHIFT      0
++
++/****************************************************************************************/
++
++/***** VOSMouse HIDD *******************/
++
++/* Private data */
++struct vosmouse_data
++{
++    InputIrqCallBack_t mouse_callback;
++    APTR callbackdata;
++};
++
++/* IDs */
++#define IID_Hidd_Mouse_VOS	"hidd.mouse.vos"
++
++/***** VOSKbd HIDD *******************/
++
++/*
++ * Per-key bookkeeping for the keyboard HIDD, same role as the x11
++ * backend's x11_keystate: key[] is 0 when up, raw code + 1 when
++ * delivered, or 0xffff when a held key is unmapped. Repeat and
++ * release events are only delivered for keys we delivered presses of.
++ */
++struct vos_keystate
++{
++    unsigned short key[256];
++    unsigned short count[128];
++};
++
++/* Private data */
++struct voskbd_data
++{
++    InputIrqCallBack_t  kbd_callback;
++    APTR    callbackdata;
++    struct vos_keystate keys;
++    BOOL    active;
++};
++
++/* IDs */
++#define IID_Hidd_Kbd_VOS	"hidd.kbd.vos"
++
++/* misc */
++
++struct vos_staticdata
++{
++    /*
++     * The first member MUST be at the beginning of this structure
++     * because it is exposed to the disk-based part (see disk_startup.c).
++     */
++    OOP_Class 	    	        *gfxclass;
++
++    OOP_Class 	    	        *bmclass;
++    OOP_Class 	    	        *displayclass;
++    OOP_Class 	    	        *mouseclass;
++    OOP_Class 	    	        *kbdclass;
++
++    struct SignalSemaphore      sema; /* Protecting this whole struct */
++
++    ULONG   	    	        refcount;
++
++    OOP_Object      	        *gfxhidd;
++    OOP_Object      	        *vosdisplay;
++    OOP_Object      	        *mousehidd;
++    OOP_Object      	        *kbdhidd;
++
++    ULONG   	    	        depth;
++    ULONG   	    	        bytes_per_pixel;
++
++    VOID	    	        (*activecallback)(APTR, OOP_Object *);
++    APTR	    	        callbackdata;
++
++    BOOL                        hostready;   /* glue library initialized */
++
++    /*
++     * Per-AROS-window host mapping (vos_winmap.c). mapsem guards the
++     * winmap list membership and fbdata; opsem guards the per-node
++     * pending host operations. The two are never held across a blocking
++     * host or intuition call, and LockIBase is never taken with either
++     * held, so the sync task, the present path and the host looper
++     * threads cannot deadlock against each other.
++     */
++    struct List                 winmap;      /* struct vos_winmap nodes */
++    struct SignalSemaphore      mapsem;
++    struct SignalSemaphore      opsem;
++    struct MsgPort              *winnport;   /* ScreenNotify messages */
++    APTR                        winnotify;   /* StartScreenNotify handle */
++    struct Task                 *winntask;
++    ULONG                       winnsig;     /* op/present wake signal */
++    struct bitmap_data          *fbdata;     /* screen framebuffer */
++    BOOL                        mapenable;   /* mapping is active */
++    BOOL                        mapstarted;  /* full start completed */
++    BOOL                        mapinited;   /* list + locks exist */
++    struct Window               *pushedawn;  /* AROS window last pushed
++                                                to host focus */
++};
++
++/*
++ * One AROS top-level window mirrored as its own host BWindow.
++ * awin is the intuition identity; hostwin the V\OS window whose
++ * content is a copy of the AROS window's screen region.
++ */
++struct vos_winmap
++{
++    struct Node     node;
++    struct Window   *awin;
++    void            *hostwin;   /* NULL until the host window exists */
++    WORD            ax, ay, aw, ah; /* synced AROS outer rect */
++    BYTE            bl, bt, br, bb; /* AROS window border sizes */
++    char            title[128];
++    BOOL            hostfoc;    /* host reports this window active */
++
++    /* Full-window re-copy countdown: a rect change can leave the host
++       window somewhere the dirty-rect copy does not reach (the mirror
++       intersects against the synced origin, which both sides update at
++       different times), so the destination strip has to be refilled
++       from the screen bitmap for a few presents after the move. */
++    UBYTE           fullrep;
++
++    /* Pending host->AROS operations, guarded by xsd->opsem. */
++    ULONG           pop;        /* VHOST_WIN_* or VHOST_WIN_NONE */
++    int             px, py;
++};
++
++/*
++ * The glue owns one BWindow for the AROS screen bitmap (backdrop and
++ * fallback path) plus one BWindow per mapped AROS top-level window.
++ */
++
++struct vosclbase
++{
++    struct Library        library;
++
++    struct vos_staticdata xsd;
++};
++
++/* Private Attrs and methods for the VOSGfx Hidd */
++
++#define CLID_Hidd_Gfx_VOS   "hidd.gfx.vos"
++#define IID_Hidd_Gfx_VOS    "hidd.gfx.vos"
++
++/* Private instance data for Gfx hidd class */
++struct gfx_data
++{
++    /* baseclass for CreateObject */
++    OOP_Class *basebm;
++};
++
++OOP_Class *init_gfxclass   (struct vos_staticdata *);
++OOP_Class *init_bmclass   (struct vos_staticdata *);
++OOP_Class *init_kbdclass  (struct vos_staticdata *);
++OOP_Class *init_mouseclass(struct vos_staticdata *);
++
++VOID free_gfxclass   (struct vos_staticdata *);
++VOID free_bmclass    (struct vos_staticdata *);
++VOID free_kbdclass   (struct vos_staticdata *);
++VOID free_mouseclass (struct vos_staticdata *);
++
++int VOS_Init(struct vos_staticdata *xsd);
++
++/* Key translation (vos_keytable.c) */
++int vos_keycode2rawkey(unsigned int key);
++int vos_key_press(struct voskbd_data *data, unsigned int key);
++int vos_key_release(struct voskbd_data *data, unsigned int key);
++
++/* Host glue event trampolines (vos_kbdclass.c / vos_mouseclass.c) */
++VOID voskbd_host_event(void *data, unsigned int key);
++VOID vosmouse_host_event(void *data, int x, int y, int kind, int button, int wheel_delta);
++
++/* Per-window mapping (vos_winmap.c) */
++struct bitmap_data;
++void vos_winmap_start(struct vos_staticdata *xsd);
++void vos_winmap_sync(struct vos_staticdata *xsd);
++void vos_winmap_hostevent(struct vos_staticdata *xsd, void *cookie,
++                          int op, int x, int y);
++void vos_winmap_mirror(struct vos_staticdata *xsd,
++                       struct bitmap_data *fb, WORD x, WORD y,
++                       WORD width, WORD height);
++
++#undef XSD
++#define XSD(cl)     	(&((struct vosclbase *)cl->UserData)->xsd)
++
++/*
++ * Bitmap instance flags
++ */
++#define BMDF_FRAMEBUFFER        2
++
++#endif /* HIDD_VOS_H */
+diff --git a/arch/all-hosted/hidd/vos/vos_class.h b/arch/all-hosted/hidd/vos/vos_class.h
+new file mode 100644
+index 0000000000..997262e37d
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vos_class.h
+@@ -0,0 +1,15 @@
++#ifndef _VOS_CLASS_H
++#define _VOS_CLASS_H
++
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: Class IDs of the V\OS gfx HIDD.
++    Lang: English.
++*/
++
++#define VOS_LIBNAME "vosgfx.hidd"
++
++#define CLID_Hidd_Gfx_VOS "hidd.gfx.vos"
++
++#endif /* _VOS_CLASS_H */
+diff --git a/arch/all-hosted/hidd/vos/vos_hostlib.c b/arch/all-hosted/hidd/vos/vos_hostlib.c
+new file mode 100644
+index 0000000000..0e9a74fac7
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vos_hostlib.c
+@@ -0,0 +1,95 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: Host glue loading for the V\OS gfx HIDD.
++    Lang: English.
++*/
++
++#include <aros/symbolsets.h>
++#include <aros/debug.h>
++
++#include <proto/exec.h>
++#include <proto/hostlib.h>
++
++#include LC_LIBDEFS_FILE
++#include "vos_hostlib.h"
++
++void *voshost_handle = NULL;
++struct voshost_func voshost_func;
++
++void *HostLibBase;
++
++static const char *voshost_func_names[] = {
++    "vos_host_init",
++    "vos_host_exit",
++    "vos_host_screen_size",
++    "vos_host_create_window",
++    "vos_host_destroy_window",
++    "vos_host_show_window",
++    "vos_host_resize_window",
++    "vos_host_bits",
++    "vos_host_bytes_per_row",
++    "vos_host_present",
++    "vos_host_set_kbd_callback",
++    "vos_host_set_mouse_callback",
++    "vos_host_set_focus_callback",
++    "vos_host_set_win_callback",
++    "vos_host_set_title",
++    "vos_host_move_window",
++    "vos_host_window_pos",
++    "vos_host_activate_window",
++    "vos_host_set_origin",
++    "vos_host_getenv"
++};
++
++#define VOSHOST_NUM_FUNCS (20)
++
++void *vos_hostlib_load_so(const char *sofile, const char **names, int nfuncs, void **funcptr)
++{
++    void *handle;
++    char *err;
++    int i;
++
++    if ((handle = HostLib_Open(sofile, &err)) == NULL) {
++        bug("[VOShost] %s: failed to open '%s': %s\n", __func__, sofile, err ? err : "");
++        return NULL;
++    }
++
++    for (i = 0; i < nfuncs; i++) {
++        funcptr[i] = HostLib_GetPointer(handle, names[i], &err);
++        if (err != NULL) {
++            bug("[VOShost] %s: failed to get symbol '%s' (%s)\n", __func__, names[i], err);
++            HostLib_Close(handle, NULL);
++            return NULL;
++        }
++    }
++
++    return handle;
++}
++
++static int vos_hostlib_init(LIBBASETYPEPTR LIBBASE)
++{
++    if ((HostLibBase = OpenResource("hostlib.resource")) == NULL) {
++        bug("[VOShost] %s: failed to open hostlib.resource!\n", __func__);
++        return FALSE;
++    }
++
++    if ((voshost_handle = vos_hostlib_load_so(VOSHOST_SOFILE,
++        voshost_func_names, VOSHOST_NUM_FUNCS, (void **) &voshost_func))
++        == NULL)
++        return FALSE;
++
++    return TRUE;
++}
++
++static int vos_hostlib_expunge(LIBBASETYPEPTR LIBBASE)
++{
++    if (voshost_handle != NULL)
++        HostLib_Close(voshost_handle, NULL);
++    voshost_handle = NULL;
++
++    return TRUE;
++}
++
++ADD2INITLIB(vos_hostlib_init, 0)
++ADD2EXPUNGELIB(vos_hostlib_expunge, 0)
+diff --git a/arch/all-hosted/hidd/vos/vos_hostlib.h b/arch/all-hosted/hidd/vos/vos_hostlib.h
+new file mode 100644
+index 0000000000..b11e304478
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vos_hostlib.h
+@@ -0,0 +1,87 @@
++#ifndef VOS_HOSTLIB_H
++#define VOS_HOSTLIB_H
++
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: Host glue loading for the V\OS gfx HIDD.
++    Lang: English.
++*/
++
++/*
++ * The V\OS side of the driver lives in a small C++ host library
++ * (libvoshost.so, built from host/vos_host.cpp against the V\OS kits).
++ * It exposes a flat C API; this header declares that API and the
++ * loaded function pointers. The x11 backend drives libX11 the same
++ * way through x11_hostlib.c; here the host library is our own glue
++ * because BApplication/BWindow are C++ classes and cannot be driven
++ * through dlsym directly.
++ */
++
++#define VOSHOST_SOFILE "libvoshost.so"
++
++/* Input event kinds passed back by the glue. */
++#define VHOST_EVT_PRESS     0
++#define VHOST_EVT_RELEASE   1
++#define VHOST_EVT_MOTION    2
++#define VHOST_EVT_WHEEL     3
++
++/* Mouse button numbers passed back by the glue: 1 left, 2 right, 3 middle. */
++
++/* Per-window operations reported by the glue (see set_win_callback). */
++#define VHOST_WIN_NONE      0   /* no pending operation (zero-init) */
++#define VHOST_WIN_MOVED     1   /* x, y: new host frame position */
++#define VHOST_WIN_RESIZED   2   /* x, y: new content size in pixels */
++#define VHOST_WIN_CLOSED    3   /* user asked the window to close */
++#define VHOST_WIN_FOCUSED   4   /* x: 1 activated, 0 deactivated */
++
++/* Keyboard callback: code is the host keycode (the "key" field of a
++ * V\OS key event), bit 8 (0x100) set means key up. */
++typedef void (*vos_host_kbd_fn)(void *data, unsigned int code);
++
++/* Mouse callback: kind is one of VHOST_EVT_*, button 0 when unused,
++ * wheel_delta is the vertical wheel step for VHOST_EVT_WHEEL.
++ * Coordinates are already translated to AROS screen space by the glue
++ * (mapped windows report position relative to their AROS window). */
++typedef void (*vos_host_mouse_fn)(void *data, int x, int y,
++                                  int kind, int button, int wheel_delta);
++
++/* Focus callback: the host gained or lost the active window. */
++typedef void (*vos_host_focus_fn)(void *data, int active);
++
++/* Per-window callback: op is one of VHOST_WIN_*, cookie is the value
++ * passed to create_window, x/y carry the op's payload. */
++typedef void (*vos_host_win_fn)(void *data, void *cookie, int op,
++                                int x, int y);
++
++struct voshost_func
++{
++    int   (*init)(const char *signature);
++    void  (*exit)(void);
++    int   (*screen_size)(int *w, int *h);
++    void *(*create_window)(int x, int y, int w, int h,
++                           const char *title, void *cookie);
++    void  (*destroy_window)(void *win);
++    void  (*show_window)(void *win);
++    int   (*resize_window)(void *win, int w, int h);
++    void *(*bits)(void *win);
++    int   (*bytes_per_row)(void *win);
++    void  (*present)(void *win, int x, int y, int w, int h);
++    void  (*set_kbd_callback)(vos_host_kbd_fn fn, void *data);
++    void  (*set_mouse_callback)(vos_host_mouse_fn fn, void *data);
++    void  (*set_focus_callback)(vos_host_focus_fn fn, void *data);
++    void  (*set_win_callback)(vos_host_win_fn fn, void *data);
++    void  (*set_title)(void *win, const char *title);
++    void  (*move_window)(void *win, int x, int y);
++    void  (*window_pos)(void *win, int *x, int *y);
++    void  (*activate_window)(void *win);
++    void  (*set_origin)(void *win, int x, int y);
++    /* Host-process environment lookup: in-guest libc getenv cannot see
++       the environment of the hosting process. */
++    const char *(*getenv)(const char *name);
++};
++
++extern void *voshost_handle;
++extern struct voshost_func voshost_func;
++
++#endif /* VOS_HOSTLIB_H */
+diff --git a/arch/all-hosted/hidd/vos/vos_init.c b/arch/all-hosted/hidd/vos/vos_init.c
+new file mode 100644
+index 0000000000..37969c6ccc
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vos_init.c
+@@ -0,0 +1,125 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: V\OS hidd initialization code.
++*/
++
++#include <string.h>
++
++#include <aros/debug.h>
++#include <hidd/keyboard.h>
++#include <hidd/mouse.h>
++#include <graphics/gfxbase.h>
++#include <proto/graphics.h>
++
++#include "vos.h"
++#include LC_LIBDEFS_FILE
++#include "vos_hostlib.h"
++
++/****************************************************************************************/
++
++#undef XSD
++
++/****************************************************************************************/
++
++int VOS_Init(struct vos_staticdata *xsd);
++
++/*
++ * Called from the display class New. Brings up the host glue
++ * (BApplication) once per driver instance.
++ */
++int VOS_Init(struct vos_staticdata *xsd)
++{
++    if (xsd->hostready)
++        return TRUE;
++
++    if (voshost_handle == NULL)
++        return FALSE;
++
++    if (!voshost_func.init("application/x-vnd.aros-hosted"))
++    {
++        bug("[VOS] %s: host glue init failed\n", __func__);
++        return FALSE;
++    }
++
++    xsd->hostready = TRUE;
++
++    return TRUE;
++}
++
++/****************************************************************************************/
++
++/*
++ * Startup: register keyboard, mouse and the display driver with the
++ * system. Mirrors the x11 backend's startup.c.
++ */
++static int VOS_Startup(LIBBASETYPEPTR LIBBASE)
++{
++    struct TagItem kbd_tags[] =
++    {
++        {aHidd_Name        , (IPTR)"VOSKbd"                 },
++        {aHidd_HardwareName, (IPTR)"V\\OS keyboard input"   },
++        {aHidd_ProducerName, (IPTR)"V\\OS"                  },
++        {TAG_DONE          , 0                              }
++    };
++    struct TagItem mouse_tags[] =
++    {
++        {aHidd_Name        , (IPTR)"VOSMouse"              },
++        {aHidd_HardwareName, (IPTR)"V\\OS pointer input"   },
++        {aHidd_ProducerName, (IPTR)"V\\OS"                 },
++        {TAG_DONE          , 0                             }
++    };
++    struct GfxBase *GfxBase;
++    OOP_Object *kbd, *ms;
++    OOP_Object *kbdriver = NULL;
++    OOP_Object *msdriver = NULL;
++    int res = FALSE;
++    ULONG err;
++
++    GfxBase = (struct GfxBase *)OpenLibrary("graphics.library", 41);
++    if (!GfxBase)
++        return FALSE;
++
++    /* Add keyboard and mouse driver to the system */
++    kbd = OOP_NewObject(NULL, CLID_Hidd_Kbd, NULL);
++    ms  = OOP_NewObject(NULL, CLID_Hidd_Mouse, NULL);
++
++    if ((!kbd) || !(ms))
++    {
++        CloseLibrary(&GfxBase->LibNode);
++        return FALSE;
++    }
++
++    kbdriver = HW_AddDriver(kbd, LIBBASE->xsd.kbdclass, kbd_tags);
++    if (kbdriver)
++        msdriver = HW_AddDriver(ms, LIBBASE->xsd.mouseclass, mouse_tags);
++
++    /* If we got no input, we can't work, fail */
++    if (!msdriver)
++    {
++        CloseLibrary(&GfxBase->LibNode);
++        return FALSE;
++    }
++
++    err = AddDisplayDriverA(LIBBASE->xsd.gfxclass, NULL, NULL);
++
++    if (!err)
++    {
++        LIBBASE->library.lib_OpenCnt = 1;
++        res = TRUE;
++    }
++    else
++    {
++        if (kbdriver)
++            HW_RemoveDriver(kbd, kbdriver);
++        if (msdriver)
++            HW_RemoveDriver(ms, msdriver);
++    }
++
++    CloseLibrary(&GfxBase->LibNode);
++
++    return res;
++}
++
++/* This routine must be called AFTER everything all other initialization was run */
++ADD2INITLIB(VOS_Startup, 10);
+diff --git a/arch/all-hosted/hidd/vos/vos_kbdclass.c b/arch/all-hosted/hidd/vos/vos_kbdclass.c
+new file mode 100644
+index 0000000000..4f6ce906e7
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vos_kbdclass.c
+@@ -0,0 +1,157 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: V\OS hidd handling keypresses.
++*/
++
++#define __OOP_NOATTRBASES__
++
++#include <proto/utility.h>
++#include <string.h>
++#include <devices/inputevent.h>
++#include <hidd/keyboard.h>
++
++#include "vos.h"
++#include "vos_hostlib.h"
++
++#include LC_LIBDEFS_FILE
++
++/****************************************************************************************/
++
++static OOP_AttrBase HiddInputAB;
++
++static struct OOP_ABDescr attrbases[] =
++{
++    { IID_Hidd_Input  , &HiddInputAB    },
++    { NULL          , NULL          }
++};
++
++/****************************************************************************************/
++
++/*
++ * Trampoline called by the host glue from the BWindow thread. Converts
++ * the host keycode into an AROS rawkey event and feeds the registered
++ * keyboard.device interrupt handler, the same way the x11 backend's
++ * task feeds X KeyPress/KeyRelease events in.
++ */
++VOID voskbd_host_event(void *data, unsigned int key)
++{
++    struct vos_staticdata *xsd = data;
++    struct voskbd_data *kbd;
++    int code;
++
++    ObtainSemaphoreShared(&xsd->sema);
++    if (xsd->kbdhidd == NULL)
++    {
++        ReleaseSemaphore(&xsd->sema);
++        return;
++    }
++    kbd = (struct voskbd_data *)OOP_INST_DATA(OOP_OCLASS(xsd->kbdhidd), xsd->kbdhidd);
++
++    if (key & 0x100)
++    {
++        /* Key up marker from the glue: raw keycode without the marker. */
++        code = vos_key_release(kbd, key & 0xff);
++    }
++    else
++    {
++        code = vos_key_press(kbd, key);
++    }
++
++    if (code >= 0)
++    {
++        struct pHidd_Kbd_Event event;
++        event.flags = 0;
++        event.code = code;
++        kbd->kbd_callback(kbd->callbackdata, &event);
++    }
++
++    ReleaseSemaphore(&xsd->sema);
++}
++
++/****************************************************************************************/
++
++OOP_Object * VOSKbd__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *msg)
++{
++    BOOL                has_kbd_hidd = FALSE;
++    struct TagItem      *tag, *tstate;
++    InputIrqCallBack_t  callback = NULL;
++
++    ObtainSemaphoreShared( &XSD(cl)->sema);
++
++    if (XSD(cl)->kbdhidd)
++        has_kbd_hidd = TRUE;
++
++    ReleaseSemaphore( &XSD(cl)->sema);
++
++    if (has_kbd_hidd) { /* Cannot open twice */
++        return NULL;
++    }
++
++    tstate = msg->attrList;
++    while ((tag = NextTagItem(&tstate))) {
++        ULONG idx;
++
++        if (IS_HIDDINPUT_ATTR(tag->ti_Tag, idx)) {
++            switch (idx) {
++                case aoHidd_Input_IrqHandler:
++                    callback = (APTR)tag->ti_Data;
++                    break;
++            }
++        }
++    } /* while (tags to process) */
++
++    if (NULL == callback) {
++        return NULL;
++    }
++
++    o = (OOP_Object *)OOP_DoSuperMethod(cl, o, (OOP_Msg)msg);
++    if (o) {
++        struct voskbd_data *data = OOP_INST_DATA(cl, o);
++
++        data->kbd_callback = callback;
++        OOP_GetAttr(o, aHidd_Input_IrqHandlerData, (IPTR *)&data->callbackdata);
++        memset(&data->keys, 0, sizeof(data->keys));
++        data->active = FALSE;
++
++        ObtainSemaphore( &XSD(cl)->sema);
++        XSD(cl)->kbdhidd = o;
++        ReleaseSemaphore( &XSD(cl)->sema);
++
++        /* Feed host key events into this instance from now on. */
++        voshost_func.set_kbd_callback(voskbd_host_event, XSD(cl));
++    }
++
++    return o;
++}
++
++/****************************************************************************************/
++
++VOID VOSKbd__Root__Dispose(OOP_Class *cl, OOP_Object *o, OOP_Msg msg)
++{
++    ObtainSemaphore( &XSD(cl)->sema);
++    XSD(cl)->kbdhidd = NULL;
++    ReleaseSemaphore( &XSD(cl)->sema);
++    OOP_DoSuperMethod(cl, o, msg);
++}
++
++/****************************************************************************************/
++
++#undef XSD
++#define XSD(cl) (&LIBBASE->xsd)
++
++/****************************************************************************************/
++
++static int VOSKbd_Init(LIBBASETYPEPTR LIBBASE)
++{
++    return OOP_ObtainAttrBases(attrbases);
++}
++
++static int VOSKbd_Expunge(LIBBASETYPEPTR LIBBASE)
++{
++    OOP_ReleaseAttrBases(attrbases);
++    return TRUE;
++}
++
++ADD2INITLIB(VOSKbd_Init, 0)
++ADD2EXPUNGELIB(VOSKbd_Expunge, 0)
+diff --git a/arch/all-hosted/hidd/vos/vos_keytable.c b/arch/all-hosted/hidd/vos/vos_keytable.c
+new file mode 100644
+index 0000000000..f26638c4b6
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vos_keytable.c
+@@ -0,0 +1,193 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: Keycode translation for the V\OS gfx HIDD.
++    Lang: English.
++*/
++
++/*
++ * V\OS key events carry the hybrid keycode space documented in
++ * headers/os/interface/keyboard skills and
++ * src/add-ons/input_server/devices/keyboard/LinuxKeycodeMap.h:
++ * codes <= 0x7f are the legacy physical layout, codes >= 0x80
++ * are raw evdev codes passed through. Both are translated here into
++ * AROS rawkey codes, the same role the x11 backend's
++ * keycode2rawkey.table plays for X keycodes.
++ */
++
++#include "vos.h"
++
++/* Index: legacy keycode. Value: AROS rawkey, 0xff = unmapped. */
++static const UBYTE legacy2rawkey[0x80] =
++{
++    /* 0x00 */  0xff,
++    /* 0x01 Esc            */  0x45,
++    /* 0x02 F1             */  0x50,
++    /* 0x03 F2             */  0x51,
++    /* 0x04 F3             */  0x52,
++    /* 0x05 F4             */  0x53,
++    /* 0x06 F5             */  0x54,
++    /* 0x07 F6             */  0x55,
++    /* 0x08 F7             */  0x56,
++    /* 0x09 F8             */  0x57,
++    /* 0x0a F9             */  0x58,
++    /* 0x0b F10            */  0x59,
++    /* 0x0c F11            */  0x4b,
++    /* 0x0d F12            */  0x5f,   /* HELP, mirrors the x11 table */
++    /* 0x0e Print          */  0x6c,
++    /* 0x0f ScrLk          */  0x6b,
++    /* 0x10 Pause          */  0x6e,
++    /* 0x11 `              */  0x00,
++    /* 0x12 1              */  0x01,
++    /* 0x13 2              */  0x02,
++    /* 0x14 3              */  0x03,
++    /* 0x15 4              */  0x04,
++    /* 0x16 5              */  0x05,
++    /* 0x17 6              */  0x06,
++    /* 0x18 7              */  0x07,
++    /* 0x19 8              */  0x08,
++    /* 0x1a 9              */  0x09,
++    /* 0x1b 0              */  0x0a,
++    /* 0x1c -              */  0x0c,
++    /* 0x1d =              */  0x0d,
++    /* 0x1e Backspace      */  0x41,
++    /* 0x1f Insert         */  0x47,
++    /* 0x20 Home           */  0x70,
++    /* 0x21 PageUp         */  0x48,
++    /* 0x22 NumLk          */  0x6a,
++    /* 0x23 KP/            */  0x5c,
++    /* 0x24 KP*            */  0x5d,
++    /* 0x25 KP-            */  0x4a,
++    /* 0x26 Tab            */  0x42,
++    /* 0x27 Q              */  0x10,
++    /* 0x28 W              */  0x11,
++    /* 0x29 E              */  0x12,
++    /* 0x2a R              */  0x13,
++    /* 0x2b T              */  0x14,
++    /* 0x2c Y              */  0x15,
++    /* 0x2d U              */  0x16,
++    /* 0x2e I              */  0x17,
++    /* 0x2f O              */  0x18,
++    /* 0x30 P              */  0x19,
++    /* 0x31 [              */  0x1a,
++    /* 0x32 ]              */  0x1b,
++    /* 0x33 \              */  0x0e,
++    /* 0x34 Del            */  0x46,
++    /* 0x35 End            */  0x71,
++    /* 0x36 PgDn           */  0x49,
++    /* 0x37 KP7            */  0x3d,
++    /* 0x38 KP8            */  0x3e,
++    /* 0x39 KP9            */  0x3f,
++    /* 0x3a KP+            */  0x5e,
++    /* 0x3b CapsLk         */  0x62,
++    /* 0x3c A              */  0x20,
++    /* 0x3d S              */  0x21,
++    /* 0x3e D              */  0x22,
++    /* 0x3f F              */  0x23,
++    /* 0x40 G              */  0x24,
++    /* 0x41 H              */  0x25,
++    /* 0x42 J              */  0x26,
++    /* 0x43 K              */  0x27,
++    /* 0x44 L              */  0x28,
++    /* 0x45 ;              */  0x29,
++    /* 0x46 '              */  0x2a,
++    /* 0x47 Enter          */  0x44,
++    /* 0x48 KP4            */  0x2d,
++    /* 0x49 KP5            */  0x2e,
++    /* 0x4a KP6            */  0x2f,
++    /* 0x4b LShift         */  0x60,
++    /* 0x4c Z              */  0x31,
++    /* 0x4d X              */  0x32,
++    /* 0x4e C              */  0x33,
++    /* 0x4f V              */  0x34,
++    /* 0x50 B              */  0x35,
++    /* 0x51 N              */  0x36,
++    /* 0x52 M              */  0x37,
++    /* 0x53 ,              */  0x38,
++    /* 0x54 .              */  0x39,
++    /* 0x55 /              */  0x3a,
++    /* 0x56 RShift         */  0x61,
++    /* 0x57 Up             */  0x4c,
++    /* 0x58 KP1            */  0x1d,
++    /* 0x59 KP2            */  0x1e,
++    /* 0x5a KP3            */  0x1f,
++    /* 0x5b KPEnter        */  0x43,
++    /* 0x5c LCtrl          */  0x63,
++    /* 0x5d LAlt           */  0x64,
++    /* 0x5e Space          */  0x40,
++    /* 0x5f RAlt           */  0x65,
++    /* 0x60 RCtrl          */  0x63,
++    /* 0x61 Left           */  0x4f,
++    /* 0x62 Down           */  0x4d,
++    /* 0x63 Right          */  0x4e,
++    /* 0x64 KP0            */  0x0f,
++    /* 0x65 KP.            */  0x3c,
++    /* 0x66 LMeta          */  0x66,
++    /* 0x67 RMeta          */  0x67,
++    /* 0x68 Menu           */  0x67
++};
++
++/* Index: evdev code minus 0x80. Value: AROS rawkey, 0xff = unmapped.
++ * Only keys with no legacy slot reach this range; the table covers
++ * evdev 0x80-0xdf (F13-F24, media, browser, keypad equal/comma). */
++#define EVDEV_TABLE_MAX 0x60
++static const UBYTE evdev2rawkey[EVDEV_TABLE_MAX] =
++{
++    /* 0x80-0x87 KEY_F13-KEY_F20       */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    /* 0x88-0x8f KEY_F21-KEY_F24       */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    /* 0x90-0x97 console switch        */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    /* 0x98-0x9f keyboard lang         */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    /* 0xa0-0xa7 browser keys          */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    /* 0xa8-0xaf                       */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    /* 0xb0-0xb7 media keys            */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    /* 0xb8-0xbf                       */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    /* 0xc0-0xc7                       */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    /* 0xc8-0xcf                       */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    /* 0xd0-0xd7                       */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
++    /* 0xd8-0xdf                       */  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
++};
++
++int vos_keycode2rawkey(unsigned int key)
++{
++    if (key < 0x80)
++        return legacy2rawkey[key];
++
++    key -= 0x80;
++    if (key < EVDEV_TABLE_MAX)
++        return evdev2rawkey[key];
++
++    return 0xff;
++}
++
++/* Press bookkeeping shared with the release path. Returns the rawkey to
++ * deliver, or -1 when the key is unmapped or already held. */
++static int vos_key_track(struct vos_keystate *s, unsigned int key, int raw)
++{
++    if (key >= 256 || s->key[key])
++        return -1;
++    if (raw < 0 || raw >= 128)
++    {
++        s->key[key] = 0xffff;
++        return -1;
++    }
++    s->key[key] = raw + 1;
++    return s->count[raw]++ == 0 ? raw : -1;
++}
++
++int vos_key_press(struct voskbd_data *data, unsigned int key)
++{
++    return vos_key_track(&data->keys, key, vos_keycode2rawkey(key));
++}
++
++int vos_key_release(struct voskbd_data *data, unsigned int key)
++{
++    unsigned int held;
++    struct vos_keystate *s = &data->keys;
++
++    if (key >= 256 || !(held = s->key[key]))
++        return -1;
++    s->key[key] = 0;
++    if (held == 0xffff)
++        return -1;
++    return --s->count[held - 1] == 0 ? (int)((held - 1) | 0x80) : -1;
++}
+diff --git a/arch/all-hosted/hidd/vos/vos_mouseclass.c b/arch/all-hosted/hidd/vos/vos_mouseclass.c
+new file mode 100644
+index 0000000000..3b52914e7c
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vos_mouseclass.c
+@@ -0,0 +1,166 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: V\OS hidd handling mouse events.
++*/
++
++#define __OOP_NOATTRBASES__
++
++#include <aros/debug.h>
++#include <proto/utility.h>
++#include <hidd/input.h>
++#include <hidd/mouse.h>
++
++#include "vos.h"
++#include "vos_hostlib.h"
++
++#include LC_LIBDEFS_FILE
++
++/****************************************************************************************/
++
++static OOP_AttrBase HiddInputAB;
++static OOP_AttrBase HiddMouseAB;
++
++static struct OOP_ABDescr attrbases[] =
++{
++    { IID_Hidd_Input, &HiddInputAB  },
++    { IID_Hidd_Mouse, &HiddMouseAB  },
++    { NULL          , NULL          }
++};
++
++/****************************************************************************************/
++
++/*
++ * Trampoline called by the host glue from the BWindow thread. Converts
++ * host mouse events into HIDD mouse events and feeds the registered
++ * gameport.device interrupt handler, the same way the x11 backend's
++ * task feeds X ButtonPress/Motion events in.
++ */
++VOID vosmouse_host_event(void *data, int x, int y, int kind, int button, int wheel_delta)
++{
++    struct vos_staticdata *xsd = data;
++    struct vosmouse_data *mouse;
++    struct pHidd_Mouse_Event e;
++
++    ObtainSemaphoreShared(&xsd->sema);
++    if (xsd->mousehidd == NULL)
++    {
++        ReleaseSemaphore(&xsd->sema);
++        return;
++    }
++    mouse = (struct vosmouse_data *)OOP_INST_DATA(OOP_OCLASS(xsd->mousehidd), xsd->mousehidd);
++
++    e.x = x;
++    e.y = y;
++
++    switch (kind)
++    {
++        case VHOST_EVT_PRESS:
++            e.button = button;
++            e.type   = vHidd_Mouse_Press;
++            mouse->mouse_callback(mouse->callbackdata, &e);
++            break;
++
++        case VHOST_EVT_RELEASE:
++            e.button = button;
++            e.type   = vHidd_Mouse_Release;
++            mouse->mouse_callback(mouse->callbackdata, &e);
++            break;
++
++        case VHOST_EVT_MOTION:
++            e.button = vHidd_Mouse_NoButton;
++            e.type   = vHidd_Mouse_Motion;
++            mouse->mouse_callback(mouse->callbackdata, &e);
++            break;
++
++        case VHOST_EVT_WHEEL:
++            e.type   = vHidd_Mouse_WheelMotion;
++            e.button = vHidd_Mouse_NoButton;
++            e.x      = 0;
++            e.y      = wheel_delta;
++            mouse->mouse_callback(mouse->callbackdata, &e);
++            break;
++    }
++
++    ReleaseSemaphore(&xsd->sema);
++}
++
++/****************************************************************************************/
++
++OOP_Object * VOSMouse__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *msg)
++{
++    BOOL has_mouse_hidd = FALSE;
++
++    ObtainSemaphoreShared( &XSD(cl)->sema);
++
++    if (XSD(cl)->mousehidd)
++        has_mouse_hidd = TRUE;
++
++    ReleaseSemaphore( &XSD(cl)->sema);
++
++    if (has_mouse_hidd) /* Cannot open twice */
++        return NULL; /* Should have some error code here */
++
++    o = (OOP_Object *)OOP_DoSuperMethod(cl, o, (OOP_Msg)msg);
++    if (o) {
++        struct vosmouse_data *data = OOP_INST_DATA(cl, o);
++        struct TagItem       *tag, *tstate;
++
++        tstate = msg->attrList;
++        while ((tag = NextTagItem(&tstate))) {
++            ULONG idx;
++
++            if (IS_HIDDINPUT_ATTR(tag->ti_Tag, idx)) {
++                switch (idx) {
++                    case aoHidd_Input_IrqHandler:
++                        data->mouse_callback = (APTR)tag->ti_Data;
++                        break;
++                }
++            }
++
++        } /* while (tags to process) */
++
++        OOP_GetAttr(o, aHidd_Input_IrqHandlerData, (IPTR *)&data->callbackdata);
++
++        /* Install the mouse hidd */
++        ObtainSemaphore( &XSD(cl)->sema);
++        XSD(cl)->mousehidd = o;
++        ReleaseSemaphore( &XSD(cl)->sema);
++
++        /* Feed host mouse events into this instance from now on. */
++        voshost_func.set_mouse_callback(vosmouse_host_event, XSD(cl));
++    }
++
++    return o;
++}
++
++/****************************************************************************************/
++
++VOID VOSMouse__Root__Dispose(OOP_Class *cl, OOP_Object *o, OOP_Msg msg)
++{
++    ObtainSemaphore( &XSD(cl)->sema);
++    XSD(cl)->mousehidd = NULL;
++    ReleaseSemaphore( &XSD(cl)->sema);
++    OOP_DoSuperMethod(cl, o, msg);
++}
++
++/****************************************************************************************/
++
++#undef XSD
++#define XSD(cl) (&LIBBASE->xsd)
++
++/****************************************************************************************/
++
++static int VOSMouse_Init(LIBBASETYPEPTR LIBBASE)
++{
++    return OOP_ObtainAttrBases(attrbases);
++}
++
++static int VOSMouse_Expunge(LIBBASETYPEPTR LIBBASE)
++{
++    OOP_ReleaseAttrBases(attrbases);
++    return TRUE;
++}
++
++ADD2INITLIB(VOSMouse_Init, 0)
++ADD2EXPUNGELIB(VOSMouse_Expunge, 0)
+diff --git a/arch/all-hosted/hidd/vos/vos_winmap.c b/arch/all-hosted/hidd/vos/vos_winmap.c
+new file mode 100644
+index 0000000000..ffd1e66cff
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vos_winmap.c
+@@ -0,0 +1,909 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: Map each AROS top-level window to its own host BWindow.
++    Lang: English.
++*/
++
++#include <aros/debug.h>
++#include <exec/types.h>
++#include <exec/tasks.h>
++#include <proto/exec.h>
++#include <proto/intuition.h>
++#include <intuition/intuition.h>
++#include <intuition/intuitionbase.h>
++#include <utility/tagitem.h>
++
++#include <string.h>
++#include <stdlib.h>
++
++#include "vos.h"
++#include "vos_hostlib.h"
++#include "vosgfx_bitmapclass.h"
++#include LC_LIBDEFS_FILE
++
++/****************************************************************************************/
++
++/*
++ * Build-time default comes from the VOS gfx HIDD configuration
++ * (##begin cdefprivate of vosgfx.conf -> vosgfx_libdefs.h). Fall back
++ * to the same value here so this file stays single-window even when
++ * the generated header is not in the include path.
++ */
++#ifndef VOS_WINMAP_DEFAULT
++#define VOS_WINMAP_DEFAULT 0
++#endif
++
++/****************************************************************************************/
++
++#define WINMAP_MAXSNAP   64
++#define WINMAP_STACKSIZE 262144
++
++/* Stack watermark: fill the unused stack with 0xC5 at task entry and
++   report the deepest byte ever touched. Logs only on a new peak. */
++#define WINMAP_FILLBYTE   0xC5
++
++static UBYTE *winmap_splower;
++static UBYTE *winmap_spuupper;
++static LONG   winmap_peak;
++static int    winmap_syncdepth;
++
++static __attribute__((noinline)) APTR winmap_frame(void)
++{
++    return __builtin_frame_address(0);
++}
++
++static void winmap_stack_init(void)
++{
++    struct Task *self = FindTask(NULL);
++
++    winmap_splower = (UBYTE *)self->tc_SPLower;
++    winmap_spuupper = (UBYTE *)self->tc_SPUpper;
++    winmap_peak = 0;
++    if (winmap_splower != NULL && winmap_spuupper != NULL
++        && winmap_splower < (UBYTE *)winmap_frame())
++        memset(winmap_splower, WINMAP_FILLBYTE,
++               (UBYTE *)winmap_frame() - winmap_splower);
++}
++
++static LONG winmap_stack_used(void)
++{
++    UBYTE *p = winmap_splower;
++    UBYTE *frame = (UBYTE *)winmap_frame();
++
++    if (p == NULL || winmap_spuupper == NULL)
++        return -1;
++    while (p < frame && *p == (UBYTE)WINMAP_FILLBYTE)
++        p++;
++    return (LONG)(winmap_spuupper - p);
++}
++
++static void winmap_stack_report(const char *stage)
++{
++    LONG used = winmap_stack_used();
++
++    if (used > winmap_peak)
++    {
++        winmap_peak = used;
++        bug("[VOSGFX] winmap: stack peak %ld bytes at %s "
++            "(lower=%lx upper=%lx frame=%lx)\n",
++            used, stage,
++            (unsigned long)winmap_splower,
++            (unsigned long)winmap_spuupper,
++            (unsigned long)winmap_frame());
++    }
++}
++
++
++struct winsnap
++{
++    struct Window *awin;
++    WORD    x, y, w, h;
++    BYTE    bl, bt, br, bb;
++    BOOL    active;
++    char    title[128];
++};
++
++/* Actions collected under mapsem, executed with no lock held. */
++enum
++{
++    WA_NONE = 0,
++    WA_CREATE,
++    WA_DESTROY,
++    WA_MOVE,
++    WA_RESIZE,
++    WA_TITLE,
++    WA_RAISE,
++    WA_CLOSE,       /* host asked to close the AROS window */
++    WA_ACTIVATE,    /* host focus -> AROS ActiveWindow */
++    WA_MOVED,       /* host drag -> MoveWindow */
++    WA_SIZED        /* host resize -> SizeWindow */
++};
++
++struct winact
++{
++    int     kind;
++    struct vos_winmap *node;
++    struct Window *awin;
++    WORD    x, y, w, h;
++    char    title[128];
++};
++
++/****************************************************************************************/
++
++/*
++ * Host -> AROS trampoline. Runs on the V\OS window looper thread, so it
++ * must not block: record the operation under opsem and wake the sync
++ * task. The cookie is the map node; the node is only ever freed by the
++ * sync task after the host window is destroyed, and destroy waits for
++ * the looper, so the cookie cannot dangle here.
++ */
++static VOID voswin_host_event(void *data, void *cookie, int op, int x, int y)
++{
++    struct vos_staticdata *xsd = data;
++    struct vos_winmap *node = cookie;
++
++    if (node == NULL)
++        return;
++
++    ObtainSemaphore(&xsd->opsem);
++    /* A pending close must not be clobbered before the sync task runs:
++       QuitRequested posts VHOST_WIN_CLOSED then Hide(), and Hide()
++       synchronously fires WindowActivated -> VHOST_WIN_FOCUSED which
++       used to overwrite node->pop so WA_CLOSE was never queued. */
++    if (node->pop != VHOST_WIN_CLOSED || op == VHOST_WIN_CLOSED)
++    {
++        node->pop = op;
++        node->px = x;
++        node->py = y;
++    }
++    ReleaseSemaphore(&xsd->opsem);
++
++    if (xsd->winntask != NULL)
++        Signal(xsd->winntask, 1L << xsd->winnsig);
++}
++
++/****************************************************************************************/
++
++static void winmap_copytitle(char *dst, const char *src, size_t size)
++{
++    if (src == NULL)
++        src = "";
++    strncpy(dst, src, size - 1);
++    dst[size - 1] = '\0';
++}
++
++/****************************************************************************************/
++
++static BOOL winmap_same_rect(const struct vos_winmap *node,
++                             const struct winsnap *snap)
++{
++    return node->ax == snap->x && node->ay == snap->y
++        && node->aw == snap->w && node->ah == snap->h;
++}
++
++/****************************************************************************************/
++
++/*
++ * Snapshot the intuition window list. LockIBase is taken alone (never
++ * with mapsem/opsem held) and released before anything else runs.
++ */
++static int winmap_snapshot(struct winsnap *snaps)
++{
++    struct IntuitionBase *ibase = IntuitionBase;
++    struct Screen *screen;
++    struct Window *w;
++    ULONG lock;
++    int n = 0;
++
++    if (ibase == NULL)
++        return 0;
++
++    lock = LockIBase(0);
++    for (screen = ibase->FirstScreen; screen != NULL;
++         screen = screen->NextScreen)
++    {
++        for (w = screen->FirstWindow; w != NULL; w = w->NextWindow)
++        {
++            struct winsnap *s;
++
++            /* The backdrop stays on the screen-bitmap path. */
++            if (w->Flags & WFLG_BACKDROP)
++                continue;
++            if (n >= WINMAP_MAXSNAP)
++                break;
++
++            s = &snaps[n];
++            s->awin = w;
++            if (w->WLayer != NULL)
++            {
++                s->x = w->WLayer->bounds.MinX;
++                s->y = w->WLayer->bounds.MinY;
++                s->w = w->WLayer->bounds.MaxX - w->WLayer->bounds.MinX + 1;
++                s->h = w->WLayer->bounds.MaxY - w->WLayer->bounds.MinY + 1;
++            }
++            else
++            {
++                s->x = w->LeftEdge;
++                s->y = w->TopEdge;
++                s->w = w->Width + w->BorderLeft + w->BorderRight;
++                s->h = w->Height + w->BorderTop + w->BorderBottom;
++            }
++            if (s->w <= 0 || s->h <= 0)
++                continue;
++
++            s->bl = w->BorderLeft;
++            s->bt = w->BorderTop;
++            s->br = w->BorderRight;
++            s->bb = w->BorderBottom;
++            s->active = (w == ibase->ActiveWindow);
++            winmap_copytitle(s->title, (const char *)w->Title,
++                             sizeof(s->title));
++            n++;
++        }
++    }
++    UnlockIBase(lock);
++
++    return n;
++}
++
++/****************************************************************************************/
++
++static struct winsnap *winmap_find(struct winsnap *snaps, int n,
++                                   struct Window *awin)
++{
++    int i;
++
++    for (i = 0; i < n; i++)
++    {
++        if (snaps[i].awin == awin)
++            return &snaps[i];
++    }
++    return NULL;
++}
++
++/****************************************************************************************/
++
++/*
++ * Full sync: walk intuition, diff against the map, queue actions, then
++ * execute them. Lock ordering: LockIBase alone; mapsem may nest opsem;
++ * neither is held across a host or intuition call (those may block on
++ * a looper thread which itself takes opsem).
++ */
++void vos_winmap_sync(struct vos_staticdata *xsd)
++{
++    struct winsnap snaps[WINMAP_MAXSNAP];
++    struct winact acts[WINMAP_MAXSNAP * 2];
++    struct vos_winmap *node, *next;
++    int nsnap, nact = 0;
++    int i;
++    int sx = 0, sy = 0;
++    BOOL needpos = FALSE;
++
++    if (winmap_syncdepth != 0)
++        bug("[VOSGFX] winmap: RECURSIVE sync depth=%d\n",
++            winmap_syncdepth);
++    winmap_syncdepth++;
++    winmap_stack_report("sync-entry");
++
++    if (!xsd->mapenable || xsd->fbdata == NULL)
++    {
++        bug("[VOSGFX] winmap: sync skipped mapenable=%ld fbdata=%lx\n",
++            (long)xsd->mapenable, (unsigned long)xsd->fbdata);
++        winmap_syncdepth--;
++        return;
++    }
++
++    nsnap = winmap_snapshot(snaps);
++    if (nsnap == 0 && IsListEmpty(&xsd->winmap))
++    {
++        winmap_syncdepth--;
++        return;
++    }
++
++    ObtainSemaphore(&xsd->mapsem);
++
++    /* Existing nodes: destroy, follow or drop pending host ops. */
++    ForeachNodeSafe(&xsd->winmap, node, next)
++    {
++        struct winsnap *snap = winmap_find(snaps, nsnap, node->awin);
++        struct winact *act;
++        ULONG pop;
++        int px, py;
++        BOOL rect_changed;
++        WORD oldw, oldh;
++
++        if (snap == NULL)
++        {
++            /* AROS closed it: remove from the map now, destroy the
++               host window with no lock held. */
++            if (nact < (int)(sizeof(acts) / sizeof(acts[0])))
++            {
++                act = &acts[nact++];
++                act->kind = WA_DESTROY;
++                act->node = node;
++            }
++            Remove(&node->node);
++            continue;
++        }
++
++        ObtainSemaphore(&xsd->opsem);
++        pop = node->pop;
++        px = node->px;
++        py = node->py;
++        node->pop = 0;
++        ReleaseSemaphore(&xsd->opsem);
++
++        if (pop != VHOST_WIN_NONE)
++            bug("[VOSGFX] winmap: pop op=%lu px=%ld py=%ld '%s'\n",
++                (unsigned long)pop, (long)px, (long)py, node->title);
++
++        /* Compare before adopting the snapshot's rect. */
++        rect_changed = !winmap_same_rect(node, snap);
++        oldw = node->aw;
++        oldh = node->ah;
++
++        node->ax = snap->x;
++        node->ay = snap->y;
++        node->aw = snap->w;
++        node->ah = snap->h;
++        node->bl = snap->bl;
++        node->bt = snap->bt;
++        node->br = snap->br;
++        node->bb = snap->bb;
++
++        /* The host window may already have been moved by the app
++           server, or is about to be moved by WA_MOVE/WA_MOVED, while
++           the mirror still intersects with the previous origin. Refill
++           the whole window for the next few presents so the strip the
++           old origin could not reach is never left unpainted. */
++        if (rect_changed)
++            node->fullrep = 4;
++
++        if (node->hostwin == NULL)
++            continue;   /* create still in flight */
++
++        /* A host drag is handled by the pending move below; any other
++           rect change means AROS moved/resized and the host follows. */
++        if (rect_changed && pop != VHOST_WIN_MOVED
++            && nact < (int)(sizeof(acts) / sizeof(acts[0])))
++        {
++            act = &acts[nact++];
++            act->kind = WA_MOVE;
++            act->node = node;
++            act->x = snap->x;
++            act->y = snap->y;
++            act->w = snap->w;
++            act->h = snap->h;
++            needpos = TRUE;
++        }
++        if (rect_changed && (snap->w != oldw || snap->h != oldh)
++            && pop != VHOST_WIN_RESIZED
++            && nact < (int)(sizeof(acts) / sizeof(acts[0])))
++        {
++            act = &acts[nact++];
++            act->kind = WA_RESIZE;
++            act->node = node;
++            act->w = snap->w;
++            act->h = snap->h;
++        }
++        if (strcmp(node->title, snap->title) != 0
++            && nact < (int)(sizeof(acts) / sizeof(acts[0])))
++        {
++            act = &acts[nact++];
++            act->kind = WA_TITLE;
++            act->node = node;
++            winmap_copytitle(act->title, snap->title, sizeof(act->title));
++        }
++        if (snap->active && !node->hostfoc
++            && nact < (int)(sizeof(acts) / sizeof(acts[0])))
++        {
++            act = &acts[nact++];
++            act->kind = WA_RAISE;
++            act->node = node;
++        }
++
++        switch (pop)
++        {
++        case VHOST_WIN_MOVED:
++            if (nact < (int)(sizeof(acts) / sizeof(acts[0])))
++            {
++                act = &acts[nact++];
++                act->kind = WA_MOVED;
++                act->node = node;
++                act->x = px;
++                act->y = py;
++                needpos = TRUE;
++            }
++            break;
++
++        case VHOST_WIN_RESIZED:
++            if (nact < (int)(sizeof(acts) / sizeof(acts[0])))
++            {
++                act = &acts[nact++];
++                act->kind = WA_SIZED;
++                act->node = node;
++                act->x = px;
++                act->y = py;
++            }
++            break;
++
++        case VHOST_WIN_CLOSED:
++            if (nact < (int)(sizeof(acts) / sizeof(acts[0])))
++            {
++                act = &acts[nact++];
++                act->kind = WA_CLOSE;
++                act->node = node;
++                act->awin = node->awin;
++            }
++            break;
++
++        case VHOST_WIN_FOCUSED:
++            if (px != 0 && !snap->active
++                && nact < (int)(sizeof(acts) / sizeof(acts[0])))
++            {
++                act = &acts[nact++];
++                act->kind = WA_ACTIVATE;
++                act->node = node;
++                act->awin = node->awin;
++            }
++            if (px != 0)
++                node->hostfoc = TRUE;
++            else
++                node->hostfoc = FALSE;
++            break;
++        }
++    }
++
++    /* New AROS windows: insert nodes (hostwin NULL until created). */
++    for (i = 0; i < nsnap; i++)
++    {
++        struct vos_winmap *fresh;
++        struct winact *act;
++        BOOL found = FALSE;
++
++        ForeachNode(&xsd->winmap, node)
++        {
++            if (node->awin == snaps[i].awin)
++            {
++                found = TRUE;
++                break;
++            }
++        }
++        if (found)
++            continue;
++        if (nact >= (int)(sizeof(acts) / sizeof(acts[0])))
++            break;
++
++        fresh = AllocVec(sizeof(*fresh), MEMF_CLEAR | MEMF_PUBLIC);
++        if (fresh == NULL)
++            continue;
++        fresh->awin = snaps[i].awin;
++        fresh->ax = snaps[i].x;
++        fresh->ay = snaps[i].y;
++        fresh->aw = snaps[i].w;
++        fresh->ah = snaps[i].h;
++        fresh->bl = snaps[i].bl;
++        fresh->bt = snaps[i].bt;
++        fresh->br = snaps[i].br;
++        fresh->bb = snaps[i].bb;
++        winmap_copytitle(fresh->title, snaps[i].title, sizeof(fresh->title));
++        AddTail(&xsd->winmap, &fresh->node);
++
++        act = &acts[nact++];
++        act->kind = WA_CREATE;
++        act->node = fresh;
++        act->x = snaps[i].x;
++        act->y = snaps[i].y;
++        act->w = snaps[i].w;
++        act->h = snaps[i].h;
++        winmap_copytitle(act->title, snaps[i].title, sizeof(act->title));
++        needpos = TRUE;
++    }
++
++    ReleaseSemaphore(&xsd->mapsem);
++
++    if (nact == 0)
++    {
++        winmap_stack_report("sync-exit");
++        winmap_syncdepth--;
++        return;
++    }
++
++    /* Host frame position of the screen window maps AROS (0,0). */
++    if (needpos && xsd->fbdata != NULL && xsd->fbdata->hostwindow != NULL)
++        voshost_func.window_pos(xsd->fbdata->hostwindow, &sx, &sy);
++
++    for (i = 0; i < nact; i++)
++    {
++        struct winact *act = &acts[i];
++
++        switch (act->kind)
++        {
++        case WA_DESTROY:
++            if (act->node->hostwin != NULL)
++            {
++                voshost_func.destroy_window(act->node->hostwin);
++                act->node->hostwin = NULL;
++            }
++            FreeVec(act->node);
++            break;
++
++        case WA_CREATE:
++        {
++            void *win;
++
++            winmap_stack_report("pre-create");
++            win = voshost_func.create_window(sx + act->x, sy + act->y,
++                                             act->w, act->h,
++                                             act->title, act->node);
++            winmap_stack_report("post-create");
++            ObtainSemaphore(&xsd->mapsem);
++            act->node->hostwin = win;
++            ReleaseSemaphore(&xsd->mapsem);
++            if (win != NULL)
++            {
++                voshost_func.set_origin(win, act->x, act->y);
++                voshost_func.show_window(win);
++                winmap_stack_report("post-show");
++                bug("[VOSGFX] winmap: created host win %lx for AROS "
++                    "window %lx '%s' at %d,%d %dx%d\n",
++                    (unsigned long)win,
++                    (unsigned long)act->node->awin,
++                    act->title, act->x, act->y, act->w, act->h);
++                vos_winmap_mirror(xsd, xsd->fbdata, act->x, act->y,
++                                  act->w, act->h);
++                winmap_stack_report("post-mirror");
++            }
++            else
++            {
++                bug("[VOSGFX] winmap: create host FAILED for AROS "
++                    "window %lx '%s' at %d,%d %dx%d\n",
++                    (unsigned long)act->node->awin,
++                    act->title, act->x, act->y, act->w, act->h);
++            }
++            break;
++        }
++
++        case WA_MOVE:
++            bug("[VOSGFX] winmap: AROS moved -> host follow %d,%d %dx%d "
++                "'%s'\n", act->x, act->y, act->w, act->h,
++                act->node->title);
++            voshost_func.move_window(act->node->hostwin,
++                                     sx + act->x, sy + act->y);
++            voshost_func.set_origin(act->node->hostwin, act->x, act->y);
++            break;
++
++        case WA_RESIZE:
++            voshost_func.resize_window(act->node->hostwin,
++                                       act->w, act->h);
++            break;
++
++        case WA_TITLE:
++            bug("[VOSGFX] winmap: title '%s' -> '%s'\n",
++                act->node->title, act->title);
++            winmap_copytitle(act->node->title, act->title,
++                             sizeof(act->node->title));
++            voshost_func.set_title(act->node->hostwin, act->title);
++            break;
++
++        case WA_RAISE:
++            bug("[VOSGFX] winmap: AROS active -> activate host '%s'\n",
++                act->node->title);
++            voshost_func.activate_window(act->node->hostwin);
++            break;
++
++        case WA_MOVED:
++        {
++            /* Host-driven move: AROS window follows (preferred
++               authority). dx/dy are in AROS screen coordinates. */
++            int tx = act->x - sx;
++            int ty = act->y - sy;
++            int dx = tx - act->node->ax;
++            int dy = ty - act->node->ay;
++
++            if (dx != 0 || dy != 0)
++            {
++                bug("[VOSGFX] winmap: host move -> MoveWindow(%ld,%ld) "
++                    "for %lx\n", (long)dx, (long)dy,
++                    (unsigned long)act->node->awin);
++                MoveWindow(act->node->awin, dx, dy);
++            }
++            break;
++        }
++
++        case WA_SIZED:
++        {
++            /* Host size is the outer rect; SizeWindow takes the inner
++               area (outer minus the AROS window's borders). */
++            WORD iw = act->x - act->node->bl - act->node->br;
++            WORD ih = act->y - act->node->bt - act->node->bb;
++
++            if (iw > 0 && ih > 0)
++            {
++                bug("[VOSGFX] winmap: host resize -> SizeWindow(%ld,%ld) "
++                    "for %lx\n", (long)iw, (long)ih,
++                    (unsigned long)act->node->awin);
++                SizeWindow(act->node->awin, iw, ih);
++            }
++            break;
++        }
++
++        case WA_CLOSE:
++            bug("[VOSGFX] winmap: host close -> CloseWindow(%lx)\n",
++                (unsigned long)act->awin);
++            CloseWindow(act->awin);
++            break;
++
++        case WA_ACTIVATE:
++            bug("[VOSGFX] winmap: host focus -> ActivateWindow(%lx)\n",
++                (unsigned long)act->awin);
++            ActivateWindow(act->awin);
++            break;
++        }
++    }
++
++    winmap_stack_report("sync-exit");
++    winmap_syncdepth--;
++}
++
++/****************************************************************************************/
++
++/*
++ * Mirror the dirty screen region into every mapped host window. Called
++ * from the present path with the framebuffer dirty rect; mapsem is held
++ * across the copies so the sync task cannot destroy a window mid-copy.
++ */
++void vos_winmap_mirror(struct vos_staticdata *xsd,
++                       struct bitmap_data *fb, WORD x, WORD y,
++                       WORD width, WORD height)
++{
++    struct vos_winmap *node;
++
++    if (!xsd->mapenable || fb == NULL || IsListEmpty(&xsd->winmap))
++        return;
++
++    ObtainSemaphore(&xsd->mapsem);
++
++    if (xsd->fbdata != fb || fb->buffer == NULL)
++    {
++        ReleaseSemaphore(&xsd->mapsem);
++        return;
++    }
++
++    ForeachNode(&xsd->winmap, node)
++    {
++        WORD ix, iy, iw, ih, row;
++        UBYTE *dst;
++        int dbpr;
++
++        if (node->hostwin == NULL)
++            continue;
++
++        /* Intersect dirty rect with the AROS window rect. */
++        ix = x > node->ax ? x : node->ax;
++        iy = y > node->ay ? y : node->ay;
++        iw = (x + width < node->ax + node->aw)
++             ? x + width : node->ax + node->aw;
++        ih = (y + height < node->ay + node->ah)
++             ? y + height : node->ay + node->ah;
++        iw -= ix;
++        ih -= iy;
++
++        /* A pending full re-copy replaces the intersection: it covers
++           the dirty rect plus the strip the previous origin could not
++           reach after a move. */
++        if (node->fullrep != 0)
++        {
++            ix = node->ax;
++            iy = node->ay;
++            iw = node->aw;
++            ih = node->ah;
++        }
++
++        if (iw <= 0 || ih <= 0)
++            continue;
++
++        VOSBM_ResyncFB(fb);
++        if (fb->buffer == NULL)
++            break;
++
++        dst = voshost_func.bits(node->hostwin);
++        dbpr = voshost_func.bytes_per_row(node->hostwin);
++        if (dst == NULL || dbpr <= 0)
++            continue;
++
++        for (row = 0; row < ih; row++)
++        {
++            UBYTE *src;
++
++            if (fb->buffer == NULL)
++                break;
++            src = (UBYTE *)fb->buffer
++                + (IPTR)(iy + row) * fb->bytesperrow
++                + (IPTR)ix * VOS_BYTES_PER_PIXEL;
++            memcpy(dst + (IPTR)(iy - node->ay + row) * dbpr
++                       + (IPTR)(ix - node->ax) * VOS_BYTES_PER_PIXEL,
++                   src, (size_t)iw * VOS_BYTES_PER_PIXEL);
++        }
++
++        voshost_func.present(node->hostwin, ix - node->ax,
++                             iy - node->ay, iw, ih);
++
++        if (node->fullrep != 0)
++            node->fullrep--;
++    }
++
++    ReleaseSemaphore(&xsd->mapsem);
++
++    /* Wake the sync task so AROS-side moves/focus reach the host. */
++    if (xsd->winntask != NULL)
++        Signal(xsd->winntask, 1L << xsd->winnsig);
++}
++
++/****************************************************************************************/
++
++static VOID winntask_entry(struct vos_staticdata *xsd)
++{
++    ULONG portsig = 1L << xsd->winnport->mp_SigBit;
++
++    winmap_stack_init();
++
++    for (;;)
++    {
++        ULONG sigs = Wait(portsig | (1L << xsd->winnsig) | SIGBREAKF_CTRL_C);
++        struct ScreenNotifyMessage *msg;
++
++        if (sigs & SIGBREAKF_CTRL_C)
++            break;
++
++        while ((msg = (struct ScreenNotifyMessage *)
++                    GetMsg(xsd->winnport)) != NULL)
++        {
++            if (msg->snm_Message.mn_Magic == MAGIC_SCREENNOTIFY)
++            {
++                ReplyMsg((struct Message *)msg);
++            }
++            else
++            {
++                bug("[VOSGFX] winmap: foreign msg magic=%lx\n",
++                    (unsigned long)msg->snm_Message.mn_Magic);
++                FreeMem(msg, msg->snm_Message.mn_Length);
++            }
++        }
++
++        vos_winmap_sync(xsd);
++    }
++}
++
++/****************************************************************************************/
++
++/*
++ * Idempotent start: called from VOS_Init and retried from the first
++ * present in case intuition was not ready yet. Any failure leaves
++ * mapenable FALSE, which keeps the previous single-window behaviour.
++ */
++void vos_winmap_start(struct vos_staticdata *xsd)
++{
++    struct TagItem tags[3];
++    APTR notify;
++    const char *env;
++    struct Task *task;
++    BOOL enable;
++
++    if (xsd->mapstarted)
++        return;
++
++    /* The list and locks exist from the first attempt on so other
++       paths can take mapsem unconditionally. */
++    if (!xsd->mapinited)
++    {
++        NEWLIST(&xsd->winmap);
++        InitSemaphore(&xsd->mapsem);
++        InitSemaphore(&xsd->opsem);
++        xsd->mapinited = TRUE;
++    }
++
++    if (IntuitionBase == NULL || voshost_handle == NULL)
++    {
++        /* Retryable: intuition may not be up yet during early boot. */
++        bug("[VOSGFX] winmap: intuition or host glue unavailable yet\n");
++        return;
++    }
++    xsd->mapstarted = TRUE;
++
++    /*
++     * Single-window is the default and the only shipped behaviour: the
++     * whole AROS screen stays in the one host window VOSBM_InitFB
++     * creates, and no other host window is ever opened. Per-window
++     * mapping (one host BWindow per AROS top-level window, the pilot
++     * behaviour) has to be asked for, either at build time with
++     * VOS_WINMAP_DEFAULT in vosgfx.conf (0 = off) or at run time with
++     * VOS_WINMAP in the hosting process environment. VOS_SINGLE_WINDOW
++     * keeps forcing it off and wins over both.
++     * In-guest libc getenv cannot see the hosting process environment;
++     * ask the host glue (glibc getenv in libvoshost.so) first.
++     */
++    enable = (VOS_WINMAP_DEFAULT != 0);
++
++    env = voshost_func.getenv != NULL ?
++        voshost_func.getenv("VOS_WINMAP") :
++        getenv("VOS_WINMAP");
++    if (env != NULL && env[0] != '\0')
++        enable = (strcmp(env, "0") != 0);
++
++    env = voshost_func.getenv != NULL ?
++        voshost_func.getenv("VOS_SINGLE_WINDOW") :
++        getenv("VOS_SINGLE_WINDOW");
++    if (env != NULL && env[0] != '\0' && strcmp(env, "0") != 0)
++        enable = FALSE;
++
++    if (!enable)
++    {
++        bug("[VOSGFX] winmap: per-window mapping off by default, "
++            "single-window mode\n");
++        return;
++    }
++
++    xsd->winnport = CreateMsgPort();
++    if (xsd->winnport == NULL)
++        return;
++
++    xsd->winnsig = AllocSignal(-1);
++    if (xsd->winnsig == (ULONG)-1)
++    {
++        DeleteMsgPort(xsd->winnport);
++        xsd->winnport = NULL;
++        return;
++    }
++
++    tags[0].ti_Tag = SNA_MsgPort;
++    tags[0].ti_Data = (IPTR)xsd->winnport;
++    tags[1].ti_Tag = SNA_Notify;
++    tags[1].ti_Data = SNOTIFY_AFTER_OPENWINDOW | SNOTIFY_AFTER_CLOSEWINDOW;
++    tags[2].ti_Tag = TAG_DONE;
++    tags[2].ti_Data = 0;
++
++    notify = StartScreenNotifyTagList(tags);
++    if (notify == NULL)
++    {
++        bug("[VOSGFX] winmap: StartScreenNotify failed, "
++            "single-window mode\n");
++        FreeSignal(xsd->winnsig);
++        DeleteMsgPort(xsd->winnport);
++        xsd->winnport = NULL;
++        xsd->winnsig = (ULONG)-1;
++        return;
++    }
++    xsd->winnotify = notify;
++
++    task = NewCreateTask(TASKTAG_PC, winntask_entry,
++                         TASKTAG_STACKSIZE, WINMAP_STACKSIZE,
++                         TASKTAG_NAME, "vos winmap",
++                         TASKTAG_PRI, 0,
++                         TASKTAG_ARG1, xsd,
++                         TAG_DONE);
++    if (task == NULL)
++    {
++        bug("[VOSGFX] winmap: sync task creation failed, "
++            "single-window mode\n");
++        EndScreenNotify(notify);
++        xsd->winnotify = NULL;
++        FreeSignal(xsd->winnsig);
++        DeleteMsgPort(xsd->winnport);
++        xsd->winnport = NULL;
++        xsd->winnsig = (ULONG)-1;
++        return;
++    }
++
++    xsd->winntask = task;
++    /* The port was created by the boot task; rebind it so notify
++       signals wake the sync task instead of the creator. */
++    xsd->winnport->mp_SigTask = task;
++    Signal(task, 1L << xsd->winnport->mp_SigBit);
++    xsd->mapenable = TRUE;
++    voshost_func.set_win_callback(voswin_host_event, xsd);
++
++    bug("[VOSGFX] winmap: per-window mapping active (task %lx)\n",
++        (unsigned long)task);
++}
+diff --git a/arch/all-hosted/hidd/vos/vosgfx.conf b/arch/all-hosted/hidd/vos/vosgfx.conf
+new file mode 100644
+index 0000000000..7612f7ff7a
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vosgfx.conf
+@@ -0,0 +1,127 @@
++##begin config
++basename 	VOSCl
++libbase 	VOSClBase
++libbasetype 	struct vosclbase
++version 	42.1
++residentpri     9
++classid         CLID_Hidd_Gfx_VOS
++superclass      CLID_Hidd_Gfx
++classptr_field  xsd.gfxclass
++classdatatype   struct gfx_data
++##end config
++
++##begin cdefprivate
++#include <hidd/gfx.h>
++#include <hidd/mouse.h>
++#include <hidd/keyboard.h>
++#include "vos.h"
++#include "vosgfx_bitmap.h"
++#include "vosgfx_display.h"
++
++/*
++ * Per-window host mapping default, 0 = off. 0 is the shipped and only
++ * default: the whole AROS screen lives in the one host window created
++ * by VOSBM_InitFB. Setting this to 1 builds the pilot behaviour in
++ * (one host BWindow per AROS top-level window); at run time the
++ * hosting process environment overrides it (VOS_WINMAP /
++ * VOS_SINGLE_WINDOW, see vos_winmap_start). Written into
++ * vosgfx_libdefs.h, i.e. LC_LIBDEFS_FILE of every file of the module.
++ */
++#define VOS_WINMAP_DEFAULT 0
++##end cdefprivate
++
++##begin functionlist
++##end functionlist
++
++##begin methodlist
++.interface Root
++New
++Dispose
++Get
++Set
++.interface Hidd_Gfx
++CopyBox
++##end methodlist
++
++##begin class
++##begin config
++basename VOSDisplay
++type hidd
++classptr_field xsd.displayclass
++classid         CLID_Hidd_Display_VOS
++superclass CLID_Hidd_Display
++classdatatype struct VOSDisplayData
++##end config
++
++##begin methodlist
++.interface Root
++New
++Get
++.interface Hidd_Display
++CreateObject
++NominalDimensions
++##end methodlist
++##end class
++
++##begin class
++##begin config
++basename VOSBM
++type hidd
++classptr_field xsd.bmclass
++classdatatype struct bitmap_data
++classid         CLID_Hidd_BitMap_VOS
++superclass CLID_Hidd_BitMap
++##end config
++
++##begin methodlist
++.interface Root
++New
++Dispose
++Get
++Set
++.interface Hidd_BitMap
++SetColors
++PutPixel
++Clear
++GetPixel
++FillRect
++GetImage
++PutImage
++PutImageLUT
++GetImageLUT
++UpdateRect
++##end methodlist
++##end class
++
++##begin class
++##begin config
++basename VOSMouse
++type hidd
++superclass CLID_Hidd_Mouse
++classptr_field xsd.mouseclass
++classdatatype struct vosmouse_data
++##end config
++
++##begin methodlist
++.interface Root
++New
++Dispose
++##end methodlist
++##end class
++
++
++##begin class
++##begin config
++basename VOSKbd
++type hidd
++superclass CLID_Hidd_Kbd
++classptr_field xsd.kbdclass
++classdatatype struct voskbd_data
++##end config
++
++##begin methodlist
++.interface Root
++New
++Dispose
++##end methodlist
++##end class
+diff --git a/arch/all-hosted/hidd/vos/vosgfx_bitmap.h b/arch/all-hosted/hidd/vos/vosgfx_bitmap.h
+new file mode 100644
+index 0000000000..0aca5b622d
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vosgfx_bitmap.h
+@@ -0,0 +1,45 @@
++#ifndef VOSGFX_BITMAP_H
++#define VOSGFX_BITMAP_H
++
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: V\OS bitmap class, external definitions.
++    Lang: English.
++*/
++
++#ifndef _BITMAP_H
++#define _BITMAP_H
++#endif
++
++extern OOP_AttrBase HiddVOSBitMapAB;
++
++#define IID_Hidd_BitMap_VOS     "hidd.bitmap.vos"
++#define CLID_Hidd_BitMap_VOS    "hidd.bitmap.vos"
++
++enum
++{
++    aoHidd_BitMap_VOS_Buffer,       /* chunky BGRA memory of the bitmap      */
++    aoHidd_BitMap_VOS_HostWindow,   /* glue window handle, 0 for offscreen   */
++
++    num_Hidd_BitMap_VOS_Attrs
++};
++
++#define aHidd_BitMap_VOS_Buffer         (HiddVOSBitMapAB + aoHidd_BitMap_VOS_Buffer)
++#define aHidd_BitMap_VOS_HostWindow     (HiddVOSBitMapAB + aoHidd_BitMap_VOS_HostWindow)
++
++#define IS_VOSBM_ATTR(attr, idx)    ( ( (idx) = (attr) - HiddVOSBitMapAB) < num_Hidd_BitMap_VOS_Attrs)
++
++/* This structure is used as instance data for the bitmap class. */
++struct bitmap_data
++{
++    IPTR            width;          /* Cached size                            */
++    IPTR            height;
++    IPTR            bytesperrow;    /* Bytes per row of the chunky buffer     */
++    APTR            buffer;         /* Chunky BGRA memory (host bitmap bits)  */
++    APTR            hostwindow;     /* Glue window handle, FB bitmaps only    */
++    ULONG           flags;          /* See BMDF_* in vos.h                    */
++    OOP_Object      *dmenum;        /* Cached display mode enumerator         */
++};
++
++#endif /* VOSGFX_BITMAP_H */
+diff --git a/arch/all-hosted/hidd/vos/vosgfx_bitmapclass.c b/arch/all-hosted/hidd/vos/vosgfx_bitmapclass.c
+new file mode 100644
+index 0000000000..3d109f425d
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vosgfx_bitmapclass.c
+@@ -0,0 +1,393 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: V\OS bitmap class. Chunky BGRA memory, presented through a
++          BWindow for framebuffer bitmaps.
++    Lang: English.
++*/
++
++#include <hidd/gfx.h>
++#include <proto/utility.h>
++#include <proto/oop.h>
++
++#include <string.h>
++
++#include "vos.h"
++#include "vosgfx_bitmapclass.h"
++#include LC_LIBDEFS_FILE
++#include "vos_hostlib.h"
++
++/****************************************************************************************/
++
++#define MNAME(x) VOSBM__ ## x
++
++static inline APTR pixel_addr(struct bitmap_data *data, WORD x, WORD y)
++{
++    return (APTR)((UBYTE *)data->buffer + y * data->bytesperrow + x * VOS_BYTES_PER_PIXEL);
++}
++
++/****************************************************************************************/
++
++OOP_Object *MNAME(Root__New)(OOP_Class *cl, OOP_Object *o, struct pRoot_New *msg)
++{
++    o = (OOP_Object *) OOP_DoSuperMethod(cl, o, (OOP_Msg) msg);
++    if (o)
++    {
++        struct bitmap_data *data = OOP_INST_DATA(cl, o);
++        BOOL ok = TRUE;
++        BOOL framebuffer;
++
++        framebuffer = GetTagData(aHidd_BitMap_FrameBuffer, FALSE, msg->attrList);
++
++        OOP_GetAttr(o, aHidd_BitMap_Width , &data->width);
++        OOP_GetAttr(o, aHidd_BitMap_Height, &data->height);
++        OOP_GetAttr(o, aHidd_BitMap_Display, (IPTR *)&data->dmenum);
++        OOP_GetAttr(data->dmenum, aHidd_Display_DMEnumerator, (IPTR *)&data->dmenum);
++
++        data->bytesperrow = data->width * VOS_BYTES_PER_PIXEL;
++
++        if (framebuffer)
++        {
++            /* Framebuffer is a V\OS BWindow */
++            data->flags |= BMDF_FRAMEBUFFER;
++            ok = VOSBM_InitFB(cl, o, msg->attrList);
++        }
++        else
++        {
++            /* Plain chunky memory */
++            data->buffer = AllocVec(data->bytesperrow * data->height,
++                                    MEMF_PUBLIC | MEMF_CLEAR);
++            ok = (data->buffer != NULL);
++        }
++
++        if (!ok)
++        {
++            OOP_MethodID disp_mid = OOP_GetMethodID(IID_Root, moRoot_Dispose);
++
++            OOP_CoerceMethod(cl, o, (OOP_Msg) &disp_mid);
++            o = NULL;
++        }
++    }
++
++    return o;
++}
++
++/****************************************************************************************/
++
++VOID MNAME(Root__Dispose)(OOP_Class *cl, OOP_Object *o, OOP_Msg msg)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++
++    if (data->flags & BMDF_FRAMEBUFFER)
++    {
++        VOSBM_DisposeFB(data);
++    }
++    else if (data->buffer)
++    {
++        FreeVec(data->buffer);
++        data->buffer = NULL;
++    }
++
++    OOP_DoSuperMethod(cl, o, msg);
++}
++
++/****************************************************************************************/
++
++VOID MNAME(Root__Get)(OOP_Class *cl, OOP_Object *o, struct pRoot_Get *msg)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++    ULONG idx;
++
++    if (IS_VOSBM_ATTR(msg->attrID, idx))
++    {
++        switch (idx)
++        {
++        case aoHidd_BitMap_VOS_Buffer:
++            *msg->storage = (IPTR) data->buffer;
++            return;
++
++        case aoHidd_BitMap_VOS_HostWindow:
++            *msg->storage = (IPTR) data->hostwindow;
++            return;
++        }
++    }
++
++    OOP_DoSuperMethod(cl, o, &msg->mID);
++}
++
++/****************************************************************************************/
++
++BOOL MNAME(Root__Set)(OOP_Class *cl, OOP_Object *o, struct pRoot_Set *msg)
++{
++    /* This provides support for framebuffer display mode switching */
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++
++    if (data->flags & BMDF_FRAMEBUFFER)
++    {
++        struct TagItem *tag = FindTagItem(aHidd_BitMap_ModeID, msg->attrList);
++
++        if (tag)
++        {
++            if (!VOSBM_SetMode(data, tag->ti_Data, XSD(cl)))
++            {
++                /* Bail out if error happened, see aoHidd_BitMap_ModeID documentation */
++                return FALSE;
++            }
++        }
++    }
++    return OOP_DoSuperMethod(cl, o, &msg->mID);
++}
++
++/****************************************************************************************/
++
++VOID MNAME(Hidd_BitMap__PutPixel)(OOP_Class *cl, OOP_Object *o, struct pHidd_BitMap_PutPixel *msg)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++    ULONG pix;
++
++    pix = msg->pixel;
++
++    *(ULONG *)pixel_addr(data, msg->x, msg->y) = pix;
++}
++
++/****************************************************************************************/
++
++HIDDT_Pixel MNAME(Hidd_BitMap__GetPixel)(OOP_Class *cl, OOP_Object *o, struct pHidd_BitMap_GetPixel *msg)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++
++    return *(ULONG *)pixel_addr(data, msg->x, msg->y);
++}
++
++/****************************************************************************************/
++
++VOID MNAME(Hidd_BitMap__Clear)(OOP_Class *cl, OOP_Object *o, struct pHidd_BitMap_Clear *msg)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++    IPTR width, height;
++
++    OOP_GetAttr(o, aHidd_BitMap_Width, &width);
++    OOP_GetAttr(o, aHidd_BitMap_Height, &height);
++
++    HIDD_BM_FillRect(o, msg->gc, 0, 0, width - 1, height - 1);
++}
++
++/****************************************************************************************/
++
++VOID MNAME(Hidd_BitMap__FillRect)(OOP_Class *cl, OOP_Object *o, struct pHidd_BitMap_DrawRect *msg)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++    HIDDT_DrawMode mode = GC_DRMD(msg->gc);
++    ULONG fg = GC_FG(msg->gc);
++    WORD x, y;
++    WORD x1 = msg->minX, y1 = msg->minY, x2 = msg->maxX, y2 = msg->maxY;
++
++    VOSBM_ResyncFB(data);
++    if (data->buffer == NULL)
++        return;
++
++    if (x1 < 0)
++        x1 = 0;
++    if (y1 < 0)
++        y1 = 0;
++    if (x2 >= (WORD)data->width)
++        x2 = data->width - 1;
++    if (y2 >= (WORD)data->height)
++        y2 = data->height - 1;
++
++    for (y = y1; y <= y2; y++)
++    {
++        ULONG *row = (ULONG *)((UBYTE *)data->buffer + y * data->bytesperrow);
++
++        if (mode == vHidd_GC_DrawMode_Invert)
++        {
++            for (x = x1; x <= x2; x++)
++                row[x] ^= 0x00FFFFFF;
++        }
++        else if (mode == vHidd_GC_DrawMode_Copy)
++        {
++            for (x = x1; x <= x2; x++)
++                row[x] = fg;
++        }
++        else
++        {
++            for (x = x1; x <= x2; x++)
++            {
++                switch (mode)
++                {
++                case vHidd_GC_DrawMode_And: row[x] &= fg; break;
++                case vHidd_GC_DrawMode_Or:  row[x] |= fg; break;
++                case vHidd_GC_DrawMode_Xor: row[x] ^= fg; break;
++                default: row[x] = fg; break;
++                }
++            }
++        }
++    }
++
++    if (data->flags & BMDF_FRAMEBUFFER)
++        VOSBM_UpdateHost(data, x1, y1, x2 - x1 + 1, y2 - y1 + 1);
++}
++
++/****************************************************************************************/
++
++VOID MNAME(Hidd_BitMap__PutImage)(OOP_Class *cl, OOP_Object *o, struct pHidd_BitMap_PutImage *msg)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++    WORD row;
++    IPTR width = msg->width, height = msg->height;
++
++    VOSBM_ResyncFB(data);
++    if (data->buffer == NULL)
++        return;
++
++    switch (msg->pixFmt)
++    {
++    case vHidd_StdPixFmt_Native:
++    case vHidd_StdPixFmt_Native32:
++        /*
++         * Fast path: native pixels are BGRA32 ULONGs, the same layout
++         * as our chunky buffer.
++         */
++        for (row = 0; row < (WORD)height; row++)
++        {
++            memcpy((UBYTE *)data->buffer + (msg->y + row) * data->bytesperrow
++                    + msg->x * VOS_BYTES_PER_PIXEL,
++                   (UBYTE *)msg->pixels + row * msg->modulo,
++                   width * VOS_BYTES_PER_PIXEL);
++        }
++        break;
++
++    default:
++    {
++        /* Generic path: let the base class convert the pixels. */
++        OOP_Object *srcpf, *dstpf, *dmenum;
++        APTR src = msg->pixels;
++        APTR dst = (UBYTE *)data->buffer + msg->y * data->bytesperrow
++                + msg->x * VOS_BYTES_PER_PIXEL;
++
++        OOP_GetAttr(o, aHidd_BitMap_Display, (IPTR *)&dmenum);
++        OOP_GetAttr(dmenum, aHidd_Display_DMEnumerator, (IPTR *)&dmenum);
++        srcpf = HIDD_DMEnum_GetPixFmt(dmenum, msg->pixFmt);
++        OOP_GetAttr(o, aHidd_BitMap_PixFmt, (IPTR *)&dstpf);
++
++        HIDD_BM_ConvertPixels(o, &src, (HIDDT_PixelFormat *)srcpf, msg->modulo,
++                &dst, (HIDDT_PixelFormat *)dstpf, data->bytesperrow,
++                width, height, NULL);
++        break;
++    }
++    }
++
++    if (data->flags & BMDF_FRAMEBUFFER)
++        VOSBM_UpdateHost(data, msg->x, msg->y, width, height);
++}
++
++/****************************************************************************************/
++
++VOID MNAME(Hidd_BitMap__PutImageLUT)(OOP_Class *cl, OOP_Object *o, struct pHidd_BitMap_PutImageLUT *msg)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++    HIDDT_Pixel *lut = msg->pixlut->pixels;
++    WORD row, col;
++    IPTR width = msg->width, height = msg->height;
++
++    VOSBM_ResyncFB(data);
++    if (data->buffer == NULL)
++        return;
++
++    for (row = 0; row < (WORD)height; row++)
++    {
++        UBYTE *src = (UBYTE *)msg->pixels + row * msg->modulo;
++        ULONG *dst = (ULONG *)((UBYTE *)data->buffer
++                + (msg->y + row) * data->bytesperrow + msg->x * VOS_BYTES_PER_PIXEL);
++
++        for (col = 0; col < (WORD)width; col++)
++            dst[col] = lut[src[col]];
++    }
++
++    if (data->flags & BMDF_FRAMEBUFFER)
++        VOSBM_UpdateHost(data, msg->x, msg->y, width, height);
++}
++
++/****************************************************************************************/
++
++VOID MNAME(Hidd_BitMap__GetImage)(OOP_Class *cl, OOP_Object *o, struct pHidd_BitMap_GetImage *msg)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++    WORD row;
++    IPTR width = msg->width, height = msg->height;
++
++    switch (msg->pixFmt)
++    {
++    case vHidd_StdPixFmt_Native:
++    case vHidd_StdPixFmt_Native32:
++        /* Fast path: same layout both sides. */
++        for (row = 0; row < (WORD)height; row++)
++        {
++            memcpy((UBYTE *)msg->pixels + row * msg->modulo,
++                   (UBYTE *)data->buffer + (msg->y + row) * data->bytesperrow
++                    + msg->x * VOS_BYTES_PER_PIXEL,
++                   width * VOS_BYTES_PER_PIXEL);
++        }
++        break;
++
++    default:
++    {
++        /* Generic path: let the base class convert the pixels. */
++        OOP_Object *srcpf, *dstpf, *dmenum;
++        APTR src = (UBYTE *)data->buffer + msg->y * data->bytesperrow
++                + msg->x * VOS_BYTES_PER_PIXEL;
++        APTR dst = msg->pixels;
++
++        OOP_GetAttr(o, aHidd_BitMap_Display, (IPTR *)&dmenum);
++        OOP_GetAttr(dmenum, aHidd_Display_DMEnumerator, (IPTR *)&dmenum);
++        dstpf = HIDD_DMEnum_GetPixFmt(dmenum, msg->pixFmt);
++        OOP_GetAttr(o, aHidd_BitMap_PixFmt, (IPTR *)&srcpf);
++
++        HIDD_BM_ConvertPixels(o, &src, (HIDDT_PixelFormat *)srcpf, data->bytesperrow,
++                &dst, (HIDDT_PixelFormat *)dstpf, msg->modulo,
++                width, height, NULL);
++        break;
++    }
++    }
++}
++
++/****************************************************************************************/
++
++VOID MNAME(Hidd_BitMap__GetImageLUT)(OOP_Class *cl, OOP_Object *o, struct pHidd_BitMap_GetImageLUT *msg)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++    WORD row, col;
++    IPTR width = msg->width, height = msg->height;
++
++    VOSBM_ResyncFB(data);
++    if (data->buffer == NULL)
++        return;
++
++    for (row = 0; row < (WORD)height; row++)
++    {
++        ULONG *src = (ULONG *)((UBYTE *)data->buffer
++                + (msg->y + row) * data->bytesperrow + msg->x * VOS_BYTES_PER_PIXEL);
++        UBYTE *dst = (UBYTE *)msg->pixels + row * msg->modulo;
++
++        for (col = 0; col < (WORD)width; col++)
++            dst[col] = (UBYTE)src[col];
++    }
++}
++
++/****************************************************************************************/
++
++BOOL MNAME(Hidd_BitMap__SetColors)(OOP_Class *cl, OOP_Object *o, struct pHidd_BitMap_SetColors *msg)
++{
++    /* Truecolor display: the superclass computes the pixel values. */
++    return OOP_DoSuperMethod(cl, o, (OOP_Msg)msg);
++}
++
++/****************************************************************************************/
++
++VOID MNAME(Hidd_BitMap__UpdateRect)(OOP_Class *cl, OOP_Object *o, struct pHidd_BitMap_UpdateRect *msg)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++
++    if (data->flags & BMDF_FRAMEBUFFER)
++        VOSBM_ExposeFB(data, msg->x, msg->y, msg->width, msg->height);
++}
+diff --git a/arch/all-hosted/hidd/vos/vosgfx_bitmapclass.h b/arch/all-hosted/hidd/vos/vosgfx_bitmapclass.h
+new file mode 100644
+index 0000000000..3b839e1baa
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vosgfx_bitmapclass.h
+@@ -0,0 +1,24 @@
++#ifndef VOSGFX_BITMAPCLASS_H
++#define VOSGFX_BITMAPCLASS_H
++
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: V\OS bitmap class, internal definitions.
++    Lang: English.
++*/
++
++#include <hidd/gfx.h>
++
++#include "vosgfx_bitmap.h"
++
++/* vosgfx_onbitmap.c: framebuffer helpers used by the bitmap class */
++BOOL VOSBM_InitFB(OOP_Class *cl, OOP_Object *o, struct TagItem *attrList);
++VOID VOSBM_DisposeFB(struct bitmap_data *data);
++BOOL VOSBM_SetMode(struct bitmap_data *data, HIDDT_ModeID modeid, struct vos_staticdata *xsd);
++VOID VOSBM_ResyncFB(struct bitmap_data *data);
++VOID VOSBM_ClearFB(struct bitmap_data *data, HIDDT_Pixel bg);
++VOID VOSBM_ExposeFB(struct bitmap_data *data, WORD x, WORD y, WORD width, WORD height);
++VOID VOSBM_UpdateHost(struct bitmap_data *data, WORD x, WORD y, WORD width, WORD height);
++
++#endif /* VOSGFX_BITMAPCLASS_H */
+diff --git a/arch/all-hosted/hidd/vos/vosgfx_display.h b/arch/all-hosted/hidd/vos/vosgfx_display.h
+new file mode 100644
+index 0000000000..56550639b2
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vosgfx_display.h
+@@ -0,0 +1,25 @@
++#ifndef VOSGFX_DISPLAY_H
++#define VOSGFX_DISPLAY_H
++
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: V\OS Gfx display class data.
++    Lang: English.
++*/
++
++#define CLID_Hidd_Display_VOS	"hidd.display.vos"
++#define IID_Hidd_Display_VOS	"hidd.display.vos"
++
++struct VOSDisplayData
++{
++    /* baseclass for CreateObject */
++    OOP_Class	*basebm;
++
++    int		 width;      /* host screen size, queried once */
++    int		 height;
++    int		 nomw;       /* nominal (default) screen mode */
++    int		 nomh;
++};
++
++#endif /* VOSGFX_DISPLAY_H */
+diff --git a/arch/all-hosted/hidd/vos/vosgfx_displayclass.c b/arch/all-hosted/hidd/vos/vosgfx_displayclass.c
+new file mode 100644
+index 0000000000..d0be7be03b
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vosgfx_displayclass.c
+@@ -0,0 +1,239 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: V\OS gfx display class. Owns the host connection and the mode list.
++    Lang: English.
++*/
++
++#include <proto/utility.h>
++
++#include <string.h>
++
++#include "vos.h"
++#include "vosgfx_display.h"
++#include "vosgfx_bitmap.h"
++#include LC_LIBDEFS_FILE
++#include "vos_hostlib.h"
++
++/****************************************************************************************/
++
++static inline ULONG fakeCLOCK(ULONG width, ULONG height)
++{
++    return width * height * 60;
++}
++
++static inline ULONG fakeHTOTAL(ULONG width, ULONG height)
++{
++    return width + 16;
++}
++
++/****************************************************************************************/
++
++OOP_Object *VOSDisplay__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *msg)
++{
++    struct TagItem pftags[] =
++    {
++        { aHidd_PixFmt_RedShift     , VOS_RED_SHIFT        }, /* 0 */
++        { aHidd_PixFmt_GreenShift   , VOS_GREEN_SHIFT      }, /* 1 */
++        { aHidd_PixFmt_BlueShift    , VOS_BLUE_SHIFT       }, /* 2 */
++        { aHidd_PixFmt_AlphaShift   , VOS_ALPHA_SHIFT      }, /* 3 */
++        { aHidd_PixFmt_RedMask      , VOS_RED_MASK         }, /* 4 */
++        { aHidd_PixFmt_GreenMask    , VOS_GREEN_MASK       }, /* 5 */
++        { aHidd_PixFmt_BlueMask     , VOS_BLUE_MASK        }, /* 6 */
++        { aHidd_PixFmt_AlphaMask    , VOS_ALPHA_MASK       }, /* 7 */
++        { aHidd_PixFmt_ColorModel   , vHidd_ColorModel_TrueColor }, /* 8 */
++        { aHidd_PixFmt_Depth        , VOS_DEPTH            }, /* 9 */
++        { aHidd_PixFmt_BytesPerPixel, VOS_BYTES_PER_PIXEL  }, /* 10 */
++        { aHidd_PixFmt_BitsPerPixel , VOS_DEPTH            }, /* 11 */
++        { aHidd_PixFmt_StdPixFmt    , vHidd_StdPixFmt_Native32   }, /* 12 */
++        { aHidd_PixFmt_CLUTShift    , 0                    }, /* 13 */
++        { aHidd_PixFmt_CLUTMask     , 0                    }, /* 14 */
++        { aHidd_PixFmt_BitMapType   , vHidd_BitMapType_Chunky }, /* 15 */
++        { TAG_DONE                  , 0UL                  }
++    };
++
++#define MODE_TAG(w, h) \
++    struct TagItem tags_##w##_##h[] = \
++    { \
++        { aHidd_Sync_PixelClock , fakeCLOCK(w, h)      }, \
++        { aHidd_Sync_HTotal     , fakeHTOTAL(w, h)    }, \
++        { aHidd_Sync_HDisp      , w                   }, \
++        { aHidd_Sync_VDisp      , h                   }, \
++        { aHidd_Sync_Description, (IPTR)"VOS:" #w "x" #h }, \
++        { TAG_DONE              , 0UL                 } \
++    };
++
++    MODE_TAG(160,160)
++    MODE_TAG(240,320)
++    MODE_TAG(320,240)
++    MODE_TAG(512,384)
++    MODE_TAG(640,480)
++    MODE_TAG(800,600)
++    MODE_TAG(1024,768)
++    MODE_TAG(1152,864)
++    MODE_TAG(1280,800)
++    MODE_TAG(1280,960)
++    MODE_TAG(1280,1024)
++    MODE_TAG(1400,1050)
++    MODE_TAG(1600,1200)
++    MODE_TAG(1680,1050)
++    MODE_TAG(1920,1080)
++    MODE_TAG(1920,1200)
++
++#undef MODE_TAG
++
++
++    struct TagItem default_mode_tags[] =
++    {
++        { aHidd_DMEnum_PixFmtTags  , (IPTR)pftags          },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_160_160    },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_240_320    },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_320_240    },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_512_384    },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_640_480    },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_800_600    },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_1024_768   },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_1152_864   },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_1280_800   },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_1280_960   },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_1280_1024  },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_1400_1050  },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_1600_1200  },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_1680_1050  },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_1920_1080  },
++        { aHidd_DMEnum_SyncTags    , (IPTR)tags_1920_1200  },
++        { TAG_DONE              , 0UL                   }
++    };
++
++    struct TagItem mytags[] =
++    {
++        { aHidd_Display_ModeTags    , (IPTR)default_mode_tags       },
++        { TAG_MORE              , (IPTR)msg->attrList           }
++    };
++
++    struct pRoot_New mymsg = { msg->mID, mytags };
++
++    struct VOSDisplayData *data;
++    int w = 0, h = 0, nomw, nomh;
++
++    /* Bring up the host glue: BApplication and the input callbacks. */
++    if (!VOS_Init(XSD(cl)))
++        return NULL;
++
++    /* Nominal mode: 1024x768 when it fits on the desktop with its window
++       decoration, else 800x600. */
++    nomw = 1024;
++    nomh = 768;
++    if (voshost_func.screen_size(&w, &h) != 0 && w > 0 && h > 0
++        && (w < nomw + 16 || h < nomh + 56))
++    {
++        nomw = 800;
++        nomh = 600;
++    }
++
++    o = (OOP_Object *)OOP_DoSuperMethod(cl, o, (OOP_Msg)&mymsg);
++
++    if (NULL != o)
++    {
++        data = OOP_INST_DATA(cl, o);
++
++        data->basebm = OOP_FindClass(CLID_Hidd_BitMap);
++        data->nomw = nomw;
++        data->nomh = nomh;
++
++        if (voshost_func.screen_size(&w, &h) != 0 && w > 0 && h > 0)
++        {
++            data->width = w;
++            data->height = h;
++        }
++        else
++        {
++            data->width = 640;
++            data->height = 480;
++        }
++    }
++
++    return o;
++}
++
++/****************************************************************************************/
++
++VOID VOSDisplay__Root__Get(OOP_Class *cl, OOP_Object *o, struct pRoot_Get *msg)
++{
++    ULONG idx;
++
++    Hidd_Display_Switch (msg->attrID, idx)
++    {
++    case aoHidd_Display_SpriteTypes:
++        /* Software sprite only */
++        *msg->storage = 0;
++        return;
++
++    case aoHidd_Display_PlaneCount:
++        *msg->storage = 1;
++        return;
++    }
++
++    OOP_DoSuperMethod(cl, o, (OOP_Msg)msg);
++}
++
++/****************************************************************************************/
++
++OOP_Object *VOSDisplay__Hidd_Display__CreateObject(OOP_Class *cl, OOP_Object *o, struct pHidd_Display_CreateObject *msg)
++{
++    struct VOSDisplayData *data = OOP_INST_DATA(cl, o);
++    OOP_Object      *object = NULL;
++
++    if (msg->cl == data->basebm)
++    {
++        struct pHidd_Display_CreateObject  p;
++        HIDDT_ModeID                modeid;
++        struct TagItem tags[] =
++        {
++            { aHidd_BitMap_ClassPtr , 0 }, /* 0 */
++            { TAG_MORE             , 0 }  /* 1 */
++        };
++
++        tags[1].ti_Data = (IPTR)msg->attrList;
++
++        /* Displayable bitmap ? */
++        modeid = GetTagData(aHidd_BitMap_ModeID, vHidd_ModeID_Invalid, msg->attrList);
++
++        if (modeid != vHidd_ModeID_Invalid)
++        {
++            /* ModeID supplied, it's for sure a V\OS bitmap */
++            tags[0].ti_Tag    = aHidd_BitMap_ClassPtr;
++            tags[0].ti_Data   = (IPTR)XSD(cl)->bmclass;
++        }
++        else
++        {
++            /* Let the base class pick a standard chunky bitmap */
++            tags[0].ti_Tag = TAG_IGNORE;
++            tags[0].ti_Data = 0;
++        }
++
++        p.mID = msg->mID;
++        p.cl = msg->cl;
++        p.attrList = tags;
++
++        object = (OOP_Object *)OOP_DoSuperMethod(cl, o, (OOP_Msg)&p);
++    }
++    else
++        object = (OOP_Object *)OOP_DoSuperMethod(cl, o, (OOP_Msg)msg);
++
++    return object;
++}
++
++/****************************************************************************************/
++
++VOID VOSDisplay__Hidd_Display__NominalDimensions(OOP_Class *cl, OOP_Object *o, struct pHidd_Display_NominalDimensions *msg)
++{
++    struct VOSDisplayData *data = OOP_INST_DATA(cl, o);
++
++    if (msg->width)
++        *msg->width = data->nomw;
++    if (msg->height)
++        *msg->height = data->nomh;
++    if (msg->depth)
++        *msg->depth = VOS_DEPTH;
++}
+diff --git a/arch/all-hosted/hidd/vos/vosgfx_hiddclass.c b/arch/all-hosted/hidd/vos/vosgfx_hiddclass.c
+new file mode 100644
+index 0000000000..b3fd3d57e5
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vosgfx_hiddclass.c
+@@ -0,0 +1,296 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: V\OS gfx HIDD for AROS.
++    Lang: English.
++*/
++
++#define __OOP_NOATTRBASES__
++
++#include <proto/utility.h>
++#include <graphics/monitor.h>
++#include <aros/debug.h>
++
++#include <string.h>
++
++#include "vos.h"
++#include "vosgfx_bitmapclass.h"
++#include LC_LIBDEFS_FILE
++#include "vos_hostlib.h"
++
++/* Some attrbases needed as global vars.
++ These are write-once read-many */
++
++OOP_AttrBase HiddBitMapAttrBase;
++OOP_AttrBase HiddVOSBitMapAB;
++OOP_AttrBase HiddSyncAttrBase;
++OOP_AttrBase HiddPixFmtAttrBase;
++OOP_AttrBase HiddGfxAttrBase;
++OOP_AttrBase HiddDisplayAttrBase;
++OOP_AttrBase HiddDMEnumAttrBase;
++OOP_AttrBase HiddAttrBase;
++
++static const struct OOP_ABDescr attrbases[] =
++{
++    { IID_Hidd_BitMap       , &HiddBitMapAttrBase   },
++    { IID_Hidd_BitMap_VOS   , &HiddVOSBitMapAB      },
++    { IID_Hidd_Sync         , &HiddSyncAttrBase     },
++    { IID_Hidd_PixFmt       , &HiddPixFmtAttrBase   },
++    { IID_Hidd_Gfx          , &HiddGfxAttrBase      },
++    { IID_Hidd_Display      , &HiddDisplayAttrBase  },
++    { IID_Hidd_DMEnum       , &HiddDMEnumAttrBase   },
++    { IID_Hidd              , &HiddAttrBase         },
++    { NULL                  , NULL                  }
++};
++
++/****************************************************************************************/
++
++/********** GfxHidd::New()  ******************************/
++OOP_Object *VOSCl__Root__New(OOP_Class *cl, OOP_Object *o, struct pRoot_New *msg)
++{
++    struct TagItem new_tags[] =
++    {
++        { aHidd_Name,           (IPTR)"vosgfx.hidd"                     },
++        { aHidd_HardwareName,   (IPTR)"V\\OS Window Gfx Host"           },
++        { aHidd_ProducerName,   (IPTR)"V\\OS"                           },
++        { TAG_MORE,             (IPTR)msg->attrList                     }
++    };
++    struct pRoot_New new_msg =
++    {
++        .mID      = msg->mID,
++        .attrList = new_tags
++    };
++
++    o = (OOP_Object *)OOP_DoSuperMethod(cl, o, (OOP_Msg)&new_msg);
++    if (o)
++    {
++        struct gfx_data *data = OOP_INST_DATA(cl, o);
++        struct TagItem displaytags[] =
++        {
++            { aHidd_Display_GfxHidd, (IPTR)o },
++            { TAG_DONE,             0        }
++        };
++
++        /* The display object performs the host setup and owns the modes */
++        XSD(cl)->vosdisplay = OOP_NewObject(XSD(cl)->displayclass, NULL, displaytags);
++        if (XSD(cl)->vosdisplay)
++        {
++            XSD(cl)->gfxhidd = o;
++            data->basebm = OOP_FindClass(CLID_Hidd_BitMap);
++        }
++        else
++        {
++            OOP_MethodID dispose_mid = OOP_GetMethodID(IID_Root, moRoot_Dispose);
++            OOP_CoerceMethod(cl, o, (OOP_Msg)&dispose_mid);
++            o = NULL;
++        }
++    }
++
++    return o;
++}
++
++/****************************************************************************************/
++
++/********** GfxHidd::Dispose()  ******************************/
++VOID VOSCl__Root__Dispose(OOP_Class *cl, OOP_Object *o, OOP_Msg msg)
++{
++    OOP_DoSuperMethod(cl, o, msg);
++}
++
++/****************************************************************************************/
++
++VOID VOSCl__Root__Get(OOP_Class *cl, OOP_Object *o, struct pRoot_Get *msg)
++{
++    ULONG idx;
++
++    if (IS_GFX_ATTR(msg->attrID, idx))
++    {
++        switch (idx)
++        {
++        case aoHidd_Gfx_IsWindowed:
++            *msg->storage = TRUE;
++            return;
++
++        case aoHidd_Gfx_SupportsHWCursor:
++            /* No host cursor support yet: AROS draws a software sprite */
++            *msg->storage = FALSE;
++            return;
++
++        case aoHidd_Gfx_DriverName:
++            *msg->storage = (IPTR) "VOS";
++            return;
++
++        case aoHidd_Gfx_DisplayDefault:
++            *msg->storage = (IPTR)XSD(cl)->vosdisplay;
++            return;
++        }
++    }
++    OOP_DoSuperMethod(cl, o, (OOP_Msg) msg);
++}
++
++/****************************************************************************************/
++
++VOID VOSCl__Root__Set(OOP_Class *cl, OOP_Object *obj, struct pRoot_Set *msg)
++{
++    struct TagItem *tag, *tstate;
++    ULONG idx;
++    struct vos_staticdata *data = XSD(cl);
++
++    tstate = msg->attrList;
++    while ((tag = NextTagItem(&tstate)))
++    {
++        if (IS_GFX_ATTR(tag->ti_Tag, idx))
++        {
++            switch (idx)
++            {
++            case aoHidd_Gfx_ActiveCallBack:
++                data->activecallback = (void *) tag->ti_Data;
++                break;
++
++            case aoHidd_Gfx_ActiveCallBackData:
++                data->callbackdata = (void *) tag->ti_Data;
++                break;
++            }
++        }
++    }
++    OOP_DoSuperMethod(cl, obj, &msg->mID);
++}
++
++/****************************************************************************************/
++
++VOID VOSCl__Hidd_Gfx__CopyBox(OOP_Class *cl, OOP_Object *o, struct pHidd_Gfx_CopyBox *msg)
++{
++    struct gfx_data *data = OOP_INST_DATA(cl, o);
++    IPTR src = 0, dest = 0;
++
++    OOP_GetAttr(msg->src, aHidd_BitMap_VOS_Buffer, (IPTR *) &src);
++    OOP_GetAttr(msg->dest, aHidd_BitMap_VOS_Buffer, (IPTR *) &dest);
++
++    {
++        OOP_Class *scl0 = OOP_OCLASS(msg->src);
++        OOP_Class *dcl0 = OOP_OCLASS(msg->dest);
++
++        vosdbg("[VOSGFX] CopyBox src=%lx dest=%lx %ld,%ld->%ld,%ld %ldx%ld "
++            "sobj=%lx(%s) dobj=%lx(%s)\n",
++            (unsigned long)src, (unsigned long)dest,
++            (long)msg->srcX, (long)msg->srcY, (long)msg->destX, (long)msg->destY,
++            (long)msg->width, (long)msg->height,
++            (unsigned long)msg->src,
++            scl0 && scl0->ClassNode.ln_Name ? scl0->ClassNode.ln_Name : "?",
++            (unsigned long)msg->dest,
++            dcl0 && dcl0->ClassNode.ln_Name ? dcl0->ClassNode.ln_Name : "?");
++    }
++
++    if (0 == dest || 0 == src)
++    {
++        /*
++         * One of the objects is not a V\OS bitmap.
++         * Let the superclass do the copying in a more general way.
++         */
++        vosdbg("[VOSGFX] CopyBox null-attr: src=%lx dest=%lx "
++            "(super will do a generic copy)\n",
++            (unsigned long)src, (unsigned long)dest);
++        OOP_DoSuperMethod(cl, o, &msg->mID);
++        return;
++    }
++    else
++    {
++        /* Both sides are chunky BGRA memory: plain row copy. */
++        OOP_Class *scl = OOP_OCLASS(msg->src);
++        OOP_Class *dcl = OOP_OCLASS(msg->dest);
++        struct bitmap_data *sdata, *ddata;
++        IPTR i;
++
++        (void)data;
++
++        /*
++         * Another task may dispose one of the bitmaps while we are
++         * copying: the freed object's class pointer slot then holds
++         * allocator metadata (or zero) instead of a class. Bail out
++         * quietly in that case - dropping a single blit is better
++         * than crashing the whole system.
++         */
++        if (scl == NULL || dcl == NULL)
++        {
++            vosdbg("[VOSGFX] CopyBox BAIL: null class scl=%lx dcl=%lx\n",
++                (unsigned long)scl, (unsigned long)dcl);
++            return;
++        }
++        if (scl != XSD(cl)->bmclass || dcl != XSD(cl)->bmclass)
++        {
++            /*
++             * Not both sides are our own bitmap class. gfx's software-cursor
++             * framebuffer wrapper is a private class (InstOffset 0) whose Get
++             * forwards VOS_Buffer from the bitmap it wraps, so the attribute
++             * check above cannot prove ownership - only the class can. Let the
++             * superclass do the generic copy for such wrappers.
++             */
++            vosdbg("[VOSGFX] CopyBox DoSuper: foreign bitmap "
++                "srcobj=%lx dstobj=%lx scl=%lx(%s) dcl=%lx(%s)\n",
++                (unsigned long)msg->src, (unsigned long)msg->dest,
++                (unsigned long)scl,
++                scl->ClassNode.ln_Name ? scl->ClassNode.ln_Name : "?",
++                (unsigned long)dcl,
++                dcl->ClassNode.ln_Name ? dcl->ClassNode.ln_Name : "?");
++            OOP_DoSuperMethod(cl, o, &msg->mID);
++            return;
++        }
++
++        sdata = OOP_INST_DATA(scl, msg->src);
++        ddata = OOP_INST_DATA(dcl, msg->dest);
++
++        /*
++         * The host may have swapped a framebuffer bitmap's backing
++         * store since we last used it (async resize -> recreate).
++         * Re-sync before every write/read so we never touch freed
++         * host memory; non-host bitmaps are left alone.
++         */
++        VOSBM_ResyncFB(sdata);
++        VOSBM_ResyncFB(ddata);
++
++        for (i = 0; i < msg->height; i++)
++        {
++            /* A concurrent dispose may free+clear the buffers under us
++               at any point, so re-check on every row. */
++            if (sdata->buffer == NULL || ddata->buffer == NULL)
++            {
++                vosdbg("[VOSGFX] CopyBox BAIL: buffer gone at row %ld "
++                    "(sb=%lx db=%lx)\n", (long)i,
++                    (unsigned long)sdata->buffer, (unsigned long)ddata->buffer);
++                return;
++            }
++
++            memcpy((UBYTE *)ddata->buffer + (msg->destY + i) * ddata->bytesperrow
++                    + msg->destX * VOS_BYTES_PER_PIXEL,
++                   (UBYTE *)sdata->buffer + (msg->srcY + i) * sdata->bytesperrow
++                    + msg->srcX * VOS_BYTES_PER_PIXEL,
++                   msg->width * VOS_BYTES_PER_PIXEL);
++        }
++
++        vosdbg("[VOSGFX] CopyBox fast: sdata=%lx ddata=%lx flags=%lx fb=%d\n",
++            (unsigned long)sdata, (unsigned long)ddata,
++            (unsigned long)ddata->flags,
++            (int)((ddata->flags & BMDF_FRAMEBUFFER) ? 1 : 0));
++
++        if (ddata->flags & BMDF_FRAMEBUFFER)
++            VOSBM_UpdateHost(ddata, msg->destX, msg->destY, msg->width, msg->height);
++    }
++}
++
++/****************************************************************************************/
++
++static int vosgfx_init(LIBBASETYPEPTR LIBBASE)
++{
++    InitSemaphore(&LIBBASE->xsd.sema);
++
++    return OOP_ObtainAttrBases(attrbases);
++}
++
++static int vosgfx_expunge(LIBBASETYPEPTR LIBBASE)
++{
++    OOP_ReleaseAttrBases(attrbases);
++    return TRUE;
++}
++
++ADD2INITLIB(vosgfx_init, 0);
++ADD2EXPUNGELIB(vosgfx_expunge, 0);
+diff --git a/arch/all-hosted/hidd/vos/vosgfx_onbitmap.c b/arch/all-hosted/hidd/vos/vosgfx_onbitmap.c
+new file mode 100644
+index 0000000000..6ad016d6da
+--- /dev/null
++++ b/arch/all-hosted/hidd/vos/vosgfx_onbitmap.c
+@@ -0,0 +1,329 @@
++/*
++    Copyright © 2026, The AROS Development Team. All rights reserved.
++
++    Desc: V\OS framebuffer bitmap helpers: window lifecycle and present.
++    Lang: English.
++*/
++
++#include <hidd/gfx.h>
++#include <proto/utility.h>
++#include <proto/oop.h>
++#include <aros/debug.h>
++
++#include <string.h>
++
++#include "vos.h"
++#include "vosgfx_bitmapclass.h"
++#include LC_LIBDEFS_FILE
++#include "vos_hostlib.h"
++
++/****************************************************************************************/
++
++/* xsd for the present path (UpdateHost has no class pointer). */
++static struct vos_staticdata *gVOSXSD = NULL;
++
++BOOL VOSBM_InitFB(OOP_Class *cl, OOP_Object *o, struct TagItem *attrList)
++{
++    struct bitmap_data *data = OOP_INST_DATA(cl, o);
++    OOP_Object *sync, *pixfmt;
++    HIDDT_ModeID modeid;
++    IPTR width, height;
++
++    /*
++     * Get window size from our ModeID, same as the x11 backend reads
++     * the sync object of the selected display mode.
++     */
++    OOP_GetAttr(o, aHidd_BitMap_ModeID, &modeid);
++    HIDD_DMEnum_GetMode(data->dmenum, modeid, &sync, &pixfmt);
++
++    OOP_GetAttr(sync, aHidd_Sync_HDisp, &width);
++    OOP_GetAttr(sync, aHidd_Sync_VDisp, &height);
++
++    data->width = width;
++    data->height = height;
++    data->bytesperrow = width * VOS_BYTES_PER_PIXEL;
++
++    /*
++     * Create the host window. The glue allocates the backing BBitmap
++     * and hands us its memory; AROS renders straight into it.
++     * Center it on the host desktop instead of pinning the top-left
++     * corner (the AROS screen is usually smaller than the desktop).
++     */
++    {
++        int sw = 0, sh = 0;
++        int x = 0, y = 0;
++
++        if (voshost_func.screen_size(&sw, &sh) != 0)
++        {
++            if (sw > (int)width)
++                x = (sw - (int)width) / 2;
++            if (sh > (int)height)
++                y = (sh - (int)height) / 2;
++        }
++        bug("[VOSGFX] screen_size %dx%d window %dx%d at %d,%d\n",
++            sw, sh, (int)width, (int)height, x, y);
++
++        data->hostwindow = voshost_func.create_window(x, y, width, height,
++                                                      "AROS", NULL);
++    }
++    if (data->hostwindow == NULL)
++        return FALSE;
++
++    data->buffer = voshost_func.bits(data->hostwindow);
++    if (data->buffer == NULL)
++    {
++        voshost_func.destroy_window(data->hostwindow);
++        data->hostwindow = NULL;
++        return FALSE;
++    }
++
++    voshost_func.show_window(data->hostwindow);
++
++    /* Publish the framebuffer for the per-window mirror path. */
++    gVOSXSD = XSD(cl);
++    vos_winmap_start(XSD(cl));
++    ObtainSemaphore(&XSD(cl)->mapsem);
++    XSD(cl)->fbdata = data;
++    ReleaseSemaphore(&XSD(cl)->mapsem);
++
++    bug("[VOSGFX] InitFB ok: win=%lx buf=%lx %lux%lu bpr=%lu\n",
++        (unsigned long)data->hostwindow, (unsigned long)data->buffer,
++        (unsigned long)data->width, (unsigned long)data->height,
++        (unsigned long)data->bytesperrow);
++
++    return TRUE;
++}
++
++/****************************************************************************************/
++
++VOID VOSBM_DisposeFB(struct bitmap_data *data)
++{
++    if (gVOSXSD != NULL)
++    {
++        ObtainSemaphore(&gVOSXSD->mapsem);
++        if (gVOSXSD->fbdata == data)
++            gVOSXSD->fbdata = NULL;
++        ReleaseSemaphore(&gVOSXSD->mapsem);
++    }
++
++    if (data->hostwindow)
++    {
++        voshost_func.destroy_window(data->hostwindow);
++        data->hostwindow = NULL;
++        data->buffer = NULL;
++    }
++}
++
++/****************************************************************************************/
++
++BOOL VOSBM_SetMode(struct bitmap_data *data, HIDDT_ModeID modeid,
++        struct vos_staticdata *xsd)
++{
++    OOP_Object *sync, *pf;
++    IPTR new_width, new_height;
++    APTR newbuffer;
++    int bpr;
++    IPTR i;
++
++    if (!HIDD_DMEnum_GetMode(data->dmenum, (HIDDT_ModeID) modeid, &sync, &pf))
++        return FALSE;
++
++    OOP_GetAttr(sync, aHidd_Sync_HDisp, &new_width);
++    OOP_GetAttr(sync, aHidd_Sync_VDisp, &new_height);
++
++    /* Don't do anything if the size actually won't change. */
++    if (new_width == data->width && new_height == data->height)
++        return TRUE;
++
++    if (data->hostwindow == NULL)
++        return FALSE;
++
++    /* vos_host_resize_window() returns 1 on success, 0 on failure. */
++    if (voshost_func.resize_window(data->hostwindow, new_width, new_height) == 0)
++    {
++        bug("[VOSGFX] SetMode: resize_window FAILED %lux%lu\n",
++            (unsigned long)new_width, (unsigned long)new_height);
++        return FALSE;
++    }
++
++    /*
++     * ResizeTo() is asynchronous: the window looper later runs
++     * FrameResized -> RecreateBitmap, which replaces the BBitmap
++     * behind our back.  A recreate can also happen for unrelated
++     * reasons (window show) *before* the resize takes effect, so
++     * simply waiting for "any pointer change" grabs the wrong,
++     * still-1920x1200 bitmap: every later blit then goes into a
++     * store the host has meanwhile handed to someone else, while
++     * present() draws the real - still empty - window bitmap.
++     * Wait until the backing store has the byte-per-row of the
++     * target mode instead.
++     */
++    newbuffer = NULL;
++    bpr = 0;
++    for (i = 0; i < 5000000; i++)
++    {
++        newbuffer = voshost_func.bits(data->hostwindow);
++        bpr = voshost_func.bytes_per_row(data->hostwindow);
++        if (newbuffer != NULL && bpr == (int)(new_width * VOS_BYTES_PER_PIXEL))
++            break;
++    }
++    if (newbuffer == NULL || bpr != (int)(new_width * VOS_BYTES_PER_PIXEL))
++    {
++        bug("[VOSGFX] SetMode: backing store never reached %lux%lu "
++            "(buf=%lx bpr=%d want=%ld)\n",
++            (unsigned long)new_width, (unsigned long)new_height,
++            (unsigned long)newbuffer, bpr,
++            (long)(new_width * VOS_BYTES_PER_PIXEL));
++        return FALSE;
++    }
++
++    bug("[VOSGFX] SetMode: %lux%lu -> %lux%lu buf=%lx bpr=%d\n",
++        (unsigned long)data->width, (unsigned long)data->height,
++        (unsigned long)new_width, (unsigned long)new_height,
++        (unsigned long)newbuffer, bpr);
++
++    data->buffer = newbuffer;
++    data->width = new_width;
++    data->height = new_height;
++    data->bytesperrow = bpr;
++
++    /* ResizeTo leaves the frame where it was; recenter the screen
++       window on the desktop for the new mode. */
++    if (xsd != NULL && xsd->fbdata == data)
++    {
++        int sw = 0, sh = 0, wx = 0, wy = 0;
++
++        if (voshost_func.screen_size(&sw, &sh) != 0)
++        {
++            voshost_func.window_pos(data->hostwindow, &wx, &wy);
++            if (sw > (int)new_width)
++                wx = (sw - (int)new_width) / 2;
++            if (sh > (int)new_height)
++                wy = (sh - (int)new_height) / 2;
++            voshost_func.move_window(data->hostwindow, wx, wy);
++        }
++    }
++
++    return TRUE;
++}
++
++/****************************************************************************************/
++
++/*
++ * The host may replace the window BBitmap at any time (async ResizeTo
++ * -> FrameResized -> RecreateBitmap).  Re-read the backing store
++ * before touching the buffer so we never write into memory the host
++ * has already freed or handed to someone else.  present() always
++ * draws whatever the current host bitmap is, so keeping buffer in
++ * sync with it is what makes our writes visible at all.  No-op for
++ * bitmaps that have no host window.
++ */
++VOID VOSBM_ResyncFB(struct bitmap_data *data)
++{
++    APTR cur;
++    int bpr;
++
++    if (!(data->flags & BMDF_FRAMEBUFFER) || data->hostwindow == NULL)
++        return;
++
++    cur = voshost_func.bits(data->hostwindow);
++    if (cur == NULL)
++    {
++        /* Host bitmap gone (recreate in flight): make the per-call
++           NULL checks drop writes instead of faulting on stale memory. */
++        if (data->buffer != NULL)
++        {
++            vosdbg("[VOSGFX] resync: host bitmap gone, buf %lx -> NULL\n",
++                (unsigned long)data->buffer);
++            data->buffer = NULL;
++        }
++        return;
++    }
++
++    bpr = voshost_func.bytes_per_row(data->hostwindow);
++    if (cur != data->buffer || (bpr > 0 && bpr != (int)data->bytesperrow))
++    {
++        vosdbg("[VOSGFX] resync: buf %lx -> %lx bpr %ld -> %d\n",
++            (unsigned long)data->buffer, (unsigned long)cur,
++            (long)data->bytesperrow, bpr);
++        data->buffer = cur;
++        if (bpr > 0)
++            data->bytesperrow = bpr;
++    }
++}
++
++/****************************************************************************************/
++
++VOID VOSBM_ClearFB(struct bitmap_data *data, HIDDT_Pixel bg)
++{
++    IPTR i;
++
++    if (data->buffer == NULL)
++        return;
++
++    for (i = 0; i < data->height; i++)
++    {
++        ULONG *row = (ULONG *)((UBYTE *)data->buffer + i * data->bytesperrow);
++        IPTR x;
++
++        for (x = 0; x < data->width; x++)
++            row[x] = bg;
++    }
++
++    VOSBM_ExposeFB(data, 0, 0, data->width, data->height);
++}
++
++/****************************************************************************************/
++
++/*
++ * Present: the x11 path would XPutImage into an X window here; we blit
++ * the changed part of the chunky buffer into the BWindow's view and
++ * flush, through the host glue.
++ */
++VOID VOSBM_ExposeFB(struct bitmap_data *data, WORD x, WORD y, WORD width, WORD height)
++{
++    VOSBM_UpdateHost(data, x, y, width, height);
++}
++
++/****************************************************************************************/
++
++VOID VOSBM_UpdateHost(struct bitmap_data *data, WORD x, WORD y, WORD width, WORD height)
++{
++    if (data->hostwindow == NULL || data->buffer == NULL)
++    {
++        vosdbg("[VOSGFX] UpdateHost SKIP: win=%lx buf=%lx rect=%ld,%ld %ldx%ld\n",
++            (unsigned long)data->hostwindow, (unsigned long)data->buffer,
++            (long)x, (long)y, (long)width, (long)height);
++        return;
++    }
++
++    if (x < 0)
++    {
++        width += x;
++        x = 0;
++    }
++    if (y < 0)
++    {
++        height += y;
++        y = 0;
++    }
++    if (x + width > data->width)
++        width = data->width - x;
++    if (y + height > data->height)
++        height = data->height - y;
++    if (width <= 0 || height <= 0)
++        return;
++
++    vosdbg("[VOSGFX] present %ld,%ld %ldx%ld\n",
++        (long)x, (long)y, (long)width, (long)height);
++
++    voshost_func.present(data->hostwindow, x, y, width, height);
++
++    /* Retry mapping start (boot-order) and mirror into mapped windows. */
++    if (gVOSXSD != NULL)
++    {
++        vos_winmap_start(gVOSXSD);
++        if (data->flags & BMDF_FRAMEBUFFER)
++            vos_winmap_mirror(gVOSXSD, data, x, y, width, height);
++    }
++}
+diff --git a/arch/all-linux/hostdisk/geometry.c b/arch/all-linux/hostdisk/geometry.c
+index 50ed344713..b8d4f86363 100644
+--- a/arch/all-linux/hostdisk/geometry.c
++++ b/arch/all-linux/hostdisk/geometry.c
+@@ -19,7 +19,10 @@
+ #include <linux/fs.h>
+ #include <linux/hdreg.h>
+ 
+-#include "hostdisk_host.h"
++/* The hosted all-hosted/devs/hostdisk copy of this header is a
++   non-functional template; -iquote(maindir) would pick it before the
++   -I(all-unix) real one, so name the real header explicitly. */
++#include "../../all-unix/devs/hostdisk/hostdisk_host.h"
+ #include "hostdisk_device.h"
+ 
+ ULONG Host_DeviceGeometry(int file, struct DriveGeometry *dg, struct HostDiskBase *hdskBase)
+diff --git a/arch/all-unix/kernel/issuper.c b/arch/all-unix/kernel/issuper.c
+index 304bff78fa..a7e551e8a6 100644
+--- a/arch/all-unix/kernel/issuper.c
++++ b/arch/all-unix/kernel/issuper.c
+@@ -5,6 +5,7 @@
+ #include <aros/libcall.h>
+ 
+ #include "kernel_base.h"
++#include "kernel_intern.h"
+ #include "kernel_unix.h"
+ 
+ AROS_LH0I(int, KrnIsSuper,
+@@ -12,6 +13,20 @@ AROS_LH0I(int, KrnIsSuper,
+ {
+     AROS_LIBFUNC_INIT
+ 
++    /*
++     * The nesting counter is global but only mutated by the AROS host
++     * thread. Hosted backends (vosgfx display glue) run AROS code on their
++     * own helper threads; while the AROS thread sits in a syscall or idle
++     * sigsuspend the counter reads > 0, which used to make CheckSemaphore()
++     * on a helper thread raise a bogus privilege-violation alert and return
++     * without acquiring the lock. errno is thread-local, so its address
++     * identifies the AROS thread (cached by core_Start).
++     */
++    struct PlatformData *pd = KernelBase->kb_PlatformData;
++    if (pd && pd->errnoPtr && pd->iface && pd->iface->__error &&
++        pd->iface->__error() != pd->errnoPtr)
++        return 0;
++
+     return UKB(KernelBase)->SupervisorCount;
+ 
+     AROS_LIBFUNC_EXIT
+diff --git a/arch/all-unix/kernel/kernel.c b/arch/all-unix/kernel/kernel.c
+index c2893daa16..f6a2756961 100644
+--- a/arch/all-unix/kernel/kernel.c
++++ b/arch/all-unix/kernel/kernel.c
+@@ -126,17 +126,19 @@ static void core_IRQ(int sig, regs_t *sc)
+ {
+     struct KernelBase *KernelBase = getKernelBase();
+ 
+-#ifdef HOST_OS_darwin
++#if defined(HOST_OS_darwin) || defined(HOST_OS_linux)
+     /*
+      * A process-directed signal (e.g. ITIMER_REAL's SIGALRM) can be delivered
+      * to any host thread with it unblocked, including workers that host
+-     * libraries spawn behind our back. Running the scheduler there races the
+-     * real AROS thread on the global supervisor state. Worse, under a
+-     * CPU-bound task the host can deliver essentially every tick to such a
+-     * worker, so simply dropping them disables preemption entirely. Forward
+-     * the signal to AROS's thread instead: pthread_kill() is
+-     * async-signal-safe, a pending classic signal coalesces (no storm), and
+-     * if AROS has it masked (Disable()) it is delivered on Enable().
++     * libraries (and the hosted display backend) spawn behind our back.
++     * Running the scheduler there races the real AROS thread on the global
++     * supervisor state and can save the foreign thread's context as an AROS
++     * task's context, wedging the system. Worse, under a CPU-bound task the
++     * host can deliver essentially every tick to such a worker, so simply
++     * dropping them disables preemption entirely. Forward the signal to
++     * AROS's thread instead: pthread_kill() is async-signal-safe, a pending
++     * classic signal coalesces (no storm), and if AROS has it masked
++     * (Disable()) it is delivered on Enable().
+      */
+     {
+         struct PlatformData *pd = KernelBase->kb_PlatformData;
+@@ -203,9 +205,11 @@ static const char *kernel_functions[] =
+     "sigaddset",
+     "sigdelset",
+ #endif
+-#ifdef HOST_OS_darwin
++#if defined(HOST_OS_darwin) || defined(HOST_OS_linux)
+     "pthread_self",
+     "pthread_kill",
++#endif
++#ifdef HOST_OS_darwin
+     "pthread_sigmask",
+ #endif
+     NULL
+@@ -251,7 +255,7 @@ int core_Start(void *libc)
+     pd->errnoPtr = pd->iface->__error();
+     AROS_HOST_BARRIER
+ 
+-#ifdef HOST_OS_darwin
++#if defined(HOST_OS_darwin) || defined(HOST_OS_linux)
+     /* core_Start runs on AROS's host thread; remember it so core_IRQ can
+      * detect and forward ticks delivered to any other host thread. */
+     pd->aros_host_thread = pd->iface->pthread_self();
+diff --git a/arch/all-unix/kernel/kernel_intern.h b/arch/all-unix/kernel/kernel_intern.h
+index b19a50a8c8..14af7cb1ce 100644
+--- a/arch/all-unix/kernel/kernel_intern.h
++++ b/arch/all-unix/kernel/kernel_intern.h
+@@ -48,12 +48,14 @@ struct KernelInterface
+     int     (*SigAddSet)(sigset_t *set, int signum);
+     int     (*SigDelSet)(sigset_t *set, int signum);
+ #endif
+-#ifdef HOST_OS_darwin
++#if defined(HOST_OS_darwin) || defined(HOST_OS_linux)
+     /* Used by core_IRQ to tell whether a process-directed SIGALRM was
+      * delivered to AROS's own host thread, and to forward it there
+      * (thread-directed) if not. Both are async-signal-safe. */
+     void *  (*pthread_self)(void);
+     int     (*pthread_kill)(void *thread, int sig);
++#endif
++#ifdef HOST_OS_darwin
+     /* Masks interrupts in AROS's thread only (see KRN_SIGMASK) */
+     int     (*pthread_sigmask)(int how, const sigset_t *set, sigset_t *oldset);
+ #endif
+@@ -92,7 +94,7 @@ struct PlatformData
+     sigset_t		    sig_int_mask;   /* Mask of signals that Disable() block */
+     int			   *errnoPtr;
+     struct KernelInterface *iface;
+-#ifdef HOST_OS_darwin
++#if defined(HOST_OS_darwin) || defined(HOST_OS_linux)
+     void                   *aros_host_thread;   /* pthread_self() of AROS's thread */
+ #endif
+ };
+diff --git a/arch/all-unix/kernel/kernel_intr.c b/arch/all-unix/kernel/kernel_intr.c
+index d61e1c370f..786ad68820 100644
+--- a/arch/all-unix/kernel/kernel_intr.c
++++ b/arch/all-unix/kernel/kernel_intr.c
+@@ -71,10 +71,40 @@ void core_ExitInterrupt(regs_t *regs)
+ void core_SysCall(int sig, regs_t *regs)
+ {
+     struct KernelBase *KernelBase = getKernelBase();
+-    struct Task *task = GET_THIS_TASK;
++    struct Task *task;
+ 
+     D(bug("[KRN] %s()\n", __func__));
+ 
++#if defined(HOST_OS_darwin) || defined(HOST_OS_linux)
++    /*
++     * Foreign host threads (the hosted display glue's app/looper threads)
++     * run Exec code too - Signal() and friends end up here through
++     * unix_SysCall(). GET_THIS_TASK is the global SysBase->ThisTask, so
++     * running the scheduler on a foreign thread would save that thread's
++     * host stack pointer as the current AROS task's tc_SPReg (core_Switch
++     * then trips the stack bounds check and suspends an innocent task -
++     * seen as "Task ... went out of stack limits" with an SP outside
++     * [tc_SPLower, tc_SPUpper]). Forward the syscall to the AROS host
++     * thread, exactly like core_IRQ does for ticks; the pending classic
++     * signal coalesces and SIGUSR1 is never masked, so it is delivered
++     * promptly. The foreign caller resumes immediately, which is correct
++     * for the non-blocking syscalls (Signal/Schedule) foreign threads
++     * issue.
++     */
++    {
++        struct PlatformData *pd = KernelBase->kb_PlatformData;
++        if (pd && pd->aros_host_thread && pd->iface->pthread_self
++            && pd->iface->pthread_self() != pd->aros_host_thread)
++        {
++            if (pd->iface->pthread_kill)
++                pd->iface->pthread_kill(pd->aros_host_thread, sig);
++            return;
++        }
++    }
++#endif
++
++    task = GET_THIS_TASK;
++
+     SUPERVISOR_ENTER;
+ 
+     krnRunIRQHandlers(KernelBase, sig);
+diff --git a/arch/all-unix/kernel/kernel_unix.h b/arch/all-unix/kernel/kernel_unix.h
+index ce4e9e22a5..273b9e53af 100644
+--- a/arch/all-unix/kernel/kernel_unix.h
++++ b/arch/all-unix/kernel/kernel_unix.h
+@@ -17,6 +17,15 @@ struct UnixKernelBase
+ 
+ #define UKB(base) ((struct UnixKernelBase *)base)
+ 
++/*
++ * Supervisor nesting depth lives in KernelBase and is only ever touched by
++ * the AROS host thread (core_SysCall/core_IRQ/core_Trap run there; ticks
++ * delivered to other host threads are forwarded by core_IRQ). Readers that
++ * may run on foreign hosted threads (KrnIsSuper, KrnSti) must not trust the
++ * raw counter - see those functions. Note: a real __thread variable is not
++ * an option here, because the bootstrap ELF loader cannot resolve the
++ * emutls runtime's malloc/free references in the kickstart.
++ */
+ #ifdef AROS_NO_ATOMIC_OPERATIONS
+ 
+ #define SUPERVISOR_ENTER UKB(KernelBase)->SupervisorCount++
+diff --git a/arch/all-unix/kernel/sti.c b/arch/all-unix/kernel/sti.c
+index 53285e3fe6..47ddf58485 100644
+--- a/arch/all-unix/kernel/sti.c
++++ b/arch/all-unix/kernel/sti.c
+@@ -15,11 +15,19 @@ AROS_LH0(void, KrnSti,
+ {
+     AROS_LIBFUNC_INIT
+ 
+-    if (!UKB(KernelBase)->SupervisorCount)
++    struct PlatformData *pd = KernelBase->kb_PlatformData;
++    unsigned int depth = UKB(KernelBase)->SupervisorCount;
++
++    /* See KrnIsSuper: only the AROS host thread's depth is meaningful. */
++    if (pd && pd->errnoPtr && pd->iface && pd->iface->__error &&
++        pd->iface->__error() != pd->errnoPtr)
++        depth = 0;
++
++    if (!depth)
+     {
+-        if (KernelBase->kb_PlatformData->iface)
++        if (pd->iface)
+         {
+-            KernelBase->kb_PlatformData->iface->KRN_SIGMASK(SIG_UNBLOCK, &KernelBase->kb_PlatformData->sig_int_mask, NULL);
++            pd->iface->KRN_SIGMASK(SIG_UNBLOCK, &pd->sig_int_mask, NULL);
+             AROS_HOST_BARRIER
+         }
+     }
+diff --git a/configure b/configure
+index 97834c7852..bb081c69cf 100755
+--- a/configure
++++ b/configure
+@@ -13513,7 +13513,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    aros_kernel_cpp="$aros_kernel_cpp $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        aros_kernel_cpp="$aros_kernel_cpp $ac_tool_optarg"
++    fi
+ fi
+ 
+         req_avail=yes
+@@ -13745,7 +13747,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    aros_kernel_cc="$aros_kernel_cc $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        aros_kernel_cc="$aros_kernel_cc $ac_tool_optarg"
++    fi
+ fi
+ 
+ 
+@@ -13978,7 +13982,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    aros_kernel_cxx="$aros_kernel_cxx $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        aros_kernel_cxx="$aros_kernel_cxx $ac_tool_optarg"
++    fi
+ fi
+ 
+         # If it's set, make sure it's really there
+@@ -14211,7 +14217,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    aros_kernel_ld="$aros_kernel_ld $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        aros_kernel_ld="$aros_kernel_ld $ac_tool_optarg"
++    fi
+ fi
+ 
+         req_avail=yes
+@@ -14438,7 +14446,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    aros_kernel_as="$aros_kernel_as $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        aros_kernel_as="$aros_kernel_as $ac_tool_optarg"
++    fi
+ fi
+ 
+         req_avail=yes
+@@ -14670,7 +14680,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    aros_kernel_ar="$aros_kernel_ar $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        aros_kernel_ar="$aros_kernel_ar $ac_tool_optarg"
++    fi
+ fi
+ 
+         req_avail=yes
+@@ -14901,7 +14913,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    aros_kernel_ranlib="$aros_kernel_ranlib $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        aros_kernel_ranlib="$aros_kernel_ranlib $ac_tool_optarg"
++    fi
+ fi
+ 
+         req_avail=yes
+@@ -15128,7 +15142,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    aros_kernel_nm="$aros_kernel_nm $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        aros_kernel_nm="$aros_kernel_nm $ac_tool_optarg"
++    fi
+ fi
+ 
+         req_avail=yes
+@@ -15349,7 +15365,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    aros_kernel_strip="$aros_kernel_strip $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        aros_kernel_strip="$aros_kernel_strip $ac_tool_optarg"
++    fi
+ fi
+ 
+         req_avail=yes
+@@ -15580,7 +15598,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    aros_kernel_objcopy="$aros_kernel_objcopy $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        aros_kernel_objcopy="$aros_kernel_objcopy $ac_tool_optarg"
++    fi
+ fi
+ 
+         if test "x$aros_kernel_objdump" = "x"; then
+@@ -15797,7 +15817,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    aros_kernel_objdump="$aros_kernel_objdump $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        aros_kernel_objdump="$aros_kernel_objdump $ac_tool_optarg"
++    fi
+ fi
+ 
+         if test "x${crosstools}" != "xyes" ; then
+@@ -16069,7 +16091,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    orig_target_cpp="$orig_target_cpp $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        orig_target_cpp="$orig_target_cpp $ac_tool_optarg"
++    fi
+ fi
+ 
+     req_avail=yes
+@@ -16290,7 +16314,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    orig_target_cc="$orig_target_cc $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        orig_target_cc="$orig_target_cc $ac_tool_optarg"
++    fi
+ fi
+ 
+     req_avail=yes
+@@ -16511,7 +16537,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    orig_target_cxx="$orig_target_cxx $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        orig_target_cxx="$orig_target_cxx $ac_tool_optarg"
++    fi
+ fi
+ 
+     req_avail=yes
+@@ -16732,7 +16760,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    orig_target_ld="$orig_target_ld $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        orig_target_ld="$orig_target_ld $ac_tool_optarg"
++    fi
+ fi
+ 
+     req_avail=yes
+@@ -16953,7 +16983,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    orig_target_as="$orig_target_as $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        orig_target_as="$orig_target_as $ac_tool_optarg"
++    fi
+ fi
+ 
+     req_avail=yes
+@@ -17174,7 +17206,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    orig_target_ar="$orig_target_ar $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        orig_target_ar="$orig_target_ar $ac_tool_optarg"
++    fi
+ fi
+ 
+     req_avail=yes
+@@ -17395,7 +17429,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    orig_target_ranlib="$orig_target_ranlib $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        orig_target_ranlib="$orig_target_ranlib $ac_tool_optarg"
++    fi
+ fi
+ 
+     req_avail=yes
+@@ -17616,7 +17652,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    orig_target_nm="$orig_target_nm $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        orig_target_nm="$orig_target_nm $ac_tool_optarg"
++    fi
+ fi
+ 
+     req_avail=yes
+@@ -17838,7 +17876,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    orig_target_strip="$orig_target_strip $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        orig_target_strip="$orig_target_strip $ac_tool_optarg"
++    fi
+ fi
+ 
+             req_avail=yes
+@@ -18062,7 +18102,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    orig_target_objcopy="$orig_target_objcopy $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        orig_target_objcopy="$orig_target_objcopy $ac_tool_optarg"
++    fi
+ fi
+ 
+     req_avail=yes
+@@ -18283,7 +18325,9 @@ printf "%s\n" "no" >&6; }
+ fi
+ 
+ 
+-    orig_target_objdump="$orig_target_objdump $ac_tool_optarg"
++    if test "$ac_tool_optarg" != ""; then
++        orig_target_objdump="$orig_target_objdump $ac_tool_optarg"
++    fi
+ fi
+ 
+     req_avail=yes
+diff --git a/workbench/classes/images/iconimage/disk/mmakefile.src b/workbench/classes/images/iconimage/disk/mmakefile.src
+index e8af16b1e1..0fe9474dba 100644
+--- a/workbench/classes/images/iconimage/disk/mmakefile.src
++++ b/workbench/classes/images/iconimage/disk/mmakefile.src
+@@ -8,6 +8,7 @@ USER_LDFLAGS := -static
+ # Installed with the image sets, where MUI keeps its .image files
+ %build_module mmake=workbench-classes-images-disk \
+     modname=Disk modtype=image moduledir=System/Images/Zune \
++    conffile=Disk.conf \
+     files=diskclass
+ 
+ %common
+diff --git a/workbench/classes/images/iconimage/drawer/mmakefile.src b/workbench/classes/images/iconimage/drawer/mmakefile.src
+index fc7672d56f..11bd2b7eea 100644
+--- a/workbench/classes/images/iconimage/drawer/mmakefile.src
++++ b/workbench/classes/images/iconimage/drawer/mmakefile.src
+@@ -8,6 +8,7 @@ USER_LDFLAGS := -static
+ # Installed with the image sets, where MUI keeps its .image files
+ %build_module mmake=workbench-classes-images-drawer \
+     modname=Drawer modtype=image moduledir=System/Images/Zune \
++    conffile=Drawer.conf \
+     files=drawerclass
+ 
+ %common
+diff --git a/workbench/classes/images/iconimage/harddisk/mmakefile.src b/workbench/classes/images/iconimage/harddisk/mmakefile.src
+index fc4cbd778c..83fd88261c 100644
+--- a/workbench/classes/images/iconimage/harddisk/mmakefile.src
++++ b/workbench/classes/images/iconimage/harddisk/mmakefile.src
+@@ -8,6 +8,7 @@ USER_LDFLAGS := -static
+ # Installed with the image sets, where MUI keeps its .image files
+ %build_module mmake=workbench-classes-images-harddisk \
+     modname=HardDisk modtype=image moduledir=System/Images/Zune \
++    conffile=HardDisk.conf \
+     files=harddiskclass
+ 
+ %common
+diff --git a/workbench/classes/images/iconimage/ram/mmakefile.src b/workbench/classes/images/iconimage/ram/mmakefile.src
+index 889ff5f366..a20f1aacc0 100644
+--- a/workbench/classes/images/iconimage/ram/mmakefile.src
++++ b/workbench/classes/images/iconimage/ram/mmakefile.src
+@@ -8,6 +8,7 @@ USER_LDFLAGS := -static
+ # Installed with the image sets, where MUI keeps its .image files
+ %build_module mmake=workbench-classes-images-ram \
+     modname=Ram modtype=image moduledir=System/Images/Zune \
++    conffile=Ram.conf \
+     files=ramclass
+ 
+ %common
+diff --git a/workbench/classes/images/iconimage/volume/mmakefile.src b/workbench/classes/images/iconimage/volume/mmakefile.src
+index 9faabc854d..b204d6dd3e 100644
+--- a/workbench/classes/images/iconimage/volume/mmakefile.src
++++ b/workbench/classes/images/iconimage/volume/mmakefile.src
+@@ -8,6 +8,7 @@ USER_LDFLAGS := -static
+ # Installed with the image sets, where MUI keeps its .image files
+ %build_module mmake=workbench-classes-images-volume \
+     modname=Volume modtype=image moduledir=System/Images/Zune \
++    conffile=Volume.conf \
+     files=volumeclass
+ 
+ %common

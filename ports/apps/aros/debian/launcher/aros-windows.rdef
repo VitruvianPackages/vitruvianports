@@ -1,0 +1,22 @@
+// Copyright 2026, Dario Casalinuovo. All rights reserved.
+
+resource app_signature "application/x-vnd.vos-aros-windows";
+
+resource app_flags B_SINGLE_LAUNCH;
+
+resource app_version {
+	major = 1,
+	middle = 0,
+	minor = 0,
+	variety = B_APPV_FINAL,
+	internal = 0,
+	short_info = "AROS Windows",
+	long_info = "AROS hosted, one native window per AROS window"
+};
+
+resource vector_icon {
+	$"6E6369660303285AC803FFFFFF03143278050A082A2456245C2A5C56565C2A5C"
+	$"2456242A0A042A2C462C46462A460A042A2C462C46332A330A043A3C563C5656"
+	$"3A560A043A3C563C56433A43050A000100000A010101000A020102000A010103"
+	$"000A02010400"
+};

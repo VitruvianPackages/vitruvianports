@@ -1,0 +1,21 @@
+// Copyright 2026, Dario Casalinuovo. All rights reserved.
+
+resource app_signature "application/x-vnd.vos-aros";
+
+resource app_flags B_SINGLE_LAUNCH;
+
+resource app_version {
+	major = 1,
+	middle = 0,
+	minor = 0,
+	variety = B_APPV_FINAL,
+	internal = 0,
+	short_info = "AROS",
+	long_info = "AROS hosted, single window"
+};
+
+resource vector_icon {
+	$"6E6369660303C8282803FFFFFF03781414030A082A2456245C2A5C56565C2A5C"
+	$"2456242A0A042E30523052522E520A042E30523052392E39030A000100000A01"
+	$"0101000A02010200"
+};
