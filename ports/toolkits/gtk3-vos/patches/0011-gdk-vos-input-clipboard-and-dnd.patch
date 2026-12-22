@@ -1,0 +1,2051 @@
+Description: gdk/vos: key state, popup breaking, wheel, cursors, clipboard and drag and drop
+ Held keys are released when a window loses the focus and the modifiers are
+ read again when it gets it back. A move of a toplevel or its deactivation
+ breaks the grabs of the popups, so menus close. The wheel is delivered as
+ smooth and discrete scroll events. Cursors are shown through the surface.
+ The CLIPBOARD selection is bridged to the system clipboard (text) and every
+ selection works between the windows of one program. Drag and drop works
+ between the windows of one program.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-22
+
+--- a/gdk/vos/gdkdevice-vos.c
++++ b/gdk/vos/gdkdevice-vos.c
+@@ -125,7 +125,15 @@
+ 				  GdkWindow *window,
+ 				  GdkCursor *cursor)
+ {
+-  /* Cursors are not forwarded to the native window yet. */
++  GdkWindow *toplevel;
++
++  if (window == NULL || GDK_WINDOW_DESTROYED (window) ||
++      GDK_WINDOW_TYPE (window) == GDK_WINDOW_ROOT)
++    return;
++
++  toplevel = window->impl_window;
++  if (toplevel != NULL && GDK_IS_WINDOW_IMPL_VOS (toplevel->impl))
++    _gdk_vos_cursor_apply (GDK_WINDOW_IMPL_VOS (toplevel->impl)->native, cursor);
+ }
+ 
+ static void
+@@ -347,3 +355,17 @@
+ 		       "display", display,
+ 		       NULL);
+ }
++
++GdkDevice *
++_gdk_vos_core_pointer (GdkDisplay *display)
++{
++  GdkVosDeviceManager *dm;
++
++  if (display->device_manager == NULL ||
++      !GDK_IS_VOS_DEVICE_MANAGER (display->device_manager))
++    return NULL;
++
++  dm = GDK_VOS_DEVICE_MANAGER (display->device_manager);
++
++  return dm->core_pointer;
++}
+--- a/gdk/vos/gdkdisplay-vos.c
++++ b/gdk/vos/gdkdisplay-vos.c
+@@ -28,6 +28,11 @@
+ struct _GdkVosCursor
+ {
+   GdkCursor cursor;
++
++  char *name;
++  cairo_surface_t *image;
++  gdouble hot_x;
++  gdouble hot_y;
+ };
+ 
+ struct _GdkVosCursorClass
+@@ -37,9 +42,40 @@
+ 
+ G_DEFINE_TYPE (GdkVosCursor, gdk_vos_cursor, GDK_TYPE_CURSOR)
+ 
++static cairo_surface_t *
++gdk_vos_cursor_get_surface (GdkCursor *cursor,
++			    gdouble   *x_hot,
++			    gdouble   *y_hot)
++{
++  GdkVosCursor *self = GDK_VOS_CURSOR (cursor);
++
++  if (self->image == NULL)
++    return NULL;
++
++  if (x_hot)
++    *x_hot = self->hot_x;
++  if (y_hot)
++    *y_hot = self->hot_y;
++
++  return cairo_surface_reference (self->image);
++}
++
++static void
++gdk_vos_cursor_finalize (GObject *object)
++{
++  GdkVosCursor *self = GDK_VOS_CURSOR (object);
++
++  g_free (self->name);
++  g_clear_pointer (&self->image, cairo_surface_destroy);
++
++  G_OBJECT_CLASS (gdk_vos_cursor_parent_class)->finalize (object);
++}
++
+ static void
+ gdk_vos_cursor_class_init (GdkVosCursorClass *klass)
+ {
++  G_OBJECT_CLASS (klass)->finalize = gdk_vos_cursor_finalize;
++  GDK_CURSOR_CLASS (klass)->get_surface = gdk_vos_cursor_get_surface;
+ }
+ 
+ static void
+@@ -47,6 +83,206 @@
+ {
+ }
+ 
++/* B_CURSOR_ID_* values of the native cursors. */
++enum {
++  VOS_CURSOR_DEFAULT = 1,
++  VOS_CURSOR_I_BEAM = 2,
++  VOS_CURSOR_CONTEXT_MENU = 3,
++  VOS_CURSOR_COPY = 4,
++  VOS_CURSOR_CROSS_HAIR = 5,
++  VOS_CURSOR_FOLLOW_LINK = 6,
++  VOS_CURSOR_GRAB = 7,
++  VOS_CURSOR_GRABBING = 8,
++  VOS_CURSOR_HELP = 9,
++  VOS_CURSOR_I_BEAM_HORIZONTAL = 10,
++  VOS_CURSOR_MOVE = 11,
++  VOS_CURSOR_NO_CURSOR = 12,
++  VOS_CURSOR_NOT_ALLOWED = 13,
++  VOS_CURSOR_PROGRESS = 14,
++  VOS_CURSOR_RESIZE_N = 15,
++  VOS_CURSOR_RESIZE_E = 16,
++  VOS_CURSOR_RESIZE_S = 17,
++  VOS_CURSOR_RESIZE_W = 18,
++  VOS_CURSOR_RESIZE_NE = 19,
++  VOS_CURSOR_RESIZE_NW = 20,
++  VOS_CURSOR_RESIZE_SE = 21,
++  VOS_CURSOR_RESIZE_SW = 22,
++  VOS_CURSOR_RESIZE_NS = 23,
++  VOS_CURSOR_RESIZE_EW = 24,
++  VOS_CURSOR_RESIZE_NESW = 25,
++  VOS_CURSOR_RESIZE_NWSE = 26,
++  VOS_CURSOR_ZOOM_IN = 27,
++  VOS_CURSOR_ZOOM_OUT = 28,
++  VOS_CURSOR_CREATE_LINK = 29
++};
++
++static const struct {
++  const char *name;
++  int id;
++} vos_cursor_names[] = {
++  { "default", VOS_CURSOR_DEFAULT },
++  { "left_ptr", VOS_CURSOR_DEFAULT },
++  { "arrow", VOS_CURSOR_DEFAULT },
++  { "help", VOS_CURSOR_HELP },
++  { "question_arrow", VOS_CURSOR_HELP },
++  { "context-menu", VOS_CURSOR_CONTEXT_MENU },
++  { "pointer", VOS_CURSOR_FOLLOW_LINK },
++  { "hand1", VOS_CURSOR_FOLLOW_LINK },
++  { "hand2", VOS_CURSOR_FOLLOW_LINK },
++  { "progress", VOS_CURSOR_PROGRESS },
++  { "left_ptr_watch", VOS_CURSOR_PROGRESS },
++  { "wait", VOS_CURSOR_PROGRESS },
++  { "watch", VOS_CURSOR_PROGRESS },
++  { "cell", VOS_CURSOR_CROSS_HAIR },
++  { "crosshair", VOS_CURSOR_CROSS_HAIR },
++  { "cross", VOS_CURSOR_CROSS_HAIR },
++  { "text", VOS_CURSOR_I_BEAM },
++  { "xterm", VOS_CURSOR_I_BEAM },
++  { "ibeam", VOS_CURSOR_I_BEAM },
++  { "vertical-text", VOS_CURSOR_I_BEAM_HORIZONTAL },
++  { "alias", VOS_CURSOR_CREATE_LINK },
++  { "copy", VOS_CURSOR_COPY },
++  { "dnd-copy", VOS_CURSOR_COPY },
++  { "dnd-move", VOS_CURSOR_MOVE },
++  { "dnd-link", VOS_CURSOR_CREATE_LINK },
++  { "dnd-ask", VOS_CURSOR_COPY },
++  { "move", VOS_CURSOR_MOVE },
++  { "fleur", VOS_CURSOR_MOVE },
++  { "all-scroll", VOS_CURSOR_MOVE },
++  { "no-drop", VOS_CURSOR_NOT_ALLOWED },
++  { "not-allowed", VOS_CURSOR_NOT_ALLOWED },
++  { "dnd-none", VOS_CURSOR_NOT_ALLOWED },
++  { "grab", VOS_CURSOR_GRAB },
++  { "openhand", VOS_CURSOR_GRAB },
++  { "grabbing", VOS_CURSOR_GRABBING },
++  { "closedhand", VOS_CURSOR_GRABBING },
++  { "n-resize", VOS_CURSOR_RESIZE_N },
++  { "e-resize", VOS_CURSOR_RESIZE_E },
++  { "s-resize", VOS_CURSOR_RESIZE_S },
++  { "w-resize", VOS_CURSOR_RESIZE_W },
++  { "ne-resize", VOS_CURSOR_RESIZE_NE },
++  { "nw-resize", VOS_CURSOR_RESIZE_NW },
++  { "se-resize", VOS_CURSOR_RESIZE_SE },
++  { "sw-resize", VOS_CURSOR_RESIZE_SW },
++  { "ns-resize", VOS_CURSOR_RESIZE_NS },
++  { "row-resize", VOS_CURSOR_RESIZE_NS },
++  { "sb_v_double_arrow", VOS_CURSOR_RESIZE_NS },
++  { "ew-resize", VOS_CURSOR_RESIZE_EW },
++  { "col-resize", VOS_CURSOR_RESIZE_EW },
++  { "sb_h_double_arrow", VOS_CURSOR_RESIZE_EW },
++  { "nesw-resize", VOS_CURSOR_RESIZE_NESW },
++  { "nwse-resize", VOS_CURSOR_RESIZE_NWSE },
++  { "zoom-in", VOS_CURSOR_ZOOM_IN },
++  { "zoom-out", VOS_CURSOR_ZOOM_OUT },
++  { "none", VOS_CURSOR_NO_CURSOR },
++};
++
++static int
++vos_cursor_id_for_name (const char *name)
++{
++  guint i;
++
++  for (i = 0; i < G_N_ELEMENTS (vos_cursor_names); i++)
++    {
++      if (g_str_equal (name, vos_cursor_names[i].name))
++	return vos_cursor_names[i].id;
++    }
++
++  return VOS_CURSOR_DEFAULT;
++}
++
++static int
++vos_cursor_id_for_type (GdkCursorType type)
++{
++  switch (type)
++    {
++    case GDK_BLANK_CURSOR:
++      return VOS_CURSOR_NO_CURSOR;
++    case GDK_XTERM:
++      return VOS_CURSOR_I_BEAM;
++    case GDK_WATCH:
++      return VOS_CURSOR_PROGRESS;
++    case GDK_HAND1:
++    case GDK_HAND2:
++      return VOS_CURSOR_FOLLOW_LINK;
++    case GDK_CROSSHAIR:
++    case GDK_CROSS:
++    case GDK_TCROSS:
++      return VOS_CURSOR_CROSS_HAIR;
++    case GDK_FLEUR:
++      return VOS_CURSOR_MOVE;
++    case GDK_QUESTION_ARROW:
++      return VOS_CURSOR_HELP;
++    case GDK_SB_H_DOUBLE_ARROW:
++      return VOS_CURSOR_RESIZE_EW;
++    case GDK_SB_V_DOUBLE_ARROW:
++      return VOS_CURSOR_RESIZE_NS;
++    case GDK_TOP_SIDE:
++      return VOS_CURSOR_RESIZE_N;
++    case GDK_BOTTOM_SIDE:
++      return VOS_CURSOR_RESIZE_S;
++    case GDK_LEFT_SIDE:
++      return VOS_CURSOR_RESIZE_W;
++    case GDK_RIGHT_SIDE:
++      return VOS_CURSOR_RESIZE_E;
++    case GDK_TOP_LEFT_CORNER:
++      return VOS_CURSOR_RESIZE_NW;
++    case GDK_TOP_RIGHT_CORNER:
++      return VOS_CURSOR_RESIZE_NE;
++    case GDK_BOTTOM_LEFT_CORNER:
++      return VOS_CURSOR_RESIZE_SW;
++    case GDK_BOTTOM_RIGHT_CORNER:
++      return VOS_CURSOR_RESIZE_SE;
++    case GDK_X_CURSOR:
++    case GDK_PIRATE:
++      return VOS_CURSOR_NOT_ALLOWED;
++    default:
++      return VOS_CURSOR_DEFAULT;
++    }
++}
++
++/* Shows the cursor GDK picked for the pointer on the native surface. */
++void
++_gdk_vos_cursor_apply (GdkVosSurface *native,
++		       GdkCursor     *cursor)
++{
++  GdkVosCursor *self;
++
++  if (native == NULL)
++    return;
++
++  if (cursor == NULL || !GDK_IS_VOS_CURSOR (cursor))
++    {
++      gdk_vos_window_set_cursor (native, VOS_CURSOR_DEFAULT);
++      return;
++    }
++
++  self = GDK_VOS_CURSOR (cursor);
++  if (self->image != NULL)
++    {
++      cairo_surface_t *image = self->image;
++
++      if (cairo_surface_status (image) == CAIRO_STATUS_SUCCESS &&
++	  cairo_image_surface_get_format (image) == CAIRO_FORMAT_ARGB32)
++	{
++	  cairo_surface_flush (image);
++	  gdk_vos_window_set_cursor_image (native,
++					   cairo_image_surface_get_data (image),
++					   cairo_image_surface_get_stride (image),
++					   cairo_image_surface_get_width (image),
++					   cairo_image_surface_get_height (image),
++					   (int) self->hot_x, (int) self->hot_y);
++	  return;
++	}
++    }
++
++  if (self->name != NULL)
++    gdk_vos_window_set_cursor (native, vos_cursor_id_for_name (self->name));
++  else
++    gdk_vos_window_set_cursor (native,
++			       vos_cursor_id_for_type (cursor->type));
++}
++
+ 
+ /* monitor */
+ 
+@@ -207,12 +443,17 @@
+ gdk_display_vos_get_cursor_for_name (GdkDisplay  *display,
+ 				     const gchar *name)
+ {
++  GdkVosCursor *cursor;
++
+   g_return_val_if_fail (GDK_IS_DISPLAY (display), NULL);
+ 
+-  return g_object_new (GDK_TYPE_VOS_CURSOR,
+-		       "cursor-type", GDK_CURSOR_IS_PIXMAP,
+-		       "display", display,
+-		       NULL);
++  cursor = g_object_new (GDK_TYPE_VOS_CURSOR,
++			 "cursor-type", GDK_CURSOR_IS_PIXMAP,
++			 "display", display,
++			 NULL);
++  cursor->name = g_strdup (name);
++
++  return GDK_CURSOR (cursor);
+ }
+ 
+ static GdkCursor *
+@@ -221,12 +462,44 @@
+ 					gdouble           x,
+ 					gdouble           y)
+ {
++  GdkVosCursor *cursor;
++  cairo_surface_t *image;
++  cairo_t *cr;
++  gdouble sx = 1, sy = 1;
++  gint width, height;
++
+   g_return_val_if_fail (GDK_IS_DISPLAY (display), NULL);
+ 
+-  return g_object_new (GDK_TYPE_VOS_CURSOR,
+-		       "cursor-type", GDK_CURSOR_IS_PIXMAP,
+-		       "display", display,
+-		       NULL);
++  cursor = g_object_new (GDK_TYPE_VOS_CURSOR,
++			 "cursor-type", GDK_CURSOR_IS_PIXMAP,
++			 "display", display,
++			 NULL);
++
++  if (surface != NULL && cairo_surface_get_type (surface) == CAIRO_SURFACE_TYPE_IMAGE)
++    {
++      width = cairo_image_surface_get_width (surface);
++      height = cairo_image_surface_get_height (surface);
++    }
++  else
++    width = height = 0;
++
++  if (width > 0 && height > 0)
++    {
++      /* The cursor must outlive the caller's surface, and the device scale
++       * of it has no meaning to the native side. */
++      image = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, width, height);
++      cr = cairo_create (image);
++      cairo_set_source_surface (cr, surface, 0, 0);
++      cairo_set_operator (cr, CAIRO_OPERATOR_SOURCE);
++      cairo_paint (cr);
++      cairo_destroy (cr);
++      cursor->image = image;
++      cairo_surface_get_device_scale (surface, &sx, &sy);
++      cursor->hot_x = x * sx;
++      cursor->hot_y = y * sy;
++    }
++
++  return GDK_CURSOR (cursor);
+ }
+ 
+ static gulong
+@@ -249,52 +522,6 @@
+   return _gdk_vos_display_get_keymap (display);
+ }
+ 
+-static GdkWindow *
+-gdk_display_vos_get_selection_owner (GdkDisplay   *display,
+-				     GdkAtom       selection)
+-{
+-  return NULL;
+-}
+-
+-static gboolean
+-gdk_display_vos_set_selection_owner (GdkDisplay *display,
+-				     GdkWindow   *owner,
+-				     GdkAtom     selection,
+-				     guint32     time,
+-				     gboolean    send_event)
+-{
+-  return FALSE;
+-}
+-
+-static void
+-gdk_display_vos_send_selection_notify (GdkDisplay *display,
+-				       GdkWindow   *requestor,
+-				       GdkAtom     selection,
+-				       GdkAtom     target,
+-				       GdkAtom     property,
+-				       guint32     time)
+-{
+-}
+-
+-static gint
+-gdk_display_vos_get_selection_property (GdkDisplay  *display,
+-					GdkWindow   *requestor,
+-					guchar     **data,
+-					GdkAtom     *type,
+-					gint        *format)
+-{
+-  return 0;
+-}
+-
+-static void
+-gdk_display_vos_convert_selection (GdkDisplay *display,
+-				   GdkWindow   *requestor,
+-				   GdkAtom     selection,
+-				   GdkAtom     target,
+-				   guint32     time)
+-{
+-}
+-
+ static gint
+ gdk_display_vos_text_property_to_utf8_list (GdkDisplay     *display,
+ 					    GdkAtom         encoding,
+@@ -414,11 +641,11 @@
+   display_class->notify_startup_complete = gdk_display_vos_notify_startup_complete;
+   display_class->create_window_impl = _gdk_vos_display_create_window_impl;
+   display_class->get_keymap = gdk_display_vos_get_keymap;
+-  display_class->get_selection_owner = gdk_display_vos_get_selection_owner;
+-  display_class->set_selection_owner = gdk_display_vos_set_selection_owner;
+-  display_class->send_selection_notify = gdk_display_vos_send_selection_notify;
+-  display_class->get_selection_property = gdk_display_vos_get_selection_property;
+-  display_class->convert_selection = gdk_display_vos_convert_selection;
++  display_class->get_selection_owner = _gdk_vos_display_get_selection_owner;
++  display_class->set_selection_owner = _gdk_vos_display_set_selection_owner;
++  display_class->send_selection_notify = _gdk_vos_display_send_selection_notify;
++  display_class->get_selection_property = _gdk_vos_display_get_selection_property;
++  display_class->convert_selection = _gdk_vos_display_convert_selection;
+   display_class->text_property_to_utf8_list = gdk_display_vos_text_property_to_utf8_list;
+   display_class->utf8_to_string_target = gdk_display_vos_utf8_to_string_target;
+   display_class->get_n_monitors = gdk_display_vos_get_n_monitors;
+--- a/gdk/vos/gdkdnd-vos.c
++++ b/gdk/vos/gdkdnd-vos.c
+@@ -0,0 +1,373 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#include "config.h"
++
++#include "gdkvosprivate.h"
++
++#include "gdkdisplay.h"
++#include "gdkdndprivate.h"
++#include "gdkevents.h"
++#include "gdkinternals.h"
++#include "gdkwindow.h"
++
++
++/* Drag and drop between the windows of one program. The source context and
++ * the destination context are two objects linked to each other and the
++ * protocol messages of X11 are plain GDK events queued for the windows, so
++ * GTK runs the same code as it does on X11. Dragging to another program
++ * needs a transport the system does not offer yet.
++ */
++
++typedef struct _GdkVosDragContext GdkVosDragContext;
++typedef struct _GdkVosDragContextClass GdkVosDragContextClass;
++
++struct _GdkVosDragContext
++{
++  GdkDragContext parent;
++
++  GdkVosDragContext *peer;
++  gboolean failed;
++  gint last_x;
++  gint last_y;
++};
++
++struct _GdkVosDragContextClass
++{
++  GdkDragContextClass parent_class;
++};
++
++#define GDK_TYPE_VOS_DRAG_CONTEXT (gdk_vos_drag_context_get_type ())
++#define GDK_VOS_DRAG_CONTEXT(o) \
++  (G_TYPE_CHECK_INSTANCE_CAST ((o), GDK_TYPE_VOS_DRAG_CONTEXT, GdkVosDragContext))
++
++G_DEFINE_TYPE (GdkVosDragContext, gdk_vos_drag_context, GDK_TYPE_DRAG_CONTEXT)
++
++
++static void
++queue_dnd_event (GdkEventType     type,
++		 GdkWindow       *window,
++		 GdkDragContext  *context,
++		 gint             x_root,
++		 gint             y_root)
++{
++  GdkDisplay *display = gdk_window_get_display (window);
++  GdkEvent *event;
++  GdkDevice *device;
++  GList *node;
++
++  if (GDK_WINDOW_DESTROYED (window))
++    return;
++
++  event = gdk_event_new (type);
++  event->dnd.window = g_object_ref (window);
++  event->dnd.context = g_object_ref (context);
++  event->dnd.time = (guint32) (g_get_monotonic_time () / 1000);
++  event->dnd.x_root = (gshort) x_root;
++  event->dnd.y_root = (gshort) y_root;
++  event->dnd.send_event = FALSE;
++  device = _gdk_vos_core_pointer (display);
++  if (device != NULL)
++    {
++      gdk_event_set_device (event, device);
++      gdk_event_set_seat (event, gdk_device_get_seat (device));
++    }
++
++  node = _gdk_event_queue_append (display, event);
++  _gdk_windowing_got_event (display, node, event,
++			    _gdk_display_get_next_serial (display));
++}
++
++static GdkAtom
++drag_selection (void)
++{
++  return gdk_atom_intern_static_string ("XdndSelection");
++}
++
++/* Source side. */
++
++static GdkWindow *
++vos_drag_find_window (GdkDragContext  *context,
++		      GdkWindow       *drag_window,
++		      GdkScreen       *screen,
++		      gint             x_root,
++		      gint             y_root,
++		      GdkDragProtocol *protocol)
++{
++  GdkDisplayVos *display = GDK_DISPLAY_VOS (context->display);
++  GList *l;
++
++  for (l = display->toplevels; l != NULL; l = l->next)
++    {
++      GdkWindowImplVos *impl = l->data;
++      GdkWindow *w = impl->wrapper;
++
++      if (w == NULL || GDK_WINDOW_DESTROYED (w) || !impl->shown ||
++	  impl->no_input || w == drag_window ||
++	  w->window_type != GDK_WINDOW_TOPLEVEL)
++	continue;
++
++      if (x_root >= w->x && x_root < w->x + w->width &&
++	  y_root >= w->y && y_root < w->y + w->height)
++	{
++	  *protocol = GDK_DRAG_PROTO_LOCAL;
++	  return g_object_ref (w);
++	}
++    }
++
++  *protocol = GDK_DRAG_PROTO_NONE;
++  return NULL;
++}
++
++static GdkAtom
++vos_drag_get_selection (GdkDragContext *context)
++{
++  return drag_selection ();
++}
++
++static void
++leave_destination (GdkVosDragContext *source)
++{
++  GdkVosDragContext *dest = source->peer;
++  GdkDragContext *base = GDK_DRAG_CONTEXT (source);
++
++  if (dest == NULL)
++    return;
++
++  if (base->dest_window != NULL)
++    {
++      queue_dnd_event (GDK_DRAG_LEAVE, base->dest_window,
++		       GDK_DRAG_CONTEXT (dest), 0, 0);
++      g_clear_object (&base->dest_window);
++    }
++
++  dest->peer = NULL;
++  source->peer = NULL;
++  g_object_unref (dest);
++}
++
++static gboolean
++vos_drag_motion (GdkDragContext  *context,
++		 GdkWindow       *dest_window,
++		 GdkDragProtocol  protocol,
++		 gint             root_x,
++		 gint             root_y,
++		 GdkDragAction    suggested_action,
++		 GdkDragAction    possible_actions,
++		 guint32          time_)
++{
++  GdkVosDragContext *source = GDK_VOS_DRAG_CONTEXT (context);
++  gboolean unchanged = (dest_window == context->dest_window &&
++			source->last_x == root_x && source->last_y == root_y &&
++			context->actions == possible_actions &&
++			context->suggested_action == suggested_action);
++
++  /* The destination answers every motion with a status that makes GTK ask
++   * again; only a change is worth a message. */
++  if (unchanged && source->peer != NULL)
++    return TRUE;
++
++  context->actions = possible_actions;
++  context->suggested_action = suggested_action;
++  source->last_x = root_x;
++  source->last_y = root_y;
++
++  if (dest_window != context->dest_window)
++    {
++      leave_destination (source);
++      context->action = 0;
++
++      if (dest_window != NULL)
++	{
++	  GdkVosDragContext *dest = g_object_new (GDK_TYPE_VOS_DRAG_CONTEXT, NULL);
++	  GdkDragContext *base = GDK_DRAG_CONTEXT (dest);
++
++	  base->display = context->display;
++	  base->protocol = GDK_DRAG_PROTO_LOCAL;
++	  base->is_source = FALSE;
++	  base->source_window = context->source_window;
++	  base->dest_window = g_object_ref (dest_window);
++	  base->targets = g_list_copy (context->targets);
++	  base->actions = possible_actions;
++	  base->suggested_action = suggested_action;
++	  base->device = context->device;
++	  dest->peer = source;
++	  source->peer = dest;
++	  context->dest_window = g_object_ref (dest_window);
++
++	  queue_dnd_event (GDK_DRAG_ENTER, dest_window, base, root_x, root_y);
++	}
++    }
++
++  if (source->peer != NULL)
++    {
++      GdkDragContext *base = GDK_DRAG_CONTEXT (source->peer);
++
++      base->actions = possible_actions;
++      base->suggested_action = suggested_action;
++      queue_dnd_event (GDK_DRAG_MOTION, context->dest_window, base, root_x,
++		       root_y);
++      return TRUE;
++    }
++
++  return FALSE;
++}
++
++static void
++vos_drag_abort (GdkDragContext *context,
++		guint32         time_)
++{
++  leave_destination (GDK_VOS_DRAG_CONTEXT (context));
++}
++
++static void
++vos_drag_drop (GdkDragContext *context,
++	       guint32         time_)
++{
++  GdkVosDragContext *source = GDK_VOS_DRAG_CONTEXT (context);
++
++  if (source->peer != NULL && context->dest_window != NULL)
++    {
++      queue_dnd_event (GDK_DROP_START, context->dest_window,
++		       GDK_DRAG_CONTEXT (source->peer), source->last_x,
++		       source->last_y);
++    }
++}
++
++static gboolean
++vos_drop_status (GdkDragContext *context)
++{
++  return !GDK_VOS_DRAG_CONTEXT (context)->failed;
++}
++
++/* Destination side. */
++
++static void
++vos_drag_status (GdkDragContext *context,
++		 GdkDragAction   action,
++		 guint32         time_)
++{
++  GdkVosDragContext *dest = GDK_VOS_DRAG_CONTEXT (context);
++
++  context->action = action;
++  if (dest->peer == NULL)
++    return;
++
++  GDK_DRAG_CONTEXT (dest->peer)->action = action;
++  queue_dnd_event (GDK_DRAG_STATUS, GDK_DRAG_CONTEXT (dest->peer)->source_window,
++		   GDK_DRAG_CONTEXT (dest->peer), 0, 0);
++}
++
++static void
++vos_drop_reply (GdkDragContext *context,
++		gboolean        accept,
++		guint32         time_)
++{
++}
++
++static void
++vos_drop_finish (GdkDragContext *context,
++		 gboolean        success,
++		 guint32         time_)
++{
++  GdkVosDragContext *dest = GDK_VOS_DRAG_CONTEXT (context);
++
++  if (dest->peer == NULL)
++    return;
++
++  dest->peer->failed = !success;
++  queue_dnd_event (GDK_DROP_FINISHED,
++		   GDK_DRAG_CONTEXT (dest->peer)->source_window,
++		   GDK_DRAG_CONTEXT (dest->peer), 0, 0);
++}
++
++static GdkWindow *
++vos_drag_get_drag_window (GdkDragContext *context)
++{
++  return NULL;
++}
++
++static void
++vos_drag_set_hotspot (GdkDragContext *context,
++		      gint            hot_x,
++		      gint            hot_y)
++{
++}
++
++static void
++vos_drag_drop_done (GdkDragContext *context,
++		    gboolean        success)
++{
++  if (context->is_source)
++    leave_destination (GDK_VOS_DRAG_CONTEXT (context));
++}
++
++static void
++gdk_vos_drag_context_finalize (GObject *object)
++{
++  GdkVosDragContext *self = GDK_VOS_DRAG_CONTEXT (object);
++  GdkDragContext *base = GDK_DRAG_CONTEXT (object);
++
++  /* The source owns its destination; the destination only points back. */
++  if (self->peer != NULL)
++    {
++      self->peer->peer = NULL;
++      if (base->is_source)
++	g_object_unref (self->peer);
++      self->peer = NULL;
++    }
++
++  g_clear_object (&base->dest_window);
++  g_list_free (base->targets);
++  base->targets = NULL;
++
++  G_OBJECT_CLASS (gdk_vos_drag_context_parent_class)->finalize (object);
++}
++
++static void
++gdk_vos_drag_context_class_init (GdkVosDragContextClass *klass)
++{
++  GObjectClass *object_class = G_OBJECT_CLASS (klass);
++  GdkDragContextClass *context_class = (GdkDragContextClass *) klass;
++
++  object_class->finalize = gdk_vos_drag_context_finalize;
++
++  context_class->find_window = vos_drag_find_window;
++  context_class->get_selection = vos_drag_get_selection;
++  context_class->drag_motion = vos_drag_motion;
++  context_class->drag_status = vos_drag_status;
++  context_class->drag_abort = vos_drag_abort;
++  context_class->drag_drop = vos_drag_drop;
++  context_class->drop_reply = vos_drop_reply;
++  context_class->drop_finish = vos_drop_finish;
++  context_class->drop_status = vos_drop_status;
++  context_class->get_drag_window = vos_drag_get_drag_window;
++  context_class->set_hotspot = vos_drag_set_hotspot;
++  context_class->drop_done = vos_drag_drop_done;
++}
++
++static void
++gdk_vos_drag_context_init (GdkVosDragContext *context)
++{
++}
++
++GdkDragContext *
++_gdk_vos_window_drag_begin (GdkWindow *window,
++			    GdkDevice *device,
++			    GList     *targets,
++			    gint       x_root,
++			    gint       y_root)
++{
++  GdkVosDragContext *vos = g_object_new (GDK_TYPE_VOS_DRAG_CONTEXT, NULL);
++  GdkDragContext *context = GDK_DRAG_CONTEXT (vos);
++
++  context->display = gdk_window_get_display (window);
++  context->protocol = GDK_DRAG_PROTO_LOCAL;
++  context->is_source = TRUE;
++  context->source_window = window;
++  context->device = device;
++  context->targets = g_list_copy (targets);
++  vos->last_x = x_root;
++  vos->last_y = y_root;
++
++  return context;
++}
+--- a/gdk/vos/gdkselection-vos.c
++++ b/gdk/vos/gdkselection-vos.c
+@@ -0,0 +1,568 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved. */
++
++#include "config.h"
++
++#include "gdkvosprivate.h"
++
++#include "gdkdisplay.h"
++#include "gdkevents.h"
++#include "gdkinternals.h"
++#include "gdkproperty.h"
++#include "gdkselection.h"
++
++#include <stdlib.h>
++#include <string.h>
++
++
++/* Selections live inside the process: an owner is a window of ours and a
++ * request is answered with GDK_SELECTION_REQUEST events, like on X11. The
++ * CLIPBOARD selection is bridged to the system clipboard, text only: when
++ * a window of ours takes it the text is copied to the system clipboard, and
++ * a request that finds no owner of ours reads the system clipboard.
++ */
++
++typedef struct {
++  GdkAtom type;
++  gint format;
++  gint length;
++  guchar *data;
++} VosProperty;
++
++typedef struct {
++  GdkAtom selection;
++  GdkWindow *owner;
++} VosOwner;
++
++static GSList *sOwners = NULL;
++static guint sPushSource = 0;
++static GdkWindow *sPushWindow = NULL;
++static guint sClipCount = 0;
++static gboolean sClipOwned = FALSE;
++
++
++static GdkAtom
++atom_clipboard (void)
++{
++  return gdk_atom_intern_static_string ("CLIPBOARD");
++}
++
++static GdkAtom
++atom_property (void)
++{
++  return gdk_atom_intern_static_string ("GDK_SELECTION");
++}
++
++static GdkAtom
++atom_utf8 (void)
++{
++  return gdk_atom_intern_static_string ("UTF8_STRING");
++}
++
++static GdkAtom
++atom_plain_utf8 (void)
++{
++  return gdk_atom_intern_static_string ("text/plain;charset=utf-8");
++}
++
++static GdkAtom
++atom_plain (void)
++{
++  return gdk_atom_intern_static_string ("text/plain");
++}
++
++static GdkAtom
++atom_targets (void)
++{
++  return gdk_atom_intern_static_string ("TARGETS");
++}
++
++
++/* window properties */
++
++
++static gint
++bytes_per_item (gint format)
++{
++  switch (format)
++    {
++    case 8:
++      return 1;
++    case 16:
++      return sizeof (short);
++    default:
++      return sizeof (long);
++    }
++}
++
++static void
++property_free (gpointer data)
++{
++  VosProperty *prop = data;
++
++  g_free (prop->data);
++  g_free (prop);
++}
++
++void
++_gdk_vos_window_change_property (GdkWindow    *window,
++				 GdkAtom       property,
++				 GdkAtom       type,
++				 gint          format,
++				 GdkPropMode   mode,
++				 const guchar *data,
++				 gint          nelements)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  VosProperty *prop;
++  gint item = bytes_per_item (format);
++  gint length = nelements * item;
++
++  if (impl->props == NULL)
++    impl->props = g_hash_table_new_full (g_direct_hash, g_direct_equal, NULL,
++					 property_free);
++
++  prop = g_hash_table_lookup (impl->props, property);
++  if (prop != NULL && mode != GDK_PROP_MODE_REPLACE &&
++      prop->type == type && prop->format == format)
++    {
++      guchar *grown = g_malloc (prop->length + length + 1);
++
++      if (mode == GDK_PROP_MODE_APPEND)
++	{
++	  memcpy (grown, prop->data, prop->length);
++	  memcpy (grown + prop->length, data, length);
++	}
++      else
++	{
++	  memcpy (grown, data, length);
++	  memcpy (grown + length, prop->data, prop->length);
++	}
++      g_free (prop->data);
++      prop->data = grown;
++      prop->length += length;
++      prop->data[prop->length] = '\0';
++      return;
++    }
++
++  prop = g_new0 (VosProperty, 1);
++  prop->type = type;
++  prop->format = format;
++  prop->length = length;
++  prop->data = g_malloc (length + 1);
++  if (length > 0)
++    memcpy (prop->data, data, length);
++  prop->data[length] = '\0';
++  g_hash_table_replace (impl->props, property, prop);
++}
++
++gboolean
++_gdk_vos_window_get_property (GdkWindow   *window,
++			      GdkAtom      property,
++			      GdkAtom      type,
++			      gulong       offset,
++			      gulong       length,
++			      gint         pdelete,
++			      GdkAtom     *actual_property_type,
++			      gint        *actual_format_type,
++			      gint        *actual_length,
++			      guchar     **data)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  VosProperty *prop = NULL;
++  gulong start, count;
++
++  if (actual_property_type != NULL)
++    *actual_property_type = GDK_NONE;
++  if (actual_format_type != NULL)
++    *actual_format_type = 0;
++  if (actual_length != NULL)
++    *actual_length = 0;
++  if (data != NULL)
++    *data = NULL;
++
++  if (impl->props != NULL)
++    prop = g_hash_table_lookup (impl->props, property);
++  if (prop == NULL)
++    return FALSE;
++
++  if (actual_property_type != NULL)
++    *actual_property_type = prop->type;
++  if (actual_format_type != NULL)
++    *actual_format_type = prop->format;
++
++  if (type != GDK_NONE && type != prop->type)
++    return FALSE;
++
++  /* offset and length are in 32 bit units, as on X11. */
++  start = MIN ((gulong) prop->length, offset * 4);
++  count = MIN ((gulong) prop->length - start, length * 4);
++
++  if (data != NULL)
++    {
++      *data = g_malloc (count + 1);
++      memcpy (*data, prop->data + start, count);
++      (*data)[count] = '\0';
++    }
++  if (actual_length != NULL)
++    *actual_length = count;
++
++  if (pdelete && start + count >= (gulong) prop->length)
++    g_hash_table_remove (impl->props, property);
++
++  return TRUE;
++}
++
++void
++_gdk_vos_window_delete_property (GdkWindow *window,
++				 GdkAtom    property)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++
++  if (impl->props != NULL)
++    g_hash_table_remove (impl->props, property);
++}
++
++
++/* owners */
++
++
++static VosOwner *
++find_owner (GdkAtom selection)
++{
++  GSList *l;
++
++  for (l = sOwners; l != NULL; l = l->next)
++    {
++      VosOwner *owner = l->data;
++
++      if (owner->selection == selection)
++	return owner;
++    }
++
++  return NULL;
++}
++
++static void
++queue_selection_event (GdkDisplay *display,
++		       GdkEventType type,
++		       GdkWindow   *window,
++		       GdkWindow   *requestor,
++		       GdkAtom      selection,
++		       GdkAtom      target,
++		       GdkAtom      property,
++		       guint32      time)
++{
++  GdkEvent *event = gdk_event_new (type);
++  GdkDevice *device = _gdk_vos_core_pointer (display);
++  GList *node;
++
++  event->selection.window = g_object_ref (window);
++  event->selection.selection = selection;
++  event->selection.target = target;
++  event->selection.property = property;
++  event->selection.time = time;
++  event->selection.requestor = requestor != NULL ? g_object_ref (requestor) : NULL;
++
++  if (device != NULL)
++    {
++      gdk_event_set_device (event, device);
++      gdk_event_set_seat (event, gdk_device_get_seat (device));
++    }
++
++  node = _gdk_event_queue_append (display, event);
++  _gdk_windowing_got_event (display, node, event,
++			    _gdk_display_get_next_serial (display));
++}
++
++static void
++clear_owner (GdkDisplay *display,
++	     VosOwner   *owner,
++	     gboolean    notify)
++{
++  GdkWindow *window = owner->owner;
++  GdkAtom selection = owner->selection;
++
++  sOwners = g_slist_remove (sOwners, owner);
++  g_free (owner);
++
++  if (selection == atom_clipboard ())
++    sClipOwned = FALSE;
++
++  if (notify && window != NULL && !GDK_WINDOW_DESTROYED (window))
++    queue_selection_event (display, GDK_SELECTION_CLEAR, window, NULL,
++			   selection, GDK_NONE, GDK_NONE, GDK_CURRENT_TIME);
++}
++
++/* Another program put something on the clipboard since we took it. */
++static void
++check_external_change (GdkDisplay *display)
++{
++  VosOwner *owner;
++
++  if (!sClipOwned)
++    return;
++
++  if (gdk_vos_clipboard_count () == sClipCount)
++    return;
++
++  owner = find_owner (atom_clipboard ());
++  if (owner != NULL)
++    clear_owner (display, owner, TRUE);
++  sClipOwned = FALSE;
++}
++
++void
++_gdk_vos_selection_window_destroyed (GdkWindow *window)
++{
++  GSList *l = sOwners;
++
++  if (sPushWindow == window)
++    sPushWindow = NULL;
++
++  while (l != NULL)
++    {
++      VosOwner *owner = l->data;
++
++      l = l->next;
++      if (owner->owner == window)
++	{
++	  if (owner->selection == atom_clipboard ())
++	    sClipOwned = FALSE;
++	  sOwners = g_slist_remove (sOwners, owner);
++	  g_free (owner);
++	}
++    }
++}
++
++GdkWindow *
++_gdk_vos_display_get_selection_owner (GdkDisplay *display,
++				      GdkAtom     selection)
++{
++  VosOwner *owner;
++
++  if (selection == atom_clipboard ())
++    check_external_change (display);
++
++  owner = find_owner (selection);
++
++  return owner != NULL ? owner->owner : NULL;
++}
++
++/* Copies the text of the new clipboard owner to the system clipboard. */
++static gboolean
++push_clipboard (gpointer data)
++{
++  GdkDisplay *display = data;
++  VosOwner *owner;
++
++  sPushSource = 0;
++  owner = find_owner (atom_clipboard ());
++  if (owner == NULL || owner->owner == NULL ||
++      GDK_WINDOW_DESTROYED (owner->owner))
++    return G_SOURCE_REMOVE;
++
++  sPushWindow = owner->owner;
++  queue_selection_event (display, GDK_SELECTION_REQUEST, owner->owner,
++			 owner->owner, atom_clipboard (), atom_utf8 (),
++			 atom_property (), GDK_CURRENT_TIME);
++
++  return G_SOURCE_REMOVE;
++}
++
++gboolean
++_gdk_vos_display_set_selection_owner (GdkDisplay *display,
++				      GdkWindow  *owner,
++				      GdkAtom     selection,
++				      guint32     time,
++				      gboolean    send_event)
++{
++  VosOwner *old = find_owner (selection);
++
++  if (gdk_display_is_closed (display))
++    return FALSE;
++
++  if (old != NULL)
++    {
++      /* The previous owner is told it lost the selection, unless it is
++       * the one asking again. */
++      clear_owner (display, old, old->owner != owner);
++    }
++
++  if (owner != NULL)
++    {
++      VosOwner *info = g_new0 (VosOwner, 1);
++
++      info->selection = selection;
++      info->owner = owner;
++      sOwners = g_slist_prepend (sOwners, info);
++
++      if (selection == atom_clipboard ())
++	{
++	  sClipOwned = TRUE;
++	  sClipCount = gdk_vos_clipboard_count ();
++	  if (sPushSource == 0)
++	    sPushSource = g_idle_add (push_clipboard, display);
++	}
++    }
++
++  return TRUE;
++}
++
++
++/* requests */
++
++
++static void
++store_and_notify (GdkDisplay *display,
++		  GdkWindow  *requestor,
++		  GdkAtom     selection,
++		  GdkAtom     target,
++		  GdkAtom     type,
++		  gint        format,
++		  const guchar *data,
++		  gint        nelements,
++		  guint32     time)
++{
++  if (data != NULL)
++    {
++      _gdk_vos_window_change_property (requestor, atom_property (), type,
++				       format, GDK_PROP_MODE_REPLACE, data,
++				       nelements);
++    }
++
++  queue_selection_event (display, GDK_SELECTION_NOTIFY, requestor, NULL,
++			 selection, target,
++			 data != NULL ? atom_property () : GDK_NONE, time);
++}
++
++void
++_gdk_vos_display_convert_selection (GdkDisplay *display,
++				    GdkWindow  *requestor,
++				    GdkAtom     selection,
++				    GdkAtom     target,
++				    guint32     time)
++{
++  VosOwner *owner;
++  char *text = NULL;
++  gulong length = 0;
++
++  if (selection == atom_clipboard ())
++    check_external_change (display);
++
++  owner = find_owner (selection);
++  if (owner != NULL && owner->owner != NULL &&
++      !GDK_WINDOW_DESTROYED (owner->owner))
++    {
++      queue_selection_event (display, GDK_SELECTION_REQUEST, owner->owner,
++			     requestor, selection, target, atom_property (),
++			     time);
++      return;
++    }
++
++  if (selection != atom_clipboard () ||
++      gdk_vos_clipboard_get_text (&text, &length) != 0)
++    {
++      store_and_notify (display, requestor, selection, target, GDK_NONE, 8,
++			NULL, 0, time);
++      return;
++    }
++
++  if (target == atom_targets ())
++    {
++      GdkAtom targets[4];
++
++      targets[0] = atom_utf8 ();
++      targets[1] = atom_plain_utf8 ();
++      targets[2] = atom_plain ();
++      targets[3] = GDK_TARGET_STRING;
++      store_and_notify (display, requestor, selection, target,
++			GDK_SELECTION_TYPE_ATOM, 32, (const guchar *) targets,
++			4, time);
++    }
++  else if (target == atom_utf8 () || target == atom_plain_utf8 () ||
++	   target == atom_plain ())
++    {
++      store_and_notify (display, requestor, selection, target,
++			target == atom_plain () ? atom_plain_utf8 () : target,
++			8, (const guchar *) text, length, time);
++    }
++  else if (target == GDK_TARGET_STRING)
++    {
++      gsize written = 0;
++      gchar *latin = g_convert_with_fallback (text, length, "ISO-8859-1",
++					      "UTF-8", "?", NULL, &written,
++					      NULL);
++
++      store_and_notify (display, requestor, selection, target,
++			GDK_TARGET_STRING, 8, (const guchar *) latin,
++			latin != NULL ? written : 0, time);
++      g_free (latin);
++    }
++  else
++    {
++      store_and_notify (display, requestor, selection, target, GDK_NONE, 8,
++			NULL, 0, time);
++    }
++
++  free (text);
++}
++
++gint
++_gdk_vos_display_get_selection_property (GdkDisplay *display,
++					 GdkWindow  *requestor,
++					 guchar    **data,
++					 GdkAtom    *type,
++					 gint       *format)
++{
++  gint length = 0;
++
++  if (!_gdk_vos_window_get_property (requestor, atom_property (), GDK_NONE,
++				     0, G_MAXLONG / 4, FALSE, type, format,
++				     &length, data))
++    {
++      if (data != NULL)
++	*data = NULL;
++      return 0;
++    }
++
++  return length;
++}
++
++void
++_gdk_vos_display_send_selection_notify (GdkDisplay *display,
++					GdkWindow  *requestor,
++					GdkAtom     selection,
++					GdkAtom     target,
++					GdkAtom     property,
++					guint32     time)
++{
++  /* The answer to the request that copies the text of a new owner to the
++   * system clipboard. */
++  if (requestor == sPushWindow && selection == atom_clipboard ())
++    {
++      sPushWindow = NULL;
++
++      if (property != GDK_NONE)
++	{
++	  guchar *data = NULL;
++	  gint length = 0;
++
++	  if (_gdk_vos_window_get_property (requestor, property, GDK_NONE, 0,
++					    G_MAXLONG / 4, TRUE, NULL, NULL,
++					    &length, &data) && length > 0)
++	    {
++	      if (gdk_vos_clipboard_set_text ((const char *) data, length) == 0)
++		sClipCount = gdk_vos_clipboard_count ();
++	    }
++	  g_free (data);
++	}
++      sClipCount = gdk_vos_clipboard_count ();
++      return;
++    }
++
++  if (GDK_WINDOW_DESTROYED (requestor))
++    return;
++
++  queue_selection_event (display, GDK_SELECTION_NOTIFY, requestor, NULL,
++			 selection, target, property, time);
++}
+--- a/gdk/vos/gdkvosprivate.h
++++ b/gdk/vos/gdkvosprivate.h
+@@ -118,6 +118,13 @@
+   guint dirty : 1;
+   guint present_scheduled : 1;
+   guint shown : 1;
++  guint no_input : 1;
++
++  /* Hardware key codes held down in this window, with their keyvals. */
++  GHashTable *held_keys;
++
++  /* Window properties, kept here since there is no server to hold them. */
++  GHashTable *props;
+ };
+ 
+ struct _GdkVosDeviceManagerClass
+@@ -209,6 +216,34 @@
+ GType gdk_vos_keymap_get_type (void);
+ GType gdk_vos_monitor_get_type (void);
+ 
++GdkWindow * _gdk_vos_display_get_selection_owner (GdkDisplay *display, GdkAtom selection);
++gboolean    _gdk_vos_display_set_selection_owner (GdkDisplay *display, GdkWindow *owner,
++						  GdkAtom selection, guint32 time,
++						  gboolean send_event);
++void        _gdk_vos_display_convert_selection (GdkDisplay *display, GdkWindow *requestor,
++						GdkAtom selection, GdkAtom target, guint32 time);
++gint        _gdk_vos_display_get_selection_property (GdkDisplay *display, GdkWindow *requestor,
++						     guchar **data, GdkAtom *type, gint *format);
++void        _gdk_vos_display_send_selection_notify (GdkDisplay *display, GdkWindow *requestor,
++						    GdkAtom selection, GdkAtom target,
++						    GdkAtom property, guint32 time);
++void        _gdk_vos_selection_window_destroyed (GdkWindow *window);
++void        _gdk_vos_window_change_property (GdkWindow *window, GdkAtom property, GdkAtom type,
++					     gint format, GdkPropMode mode,
++					     const guchar *data, gint nelements);
++gboolean    _gdk_vos_window_get_property (GdkWindow *window, GdkAtom property, GdkAtom type,
++					  gulong offset, gulong length, gint pdelete,
++					  GdkAtom *actual_property_type, gint *actual_format_type,
++					  gint *actual_length, guchar **data);
++void        _gdk_vos_window_delete_property (GdkWindow *window, GdkAtom property);
++
++GdkDragContext * _gdk_vos_window_drag_begin (GdkWindow *window, GdkDevice *device, GList *targets,
++					     gint x_root, gint y_root);
++
++GdkDevice * _gdk_vos_core_pointer (GdkDisplay *display);
++
++void _gdk_vos_cursor_apply (GdkVosSurface *native, GdkCursor *cursor);
++
+ GdkDisplay * _gdk_vos_display_open (const char *display_name);
+ 
+ GdkScreen * _gdk_vos_screen_new (GdkDisplay *display, gint screen_number);
+--- a/gdk/vos/gdkvoswindow.cpp
++++ b/gdk/vos/gdkvoswindow.cpp
+@@ -5,6 +5,8 @@
+ #include <AppDefs.h>
+ #include <Application.h>
+ #include <Bitmap.h>
++#include <Clipboard.h>
++#include <Cursor.h>
+ #include <InterfaceDefs.h>
+ #include <Message.h>
+ #include <MimeType.h>
+@@ -15,6 +17,7 @@
+ 
+ #include <OS.h>
+ #include <ctype.h>
++#include <stdlib.h>
+ #include <stdio.h>
+ #include <string.h>
+ #include <unistd.h>
+@@ -121,6 +124,13 @@
+ }
+ 
+ 
++unsigned int
++gdk_vos_current_modifiers(void)
++{
++	return (unsigned int)modifiers();
++}
++
++
+ void
+ gdk_vos_screen_frame(int* x, int* y, int* width, int* height)
+ {
+@@ -391,6 +401,31 @@
+ 
+ 
+ static void
++_handle_wheel(GdkVosSurface* window, BMessage& message)
++{
++	float dx = 0;
++	float dy = 0;
++	message.FindFloat("be:wheel_delta_x", &dx);
++	message.FindFloat("be:wheel_delta_y", &dy);
++	if (dx == 0 && dy == 0)
++		return;
++
++	BPoint where = sPointer - window->surface->Frame().LeftTop();
++
++	GdkVosInputEvent event;
++	memset(&event, 0, sizeof(event));
++	event.type = GDK_VOS_INPUT_WHEEL;
++	event.x = where.x;
++	event.y = where.y;
++	event.dx = dx;
++	event.dy = dy;
++	event.state = modifiers();
++	event.buttons = sButtons;
++	_send(window, event);
++}
++
++
++static void
+ _handle_key(GdkVosSurface* window, BMessage& message, bool down)
+ {
+ 	int32 key = 0;
+@@ -436,6 +471,10 @@
+ 				_handle_mouse(window, message);
+ 				break;
+ 
++			case B_MOUSE_WHEEL_CHANGED:
++				_handle_wheel(window, message);
++				break;
++
+ 			case B_KEY_DOWN:
+ 			case B_UNMAPPED_KEY_DOWN:
+ 				_handle_key(window, message, true);
+@@ -670,3 +709,97 @@
+ 	window->surface = NULL;
+ 	delete window;
+ }
++
++
++void
++gdk_vos_window_set_cursor(GdkVosSurface* window, int id)
++{
++	if (window == NULL)
++		return;
++
++	BCursor cursor(id > 0 ? (BCursorID)id : B_CURSOR_ID_SYSTEM_DEFAULT);
++	if (cursor.InitCheck() == B_OK)
++		window->surface->SetCursor(&cursor);
++}
++
++
++void
++gdk_vos_window_set_cursor_image(GdkVosSurface* window, const uint8_t* bgra,
++	int stride, int width, int height, int hotX, int hotY)
++{
++	if (window == NULL || bgra == NULL || width < 1 || height < 1)
++		return;
++
++	BBitmap bitmap(BRect(0, 0, width - 1, height - 1), B_RGBA32);
++	if (bitmap.InitCheck() != B_OK)
++		return;
++
++	uint8* out = (uint8*)bitmap.Bits();
++	for (int y = 0; y < height; y++) {
++		memcpy(out + y * bitmap.BytesPerRow(), bgra + y * stride,
++			width * 4);
++	}
++
++	BCursor cursor(&bitmap, BPoint(hotX, hotY));
++	if (cursor.InitCheck() == B_OK)
++		window->surface->SetCursor(&cursor);
++}
++
++
++int
++gdk_vos_clipboard_get_text(char** text, unsigned long* length)
++{
++	if (text == NULL || length == NULL || gdk_vos_ensure_app() != 0)
++		return -1;
++
++	*text = NULL;
++	*length = 0;
++	if (!be_clipboard->Lock())
++		return -1;
++
++	const char* data = NULL;
++	ssize_t size = 0;
++	int result = -1;
++	BMessage* clip = be_clipboard->Data();
++	if (clip != NULL && clip->FindData("text/plain", B_MIME_TYPE,
++			(const void**)&data, &size) == B_OK && size > 0) {
++		char* copy = (char*)malloc(size + 1);
++		if (copy != NULL) {
++			memcpy(copy, data, size);
++			copy[size] = '\0';
++			*text = copy;
++			*length = size;
++			result = 0;
++		}
++	}
++	be_clipboard->Unlock();
++	return result;
++}
++
++
++int
++gdk_vos_clipboard_set_text(const char* text, unsigned long length)
++{
++	if (text == NULL || gdk_vos_ensure_app() != 0 || !be_clipboard->Lock())
++		return -1;
++
++	int result = -1;
++	be_clipboard->Clear();
++	BMessage* clip = be_clipboard->Data();
++	if (clip != NULL && clip->AddData("text/plain", B_MIME_TYPE, text,
++			length) == B_OK && be_clipboard->Commit() == B_OK) {
++		result = 0;
++	}
++	be_clipboard->Unlock();
++	return result;
++}
++
++
++unsigned int
++gdk_vos_clipboard_count(void)
++{
++	if (gdk_vos_ensure_app() != 0)
++		return 0;
++
++	return be_clipboard->SystemCount();
++}
+--- a/gdk/vos/gdkvoswindow.h
++++ b/gdk/vos/gdkvoswindow.h
+@@ -24,7 +24,8 @@
+ 	GDK_VOS_INPUT_DELETE,
+ 	GDK_VOS_INPUT_FOCUS_IN,
+ 	GDK_VOS_INPUT_FOCUS_OUT,
+-	GDK_VOS_INPUT_STATE	/* state: bit 0 zoomed, bit 1 minimized */
++	GDK_VOS_INPUT_STATE,	/* state: bit 0 zoomed, bit 1 minimized */
++	GDK_VOS_INPUT_WHEEL	/* dx, dy: lines, positive is down and right */
+ };
+ 
+ typedef struct {
+@@ -39,6 +40,8 @@
+ 	unsigned int	modifiers;	/* raw B_* modifiers of a key message */
+ 	int		width;
+ 	int		height;
++	float		dx;
++	float		dy;
+ } GdkVosInputEvent;
+ 
+ typedef void (*GdkVosInputFunc) (void *user_data, const GdkVosInputEvent *event);
+@@ -49,6 +52,9 @@
+ /* Sets the icon Deskbar shows for this program (16 or 32 px RGBA). */
+ void gdk_vos_set_app_icon (const unsigned char *rgba, int size, int rowstride);
+ 
++/* Raw B_* modifier mask held right now. */
++unsigned int gdk_vos_current_modifiers (void);
++
+ /* Screen frame of the default screen, in pixels. */
+ void gdk_vos_screen_frame (int *x, int *y, int *width, int *height);
+ 
+@@ -77,6 +83,20 @@
+ void gdk_vos_window_begin_drag (GdkVosSurface *window, int mode, int edge);
+ void gdk_vos_window_destroy (GdkVosSurface *window);
+ 
++/* Cursor shown over the surface: a B_CURSOR_ID_* value, 0 for the default. */
++void gdk_vos_window_set_cursor (GdkVosSurface *window, int id);
++/* A cursor from a B_RGB32 style bitmap (BGRA rows). */
++void gdk_vos_window_set_cursor_image (GdkVosSurface *window,
++				      const uint8_t *bgra, int stride,
++				      int width, int height, int hot_x, int hot_y);
++
++/* The system clipboard, text only. Returns 0 on success; the text is
++ * malloc()ed and the caller frees it. */
++int gdk_vos_clipboard_get_text (char **text, unsigned long *length);
++int gdk_vos_clipboard_set_text (const char *text, unsigned long length);
++/* Changes every time any program commits to the clipboard. */
++unsigned int gdk_vos_clipboard_count (void);
++
+ #ifdef __cplusplus
+ }
+ #endif
+--- a/gdk/vos/gdkwindow-vos.c
++++ b/gdk/vos/gdkwindow-vos.c
+@@ -20,6 +20,8 @@
+ #include <string.h>
+ 
+ 
++#define VOS_BUTTON_MASK (GDK_BUTTON1_MASK | GDK_BUTTON2_MASK | GDK_BUTTON3_MASK)
++
+ #define WINDOW_IS_TOPLEVEL_OR_FOREIGN(window) \
+   (GDK_WINDOW_TYPE (window) != GDK_WINDOW_CHILD &&   \
+    GDK_WINDOW_TYPE (window) != GDK_WINDOW_OFFSCREEN)
+@@ -355,6 +357,111 @@
+     }
+ }
+ 
++/* Newest mapped toplevel that contains the root position; the arguments
++ * keep their value when none does. */
++static void
++vos_pick_toplevel (GdkDisplayVos *display,
++		   gdouble        root_x,
++		   gdouble        root_y,
++		   GdkWindow    **toplevel,
++		   gdouble       *x,
++		   gdouble       *y)
++{
++  GList *l;
++
++  for (l = display->toplevels; l != NULL; l = l->next)
++    {
++      GdkWindowImplVos *wi = l->data;
++      GdkWindow *w = wi->wrapper;
++
++      if (w == NULL || GDK_WINDOW_DESTROYED (w) || !wi->shown || wi->no_input)
++	continue;
++      if (root_x >= w->x && root_x < w->x + w->width &&
++	  root_y >= w->y && root_y < w->y + w->height)
++	{
++	  *toplevel = w;
++	  *x = root_x - w->x;
++	  *y = root_y - w->y;
++	  return;
++	}
++    }
++}
++
++/* Popups are native windows of their own, so nothing breaks the menu or
++ * combo grab when the program they belong to is moved or loses focus:
++ * tell the grabbing windows. */
++static void
++vos_break_grabs (GdkDisplay *display)
++{
++  GdkVosDeviceManager *dm = vos_device_manager (display);
++  GdkDevice *devices[2];
++  gint i;
++
++  if (dm == NULL)
++    return;
++
++  devices[0] = dm->core_pointer;
++  devices[1] = dm->core_keyboard;
++
++  for (i = 0; i < 2; i++)
++    {
++      GdkDeviceGrabInfo *grab = _gdk_display_get_last_device_grab (display,
++								   devices[i]);
++      GdkEvent *event;
++
++      if (grab == NULL || grab->window == NULL ||
++	  GDK_WINDOW_DESTROYED (grab->window))
++	continue;
++
++      event = gdk_event_new (GDK_GRAB_BROKEN);
++      event->grab_broken.window = g_object_ref (grab->window);
++      event->grab_broken.keyboard = (i == 1);
++      event->grab_broken.implicit = grab->implicit;
++      event->grab_broken.grab_window = NULL;
++      gdk_event_set_device (event, devices[i]);
++      gdk_event_set_seat (event, gdk_device_get_seat (devices[i]));
++      vos_queue_event (display, event, _gdk_display_get_next_serial (display));
++    }
++}
++
++/* Releases the keys still held in a window that stops getting key events,
++ * so nothing stays pressed on the GTK side. */
++static void
++vos_release_held_keys (GdkWindow *window,
++		       GdkDisplay *display)
++{
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++  GdkVosDeviceManager *dm = vos_device_manager (display);
++  GHashTableIter iter;
++  gpointer key, value;
++
++  if (impl->held_keys == NULL || dm == NULL)
++    return;
++
++  g_hash_table_iter_init (&iter, impl->held_keys);
++  while (g_hash_table_iter_next (&iter, &key, &value))
++    {
++      GdkEvent *event = gdk_event_new (GDK_KEY_RELEASE);
++
++      event->key.window = g_object_ref (window);
++      event->key.time = vos_event_time ();
++      event->key.state = GDK_DISPLAY_VOS (display)->pointer_state &
++	~VOS_BUTTON_MASK;
++      event->key.keyval = GPOINTER_TO_UINT (value);
++      event->key.hardware_keycode = GPOINTER_TO_UINT (key);
++      gdk_event_set_scancode (event, GPOINTER_TO_UINT (key));
++      event->key.length = 0;
++      event->key.string = NULL;
++      gdk_event_set_device (event, dm->core_keyboard);
++      gdk_event_set_source_device (event, dm->core_keyboard);
++      gdk_event_set_seat (event, gdk_device_get_seat (dm->core_keyboard));
++      vos_queue_event (display, event, _gdk_display_get_next_serial (display));
++    }
++
++  g_hash_table_remove_all (impl->held_keys);
++}
++
++
+ static gboolean
+ vos_input_dispatch (gpointer data)
+ {
+@@ -391,27 +498,11 @@
+ 	GdkModifierType state = vos_pointer_state (e);
+ 	GdkWindow *tw = window;
+ 	gdouble lx = e->x, ly = e->y;
+-	GList *l;
+ 
+ 	/* The press owner keeps getting the pointer, whatever is under it:
+ 	 * pick the newest mapped toplevel containing the root position, so a
+ 	 * popup sees its own coordinates. */
+-	for (l = vos_display->toplevels; l != NULL; l = l->next)
+-	  {
+-	    GdkWindowImplVos *wi = l->data;
+-	    GdkWindow *w = wi->wrapper;
+-
+-	    if (w == NULL || GDK_WINDOW_DESTROYED (w) || !wi->shown)
+-	      continue;
+-	    if (root_x >= w->x && root_x < w->x + w->width &&
+-		root_y >= w->y && root_y < w->y + w->height)
+-	      {
+-		tw = w;
+-		lx = root_x - w->x;
+-		ly = root_y - w->y;
+-		break;
+-	      }
+-	  }
++	vos_pick_toplevel (vos_display, root_x, root_y, &tw, &lx, &ly);
+ 
+ 	if (e->type == GDK_VOS_INPUT_MOTION)
+ 	  {
+@@ -469,6 +560,55 @@
+       }
+       break;
+ 
++    case GDK_VOS_INPUT_WHEEL:
++      {
++	gdouble root_x = window->x + e->x;
++	gdouble root_y = window->y + e->y;
++	GdkModifierType state = vos_pointer_state (e);
++	GdkWindow *tw = window;
++	gdouble lx = e->x, ly = e->y;
++	GdkScrollDirection dir;
++	gint pass;
++
++	vos_pick_toplevel (vos_display, root_x, root_y, &tw, &lx, &ly);
++
++	/* GDK drops the smooth or the discrete event depending on what the
++	 * window selected, so both are queued. */
++	for (pass = 0; pass < 2; pass++)
++	  {
++	    if (pass == 1)
++	      {
++		if (e->dy != 0)
++		  dir = e->dy > 0 ? GDK_SCROLL_DOWN : GDK_SCROLL_UP;
++		else
++		  dir = e->dx > 0 ? GDK_SCROLL_RIGHT : GDK_SCROLL_LEFT;
++	      }
++	    else
++	      dir = GDK_SCROLL_SMOOTH;
++
++	    event = gdk_event_new (GDK_SCROLL);
++	    event->scroll.window = g_object_ref (tw);
++	    event->scroll.time = time;
++	    event->scroll.x = lx;
++	    event->scroll.y = ly;
++	    event->scroll.x_root = root_x;
++	    event->scroll.y_root = root_y;
++	    event->scroll.state = state;
++	    event->scroll.direction = dir;
++	    event->scroll.delta_x = dir == GDK_SCROLL_SMOOTH ? e->dx : 0;
++	    event->scroll.delta_y = dir == GDK_SCROLL_SMOOTH ? e->dy : 0;
++	    if (dm != NULL)
++	      {
++		gdk_event_set_device (event, dm->core_pointer);
++		gdk_event_set_source_device (event, dm->core_pointer);
++		gdk_event_set_seat (event, gdk_device_get_seat (dm->core_pointer));
++	      }
++	    vos_queue_event (display, event, serial);
++	  }
++	event = NULL;
++      }
++      break;
++
+     case GDK_VOS_INPUT_KEY_PRESS:
+     case GDK_VOS_INPUT_KEY_RELEASE:
+       {
+@@ -483,6 +623,18 @@
+ 	event->key.keyval = _gdk_vos_keyval_for_event (e->keyval, e->keycode);
+ 	event->key.hardware_keycode = e->keycode;
+ 	gdk_event_set_scancode (event, e->keycode);
++
++	{
++	  GdkWindowImplVos *wi = GDK_WINDOW_IMPL_VOS (window->impl);
++
++	  if (wi->held_keys == NULL)
++	    wi->held_keys = g_hash_table_new (g_direct_hash, g_direct_equal);
++	  if (e->type == GDK_VOS_INPUT_KEY_PRESS)
++	    g_hash_table_insert (wi->held_keys, GUINT_TO_POINTER (e->keycode),
++				 GUINT_TO_POINTER (event->key.keyval));
++	  else
++	    g_hash_table_remove (wi->held_keys, GUINT_TO_POINTER (e->keycode));
++	}
+ 	event->key.length = 0;
+ 	event->key.string = NULL;
+ 	event->key.is_modifier = FALSE;
+@@ -540,6 +692,9 @@
+ 	if (!size_changed && !position_changed)
+ 	  break;
+ 
++	if (position_changed && window->window_type == GDK_WINDOW_TOPLEVEL)
++	  vos_break_grabs (display);
++
+ 	if (size_changed)
+ 	  {
+ 	    window->x = x;
+@@ -560,6 +715,19 @@
+ 
+     case GDK_VOS_INPUT_FOCUS_IN:
+     case GDK_VOS_INPUT_FOCUS_OUT:
++      if (e->type == GDK_VOS_INPUT_FOCUS_OUT)
++	{
++	  vos_release_held_keys (window, display);
++	  if (window->window_type == GDK_WINDOW_TOPLEVEL)
++	    vos_break_grabs (display);
++	}
++      else
++	{
++	  /* Keys may have changed while another window had the focus. */
++	  vos_display->pointer_state =
++	    (vos_display->pointer_state & VOS_BUTTON_MASK) |
++	    _gdk_vos_modifier_state (gdk_vos_current_modifiers ());
++	}
+       event = gdk_event_new (GDK_FOCUS_CHANGE);
+       event->focus_change.window = g_object_ref (window);
+       event->focus_change.in = (e->type == GDK_VOS_INPUT_FOCUS_IN);
+@@ -815,6 +983,9 @@
+ 				  GdkDevice *device,
+ 				  GdkCursor *cursor)
+ {
++  GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
++
++  _gdk_vos_cursor_apply (impl->native, cursor);
+ }
+ 
+ static void
+@@ -938,6 +1109,8 @@
+   if (display != NULL && GDK_IS_DISPLAY_VOS (display))
+     display->toplevels = g_list_remove (display->toplevels, impl);
+ 
++  _gdk_vos_selection_window_destroyed (window);
++
+   if (impl->surface != NULL)
+     {
+       cairo_surface_destroy (impl->surface);
+@@ -1014,6 +1187,9 @@
+   GdkWindowImplVos *impl = GDK_WINDOW_IMPL_VOS (window->impl);
+   gboolean bordered;
+ 
++  /* The window a drag drags along never takes the pointer. */
++  impl->no_input = (hint == GDK_WINDOW_TYPE_HINT_DND);
++
+   switch (hint)
+     {
+     case GDK_WINDOW_TYPE_HINT_NORMAL:
+@@ -1381,9 +1557,7 @@
+ }
+ 
+ 
+-/* Hooks GTK reaches through GdkWindowImplClass without a NULL check.
+- * V\OS has no X properties and no drag and drop protocol, so these are
+- * stubs; drag and drop itself is out of scope. */
++/* Hooks GTK reaches through GdkWindowImplClass without a NULL check. */
+ 
+ static void
+ gdk_window_vos_register_dnd (GdkWindow *window)
+@@ -1406,16 +1580,7 @@
+ 			   gint        x_root,
+ 			   gint        y_root)
+ {
+-  GdkDragContext *context;
+-
+-  context = g_object_new (GDK_TYPE_DRAG_CONTEXT, NULL);
+-  context->display = gdk_window_get_display (window);
+-  context->source_window = window;
+-  context->device = device;
+-  context->targets = g_list_copy (targets);
+-  context->is_source = TRUE;
+-
+-  return context;
++  return _gdk_vos_window_drag_begin (window, device, targets, x_root, y_root);
+ }
+ 
+ static void
+@@ -1435,16 +1600,9 @@
+ 			     gint        *actual_length,
+ 			     guchar     **data)
+ {
+-  if (actual_property_type != NULL)
+-    *actual_property_type = GDK_NONE;
+-  if (actual_format_type != NULL)
+-    *actual_format_type = 0;
+-  if (actual_length != NULL)
+-    *actual_length = 0;
+-  if (data != NULL)
+-    *data = NULL;
+-
+-  return FALSE;
++  return _gdk_vos_window_get_property (window, property, type, offset, length,
++				       pdelete, actual_property_type,
++				       actual_format_type, actual_length, data);
+ }
+ 
+ static void
+@@ -1456,11 +1614,14 @@
+ 				const guchar *data,
+ 				gint          nelements)
+ {
++  _gdk_vos_window_change_property (window, property, type, format, mode, data,
++				   nelements);
+ }
+ 
+ static void
+ gdk_window_vos_delete_property (GdkWindow *window, GdkAtom property)
+ {
++  _gdk_vos_window_delete_property (window, property);
+ }
+ 
+ static void
+@@ -1584,6 +1745,8 @@
+ 
+   g_free (self->title);
+   self->title = NULL;
++  g_clear_pointer (&self->held_keys, g_hash_table_destroy);
++  g_clear_pointer (&self->props, g_hash_table_destroy);
+ 
+   G_OBJECT_CLASS (gdk_window_impl_vos_parent_class)->finalize (object);
+ }
+--- a/gdk/vos/meson.build
++++ b/gdk/vos/meson.build
+@@ -15,10 +15,12 @@
+ 
+ gdk_vos_sources = files([
+   'gdkdevice-vos.c',
++  'gdkdnd-vos.c',
+   'gdkeventsource-vos.c',
+   'gdkdisplay-vos.c',
+   'gdkkeys-vos.c',
+   'gdkscreen-vos.c',
++  'gdkselection-vos.c',
+   'gdkwindow-vos.c',
+   'gdkvosappcompat.c',
+   'gdkvoswindow.cpp',

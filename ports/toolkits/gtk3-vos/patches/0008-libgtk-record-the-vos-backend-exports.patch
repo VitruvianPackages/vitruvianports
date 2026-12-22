@@ -9,10 +9,14 @@ Last-Update: 2026-12-22
 
 --- a/debian/libgtk-3-0t64.symbols
 +++ b/debian/libgtk-3-0t64.symbols
-@@ -479,6 +479,27 @@
+@@ -479,6 +479,33 @@
   gdk_visual_get_type@Base 3.0.0
   gdk_visual_get_visual_type@Base 3.0.0
   gdk_visual_type_get_type@Base 3.0.0
++ gdk_vos_clipboard_count@Base 3.24.52-3+vos1
++ gdk_vos_clipboard_get_text@Base 3.24.52-3+vos1
++ gdk_vos_clipboard_set_text@Base 3.24.52-3+vos1
++ gdk_vos_current_modifiers@Base 3.24.52-3+vos1
 + gdk_vos_ensure_app@Base 3.24.49-3+vos1+deb13
 + gdk_vos_screen_frame@Base 3.24.49-3+vos1+deb13
 + gdk_vos_set_app_icon@Base 3.24.52-3+vos1
@@ -28,6 +32,8 @@ Last-Update: 2026-12-22
 + gdk_vos_window_new@Base 3.24.49-3+vos1+deb13
 + gdk_vos_window_present@Base 3.24.49-3+vos1+deb13
 + gdk_vos_window_resize@Base 3.24.49-3+vos1+deb13
++ gdk_vos_window_set_cursor@Base 3.24.52-3+vos1
++ gdk_vos_window_set_cursor_image@Base 3.24.52-3+vos1
 + gdk_vos_window_set_input_func@Base 3.24.49-3+vos1+deb13
 + gdk_vos_window_set_limits@Base 3.24.52-3+vos1
 + gdk_vos_window_set_look@Base 3.24.52-3+vos1
