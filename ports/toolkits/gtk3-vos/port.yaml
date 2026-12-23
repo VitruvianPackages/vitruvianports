@@ -1,3 +1,4 @@
 debian: gtk+3.0
 version: 3.24.52-3
 version-trixie: 3.24.49-3
+# abi: 2

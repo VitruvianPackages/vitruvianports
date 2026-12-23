@@ -1,3 +1,4 @@
 git: https://github.com/HaikuArchives/Filer
 commit: 9f78c1db21fa7e2ad2f9bd201ead40119e957fcc
 subdir: sources
+# abi: 2
