@@ -1,0 +1,49 @@
+Description: play a fresh click sound on every tile press
+ A finished one-shot game sound does not restart, so only the first click was heard. Create the player again for each click.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/BeMines
+Last-Update: 2026-12-23
+---
+diff --git a/src/FieldView.cpp b/src/FieldView.cpp
+index ff08546..7469189 100644
+--- a/src/FieldView.cpp
++++ b/src/FieldView.cpp
+@@ -145,8 +145,12 @@ FieldView::MouseDown(BPoint pt)
+ 			fField->TeleportMine(tilePt);
+ 		Invalidate();
+ 	}
+-	if (gPlaySounds && gGameState != GAME_OVER)
++	if (gPlaySounds && gGameState != GAME_OVER) {
++		// a finished one-shot sound does not restart; play a fresh one
++		delete fClickPlayer;
++		fClickPlayer = new BFileGameSound(&fClickRef, false);
+ 		fClickPlayer->StartPlaying();
++	}
+ 
+ 	SelectTile(pt);
+ 	fMainWin->SetFace(FACE_WORRY);
+@@ -751,8 +755,8 @@ FieldView::SetSoundRefs()
+ 	BPath clickpath(fThemePath.String());
+ 	clickpath.Append(gGameStyle->StyleName());
+ 	clickpath.Append("click.ogg");
+-	entry_ref clickSoundRef;
+-	BEntry(clickpath.Path()).GetRef(&clickSoundRef);
+-	fClickPlayer = new BFileGameSound(&clickSoundRef, false);
++	BEntry(clickpath.Path()).GetRef(&fClickRef);
++	delete fClickPlayer;
++	fClickPlayer = new BFileGameSound(&fClickRef, false);
+ 	fClickPlayer->Preload();
+ }
+diff --git a/src/FieldView.h b/src/FieldView.h
+index 773223d..1beadb4 100644
+--- a/src/FieldView.h
++++ b/src/FieldView.h
+@@ -91,6 +91,7 @@ private:
+ 	BFileGameSound*	fWinPlayer;
+ 	BFileGameSound*	fLosePlayer;
+ 	BFileGameSound*	fClickPlayer;
++	entry_ref		fClickRef;
+ 
+ 	bool			fPauseMode;
+ 	uint8			fDifficulty;

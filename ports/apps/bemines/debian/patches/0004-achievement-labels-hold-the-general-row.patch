@@ -1,0 +1,20 @@
+Description: size the achievement label table for the general row
+ The table had three rows but the general achievements use index 3, so showing the achievements after a win wrote past the end of the object and corrupted the heap.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/BeMines
+Last-Update: 2026-12-23
+---
+diff --git a/src/AchievementWindow.h b/src/AchievementWindow.h
+index 81244bb..c568c9f 100644
+--- a/src/AchievementWindow.h
++++ b/src/AchievementWindow.h
+@@ -29,7 +29,7 @@ private:
+ 	BStringView*	int1Label, *int2Label;
+ 	BStringView*	exp1Label, *exp2Label;
+ 	BStringView*	gen1Label, *gen2Label;
+-	BStringView*	labelList[3][2];
++	BStringView*	labelList[4][2];
+ };
+ 
+ #endif
