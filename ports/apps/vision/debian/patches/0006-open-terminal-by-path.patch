@@ -1,0 +1,35 @@
+Description: launch Terminal from its installed location
+ The menu entry started Terminal by application signature, which does not
+ resolve here. Launch /system/apps/Terminal by ref and keep the signature as
+ the fallback.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/Vision
+Last-Update: 2026-12-23
+---
+diff --git a/src/ClientWindow.cpp b/src/ClientWindow.cpp
+index 29c5aa1..c697e46 100644
+--- a/src/ClientWindow.cpp
++++ b/src/ClientWindow.cpp
+@@ -28,6 +28,7 @@
+ #include <MenuItem.h>
+ #include <MessageRunner.h>
+ #include <Rect.h>
++#include <Entry.h>
+ #include <Roster.h>
+ #include <ScrollView.h>
+ #include <TextControl.h>
+@@ -335,7 +336,12 @@ ClientWindow::MessageReceived(BMessage* msg)
+ 
+ 		case M_OPEN_TERM:
+ 		{
+-			status_t result = be_roster->Launch(skTermSig, 0, NULL);
++			entry_ref termRef;
++			status_t result = get_ref_for_path("/system/apps/Terminal", &termRef);
++			if (result == B_OK)
++				result = be_roster->Launch(&termRef);
++			else
++				result = be_roster->Launch(skTermSig, 0, NULL);
+ 			if (result != B_OK) {
+ 				BMessage errMsg(M_DISPLAY);
+ 				BString errString("Launch failed! Error code: ");

@@ -3,3 +3,4 @@
 0003-build-add-the-vos-network-headers-include-path.patch
 0004-posix-fd_set-is-a-typedef-not-a-struct-tag.patch
 0005-initial-settings-from-system-data.patch
+0006-open-terminal-by-path.patch
