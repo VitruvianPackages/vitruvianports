@@ -1,0 +1,79 @@
+Description: build the default rule folders from the user directory
+ The default rules moved files to folders under the legacy home path. Ask
+ find_directory for the user directory instead.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/Filer
+Last-Update: 2026-12-23
+---
+diff --git a/RuleRunner.cpp b/RuleRunner.cpp
+index eb5cec8..e46eb60 100644
+--- a/RuleRunner.cpp
++++ b/RuleRunner.cpp
+@@ -1464,14 +1464,25 @@ SetTextForSize(BString& text, const entry_ref& ref)
+ }
+ 
+ 
++static BString
++UserSubdirectory(const char* name)
++{
++	BString path;
++	BPath home;
++	if (find_directory(B_USER_DIRECTORY, &home) == B_OK)
++		path = home.Path();
++	path << "/" << name;
++	return path;
++}
++
++
+ void
+ AddDefaultRules(BObjectList<FilerRule>* ruleList)
+ {
+ 	FilerRule* rule = new FilerRule();
+ 
+ 	rule->AddTest(MakeTest(TEST_TYPE, MODE_IS, "text/plain"));
+-	rule->AddAction(MakeAction(ACTION_MOVE, B_TRANSLATE_COMMENT(
+-		"/boot/home/Documents", "Path for default rule moving text files")));
++	rule->AddAction(MakeAction(ACTION_MOVE, UserSubdirectory("Documents")));
+ 	rule->SetDescription(B_TRANSLATE_COMMENT(
+ 		"Store text files in my Documents folder",
+ 		"One of the default rule names"));
+@@ -1479,8 +1490,7 @@ AddDefaultRules(BObjectList<FilerRule>* ruleList)
+ 
+ 	rule = new FilerRule();
+ 	rule->AddTest(MakeTest(TEST_TYPE, MODE_IS, "application/pdf"));
+-	rule->AddAction(MakeAction(ACTION_MOVE, B_TRANSLATE_COMMENT(
+-		"/boot/home/Documents", "Path for default rule moving PDF files")));
++	rule->AddAction(MakeAction(ACTION_MOVE, UserSubdirectory("Documents")));
+ 	rule->SetDescription(B_TRANSLATE_COMMENT(
+ 		"Store PDF files in my Documents folder",
+ 		"One of the default rule names"));
+@@ -1488,8 +1498,7 @@ AddDefaultRules(BObjectList<FilerRule>* ruleList)
+ 
+ 	rule = new FilerRule();
+ 	rule->AddTest(MakeTest(TEST_TYPE, MODE_START, "image/"));
+-	rule->AddAction(MakeAction(ACTION_MOVE, B_TRANSLATE_COMMENT(
+-		"/boot/home/Pictures", "Path for default rule moving image files")));
++	rule->AddAction(MakeAction(ACTION_MOVE, UserSubdirectory("Pictures")));
+ 	rule->SetDescription(B_TRANSLATE_COMMENT(
+ 		"Store pictures in my Pictures folder",
+ 		"One of the default rule names"));
+@@ -1497,8 +1506,7 @@ AddDefaultRules(BObjectList<FilerRule>* ruleList)
+ 
+ 	rule = new FilerRule();
+ 	rule->AddTest(MakeTest(TEST_TYPE, MODE_START, "video/"));
+-	rule->AddAction(MakeAction(ACTION_MOVE, B_TRANSLATE_COMMENT(
+-		"/boot/home/Videos", "Path for default rule moving video files")));
++	rule->AddAction(MakeAction(ACTION_MOVE, UserSubdirectory("Videos")));
+ 	rule->SetDescription(B_TRANSLATE_COMMENT(
+ 		"Store movie files in my Videos folder",
+ 		"One of the default rule names"));
+@@ -1507,7 +1515,7 @@ AddDefaultRules(BObjectList<FilerRule>* ruleList)
+ 	rule = new FilerRule();
+ 	rule->AddTest(MakeTest(TEST_TYPE, MODE_IS, "application/zip"));
+ 	rule->AddAction(MakeAction(ACTION_COMMAND,
+-		"unzip \"%FULLPATH%\" -d /boot/home/Desktop"));
++		BString("unzip \"%FULLPATH%\" -d \"") << UserSubdirectory("Desktop") << "\""));
+ 	rule->SetDescription(B_TRANSLATE_COMMENT(
+ 		"Extract ZIP files to the Desktop",
+ 		"One of the default rule names"));
