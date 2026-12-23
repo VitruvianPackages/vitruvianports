@@ -1,0 +1,39 @@
+Description: do not crash when there are no categories
+ The category menu was marked through ItemAt(0) without checking it exists, so opening the event window with an empty category list dereferenced a null item. Check before marking and before saving.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/Calendar
+Last-Update: 2026-12-23
+---
+diff --git a/src/EventWindow.cpp b/src/EventWindow.cpp
+index a94cda4..62e17e7 100644
+--- a/src/EventWindow.cpp
++++ b/src/EventWindow.cpp
+@@ -319,6 +319,8 @@ EventWindow::OnSaveClick()
+ 	BMenuItem* item = fCategoryMenu->FindMarked();
+ 	int32 index = fCategoryMenu->IndexOf(item);
+ 	Category* c = ((Category*)fCategoryList->ItemAt(index));
++	if (c == NULL)
++		return;
+ 	category = new Category(*c);
+ 
+ 	bool notified = (difftime(start, BDateTime::CurrentDateTime(B_LOCAL_TIME).Time_t()) < 0) ? true : false;
+@@ -462,7 +464,8 @@ EventWindow::_InitInterface()
+ 	}
+ 	fCategoryMenu->SetRadioMode(true);
+ 	fCategoryMenu->SetLabelFromMarked(true);
+-	fCategoryMenu->ItemAt(0)->SetMarked(true);
++	if (fCategoryMenu->CountItems() > 0)
++		fCategoryMenu->ItemAt(0)->SetMarked(true);
+ 
+ 	fStartDateEdit = new BMenu(B_TRANSLATE("Start date"));
+ 	fEndDateEdit = new BMenu(B_TRANSLATE("End date"));
+@@ -586,7 +589,7 @@ EventWindow::_UpdateCategoryMenu()
+ 		}
+ 	}
+ 
+-	if(!marked)
++	if (!marked && fCategoryMenu->CountItems() > 0)
+ 		fCategoryMenu->ItemAt(0)->SetMarked(true);
+ 
+ 	delete selectedCategory;
