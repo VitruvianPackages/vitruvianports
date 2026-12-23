@@ -1,0 +1,20 @@
+Description: scan the system add-ons directory for player add-ons
+ The path was the legacy home add-ons directory. Look in /system/add-ons/Hustler, where the package installs the add-ons.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/Hustler
+Last-Update: 2026-12-23
+---
+diff --git a/Source/Hustler/HustlerView.cpp b/Source/Hustler/HustlerView.cpp
+index 8fa1f18..2a145f3 100644
+--- a/Source/Hustler/HustlerView.cpp
++++ b/Source/Hustler/HustlerView.cpp
+@@ -54,7 +54,7 @@ const rgb_color COLOR_BACKGROUND = {40, 80, 80};
+ const rgb_color COLOR_FOREGROUND = {100, 220, 220};
+ 
+ /** The directory where our add-ons are stored. */
+-const char* ADD_ON_DIR = "/boot/home/config/add-ons/Hustler/";
++const char* ADD_ON_DIR = "/system/add-ons/Hustler/";
+ 
+ /** Our settings file. */
+ const char* SETTINGS_FILE = "/boot/home/config/settings/Hustler";

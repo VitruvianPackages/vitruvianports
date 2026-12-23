@@ -37,7 +37,7 @@ override_dh_auto_install:
 	install -m 0755 -D Source/Hustler/obj/Hustler \
 		$(CURDIR)/debian/hustler/system/apps/Hustler
 	# player add-on at the path Hustler scans
-	install -d $(CURDIR)/debian/hustler/boot/home/config/add-ons/Hustler
+	install -d $(CURDIR)/debian/hustler/system/add-ons/Hustler
 	install -m 0755 -D "Source/SoundPlay Add-On/obj/SoundPlayAddOn" \
-		$(CURDIR)/debian/hustler/boot/home/config/add-ons/Hustler/SoundPlayAddOn
+		$(CURDIR)/debian/hustler/system/add-ons/Hustler/SoundPlayAddOn
 	@echo "hustler: catkeys files: $$(find . -name '*.catkeys' | wc -l), catalogs built: 0"
