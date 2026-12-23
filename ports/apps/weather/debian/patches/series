@@ -1,3 +1,4 @@
 0001-link-drop-bnetapi-netservices.patch
 0002-include-os-net-headers.patch
 0003-export-replicant-factory-symbols.patch
+0004-deskbar-replicant-toggle.patch

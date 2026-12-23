@@ -1,0 +1,33 @@
+Description: fix the Deskbar replicant toggle
+ Ask the running application for its own ref instead of looking it up by signature, and stop deleting the alert after Go(), which already frees it; the second delete crashed the window thread.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/Weather
+Last-Update: 2026-12-23
+---
+diff --git a/Source/MainWindow.cpp b/Source/MainWindow.cpp
+index 803d915..6c1e13e 100644
+--- a/Source/MainWindow.cpp
++++ b/Source/MainWindow.cpp
+@@ -162,10 +162,9 @@ MainWindow::MessageReceived(BMessage* msg)
+ 			BDeskbar deskbar;
+ 			if (!deskbar.HasItem("ForecastDeskbarView")) {
+ 				app_info info;
+-				be_roster->GetAppInfo(
+-					"application/x-vnd.przemub.Weather", &info);
+-
+-				status_t result = deskbar.AddItem(&info.ref);
++				status_t result = be_app->GetAppInfo(&info);
++				if (result == B_OK)
++					result = deskbar.AddItem(&info.ref);
+ 				if (result != B_OK) {
+ 					BString errorMessage
+ 						= B_TRANSLATE("Unable to create a deskbar replicant. "
+@@ -176,7 +175,6 @@ MainWindow::MessageReceived(BMessage* msg)
+ 						B_TRANSLATE("OK"), NULL, NULL, B_WIDTH_AS_USUAL,
+ 						B_STOP_ALERT);
+ 					alert->Go();
+-					delete alert;
+ 				}
+ 			} else
+ 				deskbar.RemoveItem("ForecastDeskbarView");
