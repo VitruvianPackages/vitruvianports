@@ -5,3 +5,4 @@
 0005-debugger-gdb.patch
 0006-templates-vos-makefile-engine.patch
 0007-data-from-system-and-settings.patch
+0008-user-directories-from-find-directory.patch

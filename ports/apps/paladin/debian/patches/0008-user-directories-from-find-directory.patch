@@ -1,0 +1,95 @@
+Description: use the user directory instead of the legacy home path
+ The default projects folder, the Subversion repository folder and the user
+ library search path were hard-coded under the legacy home directory. Ask
+ find_directory for the user directory and library paths instead.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/Paladin
+Last-Update: 2026-12-23
+---
+diff --git a/Paladin/Project.cpp b/Paladin/Project.cpp
+index fe459d8..55c0039 100644
+--- a/Paladin/Project.cpp
++++ b/Paladin/Project.cpp
+@@ -968,7 +968,9 @@ Project::Link(void)
+ 			linkString << kernelPath << " ";
+ 		}
+ 
+-		linkString << "-L/boot/home/config/lib ";
++		BPath userLib;
++		if (find_directory(B_USER_LIB_DIRECTORY, &userLib) == B_OK)
++			linkString << "-L" << userLib.Path() << " ";
+ 
+ 		switch (TargetType()) {
+ 			case TARGET_DRIVER:
+diff --git a/Paladin/Project.h b/Paladin/Project.h
+index 89a54e3..6bfc0f4 100644
+--- a/Paladin/Project.h
++++ b/Paladin/Project.h
+@@ -13,7 +13,9 @@
+ #define PROJECT_H
+ 
+ 
++#include <FindDirectory.h>
+ #include <Locker.h>
++#include <Path.h>
+ #include <String.h>
+ #include <stdio.h>
+ #include <time.h>
+@@ -70,7 +72,20 @@ typedef enum
+ 
+ 
+ #define PROJECT_MIME_TYPE "text/x-vnd.dw-Paladin.Project"
+-#define PROJECT_PATH "/boot/home/Projects"
++static inline const char*
++DefaultProjectPath()
++{
++	static BString path;
++	if (path.Length() == 0) {
++		BPath home;
++		if (find_directory(B_USER_DIRECTORY, &home) == B_OK)
++			path = home.Path();
++		path << "/Projects";
++	}
++	return path.String();
++}
++
++#define PROJECT_PATH DefaultProjectPath()
+ 
+ class Project : public BLocker
+ {
+diff --git a/Paladin/SourceControl/SVNSourceControl.cpp b/Paladin/SourceControl/SVNSourceControl.cpp
+index 905245e..1fe9d32 100644
+--- a/Paladin/SourceControl/SVNSourceControl.cpp
++++ b/Paladin/SourceControl/SVNSourceControl.cpp
+@@ -4,7 +4,20 @@
+ 
+ #include "DPath.h"
+ 
+-static BString sRepoPath = "/boot/home/projects/Paladin SVN Repos";
++#include <FindDirectory.h>
++
++static BString
++DefaultRepoPath()
++{
++	BString path;
++	BPath home;
++	if (find_directory(B_USER_DIRECTORY, &home) == B_OK)
++		path = home.Path();
++	path << "/projects/Paladin SVN Repos";
++	return path;
++}
++
++static BString sRepoPath = DefaultRepoPath();
+ 
+ SVNSourceControl::SVNSourceControl(void)
+ {
+@@ -270,7 +283,7 @@ SVNSourceControl::GetHistory(BString &out, const char *file)
+ void
+ SVNSourceControl::SetRepositoryPath(const char *path)
+ {
+-	sRepoPath = path ? path : "/boot/home/projects/Paladin SVN Repos";
++	sRepoPath = path ? BString(path) : DefaultRepoPath();
+ }
+ 
+ 
