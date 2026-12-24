@@ -84,11 +84,19 @@ version: 2:21.1.16-1.3+deb13u4
 |---|---|
 | `debian` | Debian source package name |
 | `version` | exact Debian version to fetch |
+| `version-trixie` | optional; another version for the trixie base |
+| `dsc` | optional; `https://` URL of a `.dsc` the base does not carry, such as a snapshot.debian.org pool file |
+| `sha256` | with `dsc`: sha256 of that `.dsc`, which pins its tarballs |
+| `manual` | optional; `yes` leaves the port out of `--all` and `list`, so it is built only when named |
 
 `debian/` holds only a `changelog` entry for the V\OS revision.
 `patches/` (with a `series` file listing the patches in order) and an
 optional `rules.diff` sit next to `port.yaml` and are applied on top of
 Debian's packaging.
+
+A `manual` port is too big for the regular build lanes; the `build-port`
+workflow builds it on the stable and testing bases for amd64 and arm64
+and attaches the packages to the run.
 
 ### Patches
 
@@ -189,6 +197,7 @@ header: `Description` (a short subject, then the reason), `Author`,
 | qt6-vos-plugin | Qt 6 platform plugin for V\OS |
 | sdl2-compat | Patched Debian package `sdl2-compat` |
 | sdl3 | Patched Debian package `libsdl3` |
+| wpewebkit | Debian package `wpewebkit` 2.54, rebuilt for both bases |
 
 ### X11
 

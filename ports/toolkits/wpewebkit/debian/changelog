@@ -1,0 +1,5 @@
+wpewebkit (2.54.6-1+vos1) unstable; urgency=medium
+
+  * Rebuild the current WPE WebKit for V\OS.
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Thu, 24 Dec 2026 13:00:00 +0000

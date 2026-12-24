@@ -1,0 +1,6 @@
+debian: wpewebkit
+version: 2.54.6-1
+dsc: https://snapshot.debian.org/archive/debian/20261223T203717Z/pool/main/w/wpewebkit/wpewebkit_2.54.6-1.dsc
+sha256: c146b744686bed249667674b70624668347d214f70cc874eb3711a5fc531205d
+# WebKit needs more memory and time than the regular lanes give a port
+manual: yes

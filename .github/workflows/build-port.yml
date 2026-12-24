@@ -1,0 +1,62 @@
+name: build-port
+
+# Builds one port on the stable and testing bases for amd64 and arm64.
+# The packages and logs are attached to the run; nothing is signed or published.
+
+on:
+  workflow_dispatch:
+    inputs:
+      port:
+        description: port name
+        required: true
+        default: wpewebkit
+  push:
+    branches: [main]
+    paths:
+      - ports/toolkits/wpewebkit/**
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [stable-nightly, testing-nightly]
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 360
+    env:
+      PORT: ${{ inputs.port || 'wpewebkit' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache /usr/local/share/boost
+          df -h /
+
+      - name: Get vitruvianporter
+        run: git clone --depth 1 https://github.com/VitruvianPackages/vitruvianporter "$RUNNER_TEMP/porter"
+
+      - name: Build root
+        run: |
+          "$RUNNER_TEMP/porter/vitruvianporter" --suite ${{ matrix.suite }} \
+            --arch ${{ matrix.arch }} bootstrap
+
+      - name: Build
+        env:
+          DEB_BUILD_OPTIONS: parallel=4 nocheck
+        run: |
+          "$RUNNER_TEMP/porter/vitruvianporter" -C . --suite ${{ matrix.suite }} \
+            --arch ${{ matrix.arch }} build --out out "$PORT"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ env.PORT }}-${{ matrix.suite }}-${{ matrix.arch }}
+          path: |
+            out/*.deb
+            out/logs/
+          if-no-files-found: warn
