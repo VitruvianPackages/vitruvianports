@@ -1,0 +1,16 @@
+Source: filecropper
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/FileCropper
+
+Package: filecropper
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: truncate a file at a given offset (GUI)
+ FileCropper cuts off everything of a file from a given byte offset to
+ the end of the file. Drop a file onto the window, set how many of the
+ first and of the last bytes to keep, and press "Do It!".
