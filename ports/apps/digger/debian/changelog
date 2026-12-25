@@ -1,0 +1,8 @@
+digger (0.0+git20120415-1) unstable; urgency=medium
+
+  * Initial package, built from upstream commit 3ecdf7167e2b (2012-04-15).
+  * Build with the Makefile-Engine; upstream's makefile defaults to the
+    emscripten ARCH and drives sdl-config.
+  * Port the SDL front end from SDL 1.2 to SDL 3, the only SDL V\OS ships.
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Sun, 29 Nov 2026 05:31:53 +0000

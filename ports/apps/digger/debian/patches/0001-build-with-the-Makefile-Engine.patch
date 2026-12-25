@@ -1,0 +1,144 @@
+Description: build with the Makefile-Engine instead of the hand makefile
+ Upstream ships a hand-written GNU makefile whose default ARCH is "JS"
+ (emscripten) and which drives sdl-config. The V\OS debhelper buildsystem
+ class needs a Makefile-Engine project: it passes DEVEL_DIRECTORY, MIMESET
+ and OBJ_DIR on the make command line, queries NAME to install
+ obj/$(NAME), and only claims a Makefile that mentions makefile-engine.
+ Convert the makefile to that form, link SDL 3 and zlib the way the
+ LINUX branch linked SDL 1.2, and define _SDL so input.c, sound.c and
+ sdl_timer.c pick the SDL front end.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/davecahill/digger
+Last-Update: 2026-11-29
+
+diff --git a/Makefile b/Makefile
+index 6058959..2f7741d 100644
+--- a/Makefile
++++ b/Makefile
+@@ -1,58 +1,67 @@
+-CC	?= gcc
+-CFLAGS	+= -g -pipe
+-RCFLAGS = -D_SDL -std=c99 -Wall
+-OBJS	= main.o digger.o drawing.o sprite.o scores.o record.o sound.o \
+-			newsnd.o ini.o input.o monster.o bags.o alpha.o vgagrafx.o \
+-			title_gz.o icon.o sdl_kbd.o sdl_vid.o sdl_timer.o sdl_snd.o
+-
+-#ARCH	= "LINUX"
+-#ARCH	= "MINGW"
+-#ARCH	= "FREEBSD"
+-#ARCH	= "FooOS"
+-ARCH   = "JS"
+-
+-ifeq ($(ARCH),"MINGW")
+-RCFLAGS	+= -O -mno-cygwin -DMINGW -Dmain=SDL_main -I../zlib -I../SDL-1.1.2/include/SDL
+-LIBS	+= -mno-cygwin -mwindows -lmingw32 -L../SDL-1.1.2/lib -lSDLmain -lSDL -luser32 -lgdi32 -lwinmm -L../zlib -lz
+-ESUFFIX	=  .exe
+-endif
+-
+-ifeq ($(ARCH),"FREEBSD")
+-OBJS	+= fbsd_sup.o	# strup()
+-RCFLAGS	+= -O -DFREEBSD $(shell sdl-config --cflags)
+-LIBS	+= $(shell sdl-config --libs) -lz
+-ESUFFIX	=
+-endif
+-
+-ifeq ($(ARCH),"LINUX")
+-OBJS	+= fbsd_sup.o	# strup()
+-RCFLAGS	+= -O -DLINUX $(shell sdl-config --cflags)
+-LIBS	+= $(shell sdl-config --libs) -lz
+-ESUFFIX	=
+-endif
+-
+-ifeq ($(ARCH),"FooOS")
+-OBJS	+=		# insert here the names of the files which contains various missing functions like strup() on Linux and FreeBSD
+-RCFLAGS	+= -O -DFooOS	# insert here additional compiler flags which required to find include files, trigger os-specific compiler behaviour etc.
+-LIBS	+= 		# insert here libs required to compile like zlib, SDL etc
+-ESUFFIX	=		# insert here suffix of the executable on your platform if any (like ".exe" on Win32)
+-endif
+-
+-ifeq ($(ARCH),"JS")
+-CC = ~/Code/emscripten/emcc
+-OBJS	+=		# insert here the names of the files which contains various missing functions like strup() on Linux and FreeBSD
+-RCFLAGS	+= -DJS -O1	# insert here additional compiler flags which required to find include files, trigger os-specific compiler behaviour etc.
+-LIBS	+= 		# insert here libs required to compile like zlib, SDL etc
+-ESUFFIX	=		# insert here suffix of the executable on your platform if any (like ".exe" on Win32)
+-endif
+-
+-all: digger$(ESUFFIX)
+-
+-digger$(ESUFFIX): $(OBJS)
+-	$(CC) -o digger$(ESUFFIX) $(OBJS) $(LIBS)
+-
+-$(OBJS): %.o: %.c
+-	$(CC) -c $(RCFLAGS) $(CFLAGS) $< -o $@
+-
+-clean:
+-	rm -f $(OBJS) digger$(ESUFFIX)
++## Application Specific Settings ---------------------------------------------
++
++#	specify the name of the binary
++NAME = digger
++
++#	specify the type of binary: APP (application)
++TYPE = APP
++
++#	specify the source files to use
++SRCS = main.c digger.c drawing.c sprite.c scores.c record.c sound.c \
++	newsnd.c ini.c input.c monster.c bags.c alpha.c vgagrafx.c \
++	title_gz.c icon.c sdl_kbd.c sdl_vid.c sdl_timer.c sdl_snd.c \
++	fbsd_sup.c
++
++#	specify the resource definition files to use
++RDEFS =
++
++#	specify the resource files to use
++RSRCS =
++
++#	specify additional libraries to link against
++#	be: the V\OS base library every application links; SDL3 and zlib are
++#	what the SDL front end needs (upstream's LINUX branch used sdl-config)
++LIBS = be SDL3 z
++
++#	additional paths to directories following the standard libXXX naming
++LIBPATHS =
++
++#	additional paths to look for local headers
++SYSTEM_INCLUDE_PATHS =
++LOCAL_INCLUDE_PATHS =
++
++#	specify the level of optimization: NONE, SOME, FULL
++OPTIMIZE = FULL
++
++#	specify any preprocessor symbols to be defined
++#	_SDL selects the SDL front end in input.c, sound.c and sdl_timer.c
++DEFINES = _SDL
++
++#	specify special warning levels
++WARNINGS = ALL
++
++#	specify whether image symbols will be created
++SYMBOLS =
++
++#	specify debug settings
++DEBUGGER =
++
++#	specify additional compiler flags for all files
++COMPILER_FLAGS =
++
++#	specify additional linker flags
++LINKER_FLAGS =
++
++#	specify the version of this particular item
++APP_VERSION = 1 0 0
++
++DRIVER_PATH =
++
++## include the makefile-engine
++DEVEL_DIRECTORY := \
++	$(shell if findpaths > /dev/null 2>&1 ; then \
++		findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY ; \
++	else \
++		finddir B_SYSTEM_DEVELOP_DIRECTORY ; \
++	fi)
++include $(DEVEL_DIRECTORY)/etc/makefile-engine

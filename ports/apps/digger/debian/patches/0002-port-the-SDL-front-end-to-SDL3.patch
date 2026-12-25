@@ -1,0 +1,572 @@
+Description: port the SDL front end from SDL 1.2 to SDL 3
+ V\OS ships SDL 3 only (ports/toolkits/sdl3); there is no SDL 1.2 or
+ SDL 2 to link against. Move the umbrella include to <SDL3/SDL.h>, and
+ follow the API renames: SDL_SetVideoMode becomes a window plus an
+ 8-bit frame buffer that is blitted into the window surface, SDL 3
+ gives an indexed surface no palette until SDL_CreateSurfacePalette()
+ is called, SDL_Color arrays go through SDL_SetPaletteColors(), the
+ event filter gained a userdata argument and the event types were
+ renamed, SDL_AudioSpec lost its callback (audio now runs through an
+ SDL_AudioStream), and the keyboard state array is indexed by scancode,
+ so SDLK_* keycodes go through SDL_GetScancodeFromKey() first.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/davecahill/digger
+Last-Update: 2026-11-29
+
+diff --git a/icon.c b/icon.c
+index 374ce15..7f8e6dc 100644
+--- a/icon.c
++++ b/icon.c
+@@ -1,4 +1,4 @@
+-#include <SDL.h>
++#include <SDL3/SDL.h>
+ 
+ SDL_Color IconPalette[256] = 
+ {{4,2,4,0},{4,130,4,0},{133,2,4,0},{5,69,5,0},{132,130,7,0},{212,194,4,0},{74,2,4,0},{70,71,4,0},{208,132,4,0},{132,66,4,0},{196,194,196,0},{100,98,4,0},{132,131,131,0},{4,34,4,0},{75,37,4,0},{4,197,4,0},{228,230,12,0},{132,162,4,0},{252,69,4,0},{197,2,4,0},{39,2,4,0},{103,51,4,0},{4,102,4,0},{211,210,211,0},{72,114,72,0},{114,71,4,0},{170,130,4,0},{100,210,100,0},{244,238,132,0},{148,98,4,0},{212,38,4,0},{36,34,4,0},{5,226,5,0},{172,174,108,0},{4,23,4,0},{105,2,4,0},{69,69,67,0},{244,238,108,0},{76,158,76,0},{48,66,4,0},{196,164,4,0},{73,50,4,0},{217,254,217,0},{204,202,116,0},{4,166,4,0},{252,194,4,0},{232,2,4,0},{148,150,6,0},{116,115,6,0},{100,98,68,0},{55,54,4,0},{84,22,4,0},{252,248,4,0},{22,2,4,0},{104,54,44,0},{144,116,4,0},{73,57,41,0},{116,117,86,0},{39,21,6,0},{52,102,52,0},{172,147,4,0},{4,85,4,0},{172,70,4,0},{52,198,52,0},{252,105,4,0},{4,245,4,0},{188,186,132,0},{236,237,236,0},{132,33,4,0},{88,2,4,0},{85,87,12,0},{148,149,148,0},{168,163,5,0},{118,59,5,0},{84,86,84,0},{252,166,164,0},{252,18,4,0},{116,117,47,0},{163,120,4,0},{252,131,4,0},{146,88,4,0},{4,214,4,0},{121,89,4,0},{252,172,4,0},{44,166,4,0},{252,210,4,0},{115,114,115,0},{252,254,212,0},{4,148,4,0},{5,51,5,0},{250,232,4,0},{252,254,175,0},{252,50,4,0},{44,82,4,0},{148,146,68,0},{53,55,51,0},{184,154,4,0},{187,185,4,0},{166,2,4,0},{139,142,4,0},{228,211,4,0},{156,74,72,0},{4,122,4,0},{57,43,9,0},{21,18,12,0},{92,52,4,0},{252,2,4,0},{21,10,5,0},{40,254,40,0},{11,10,9,0},{6,77,6,0},{140,142,137,0},{89,45,4,0},{212,26,4,0},{55,2,4,0},{220,222,220,0},{108,78,76,0},{236,34,4,0},{103,18,4,0},{88,68,60,0},{252,254,94,0},{4,186,4,0},{156,155,4,0},{252,254,5,0},{84,62,60,0},{54,27,4,0},{252,122,4,0},{180,180,180,0},{89,11,4,0},{143,254,143,0},{68,254,68,0},{196,254,196,0},{100,254,100,0},{252,166,68,0},{210,188,4,0},{252,146,4,0},{44,142,4,0},{172,42,4,0},{36,124,36,0},{52,186,52,0},{116,98,4,0},{164,166,164,0},{188,186,68,0},{220,150,4,0},{36,70,36,0},{52,82,52,0},{92,74,4,0},{28,102,28,0},{24,86,24,0},{204,202,52,0},{100,166,44,0},{252,79,4,0},{28,218,28,0},{92,246,92,0},{236,186,4,0},{100,98,100,0},{100,98,52,0},{252,254,138,0},{164,254,164,0},{252,38,4,0},{4,202,4,0},{219,218,219,0},{4,254,4,0},{92,90,60,0},{124,123,124,0},{36,94,36,0},{214,2,4,0},{68,70,44,0},{40,34,36,0},{246,247,246,0},{4,43,4,0},{180,142,4,0},{236,206,4,0},{134,123,4,0},{236,142,4,0},{236,221,4,0},{188,2,4,0},{124,126,76,0},{188,187,186,0},{52,78,52,0},{124,123,4,0},{172,174,4,0},{124,124,56,0},{148,132,4,0},{252,253,123,0},{4,237,4,0},{44,210,44,0},{156,158,156,0},{4,62,4,0},{172,174,171,0},{108,107,108,0},{220,202,4,0},{124,74,4,0},{92,28,4,0},{172,126,4,0},{44,166,44,0},{252,34,36,0},{76,14,4,0},{135,76,4,0},{76,46,4,0},{100,62,4,0},{155,110,4,0},{60,62,4,0},{164,158,4,0},{252,239,4,0},{156,158,68,0},{252,13,4,0},{124,110,4,0},{20,194,20,0},{52,126,52,0},{20,254,20,0},{100,62,60,0},{73,62,49,0},{84,58,4,0},{4,140,4,0},{132,174,4,0},{4,112,4,0},{4,176,4,0},{52,114,52,0},{4,94,4,0},{252,114,4,0},{252,27,4,0},{4,158,4,0},{252,62,4,0},{44,94,4,0},{252,158,4,0},{116,254,116,0},{188,66,4,0},{92,94,92,0},{20,42,4,0},{252,203,4,0},{252,219,4,0},{236,238,4,0},{92,94,8,0},{60,62,57,0},{28,26,4,0},{84,74,60,0},{148,2,4,0},{116,2,4,0},{148,142,4,0},{252,186,4,0},{252,142,4,0},{84,54,24,0},{212,210,124,0},{244,242,244,0},{228,230,228,0},{44,42,44,0},{252,254,252,0},{204,202,4,0},{76,78,4,0},{108,106,4,0},{36,10,4,0},{116,78,4,0},{252,246,132,0},{76,30,4,0},{164,126,4,0}};
+diff --git a/input.c b/input.c
+index d3cd461..25f8de5 100644
+--- a/input.c
++++ b/input.c
+@@ -8,7 +8,7 @@
+ #include "win_dig.h"
+ #endif
+ #ifdef _SDL
+-#include <SDL.h>
++#include <SDL3/SDL.h>
+ #endif
+ 
+ /* global variables first */
+@@ -199,12 +199,12 @@ int keycodes[17][5]={{SDLK_RIGHT,-2,-2,-2,-2},		/* 1 Right */
+                      {SDLK_LEFT,-2,-2,-2,-2},		/* 1 Left */
+                      {SDLK_DOWN,-2,-2,-2,-2},		/* 1 Down */
+                      {SDLK_F1,-2,-2,-2,-2},		/* 1 Fire */
+-                     {SDLK_s,-2,-2,-2,-2},		/* 2 Right */
+-                     {SDLK_w,-2,-2,-2,-2},		/* 2 Up */
+-                     {SDLK_a,-2,-2,-2,-2},		/* 2 Left */
+-                     {SDLK_z,-2,-2,-2,-2},		/* 2 Down */
++                     {SDLK_S,-2,-2,-2,-2},		/* 2 Right */
++                     {SDLK_W,-2,-2,-2,-2},		/* 2 Up */
++                     {SDLK_A,-2,-2,-2,-2},		/* 2 Left */
++                     {SDLK_Z,-2,-2,-2,-2},		/* 2 Down */
+                      {SDLK_TAB,-2,-2,-2,-2},		/* 2 Fire */
+-                     {SDLK_t,-2,-2,-2,-2},		/* Cheat */
++                     {SDLK_T,-2,-2,-2,-2},		/* Cheat */
+                      {SDLK_KP_PLUS,-2,-2,-2,-2},	/* Accelerate */
+                      {SDLK_KP_MINUS,-2,-2,-2,-2},	/* Brake */
+                      {SDLK_F7,-2,-2,-2,-2},		/* Music */
+diff --git a/sdl_kbd.c b/sdl_kbd.c
+index db70b3b..33ba0e2 100644
+--- a/sdl_kbd.c
++++ b/sdl_kbd.c
+@@ -10,7 +10,8 @@
+  * --------------------------------------------------------------------------- 
+  */
+ 
+-#include <SDL.h>
++#include <SDL3/SDL.h>
++#include <stdlib.h>
+ 
+ #include "def.h"
+ #include "hardware.h"
+@@ -20,46 +21,47 @@
+ int16_t kbuffer[KBLEN];
+ int16_t klen=0;
+ 
+-int Handler(const SDL_Event *event)
++bool Handler(void *userdata, SDL_Event *event)
+ {
+-	if(event->type == SDL_KEYDOWN) {
++	(void)userdata;
++	if(event->type == SDL_EVENT_KEY_DOWN) {
+ 		if(klen == KBLEN) /* Buffer is full, drop some pieces */
+ 			memcpy(kbuffer, kbuffer + 1, --klen);
+-		kbuffer[klen++] = event->key.keysym.sym;
++		kbuffer[klen++] = (int16_t)event->key.key;
+ 
+ 		/* ALT + Enter handling (fullscreen/windowed operation) */
+-		if((event->key.keysym.sym == SDLK_RETURN || event->key.keysym.sym == SDLK_KP_ENTER) &&
+-		    ((event->key.keysym.mod & KMOD_ALT) != 0))
++		if((event->key.key == SDLK_RETURN || event->key.key == SDLK_KP_ENTER) &&
++		    ((event->key.mod & SDL_KMOD_ALT) != 0))
+ 			switchmode();
+ 	}
+-	if(event->type == SDL_QUIT)
++	if(event->type == SDL_EVENT_QUIT)
+ 		exit(0);
+ 
+-	return(1);
++	/* the game has no mouse input: drop what SDL_EventState() used to */
++	if(event->type == SDL_EVENT_MOUSE_MOTION ||
++	    event->type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
++	    event->type == SDL_EVENT_MOUSE_BUTTON_UP)
++		return(false);
++
++	return(true);
+ }
+ 
+ bool GetAsyncKeyState(int key)
+ {
+-	uint8_t *keys;
+-	
++	const bool *keys;
++
+ 	SDL_PumpEvents();
+-	keys = SDL_GetKeyState(NULL);
+-	if (keys[key] == SDL_PRESSED )
+-		return(true);
+-	else
+-		return(false);
++	keys = SDL_GetKeyboardState(NULL);
++	/* keycodes[] holds SDLK_* values; SDL 3 indexes the state array by
++	   scancode, and the SDLK_* range is far past its end. */
++	return(keys[SDL_GetScancodeFromKey((SDL_Keycode)key, NULL)] != false);
+ }
+ 
+ void initkeyb(void)
+ {
+-	SDL_EventState(SDL_MOUSEMOTION, SDL_IGNORE);
+-	SDL_EventState(SDL_MOUSEBUTTONDOWN, SDL_IGNORE);
+-	SDL_EventState(SDL_MOUSEBUTTONUP, SDL_IGNORE);
+-#ifdef JS	
+-	SDL_SetEventFilter(Handler,NULL);
+-#else	
+-	SDL_SetEventFilter(Handler);
+-#endif	
++	/* SDL 3 dropped SDL_EventState(); Handler() filters the mouse
++	   events out instead. */
++	SDL_SetEventFilter(Handler, NULL);
+ }
+ 
+ void restorekeyb(void)
+diff --git a/sdl_snd.c b/sdl_snd.c
+index 00014d8..2a54aab 100644
+--- a/sdl_snd.c
++++ b/sdl_snd.c
+@@ -1,16 +1,22 @@
+ #include <stdlib.h>
+-#include <SDL.h>
++#include <SDL3/SDL.h>
+ 
+ #include "def.h"
++#include "sdl_snd.h"
++#include "sdl_snd.h"
++#include "sdl_snd.h"
+ #include "device.h"
+ #include "hardware.h"
+ 
+-void fill_audio(void *udata, uint8_t *stream, int len);
++static void fill_audio(void *udata, SDL_AudioStream *stream,
++	int additional_amount, int total_amount);
+ uint8_t getsample(void);
+ 
+ uint8_t *buf;
+ uint16_t bsize;
+ 
++static SDL_AudioStream *astream = NULL;
++
+ bool wave_device_available = false;
+ 
+ bool initsounddevice(void)
+@@ -22,20 +28,21 @@ bool setsounddevice(int base, int irq, int dma, uint16_t samprate, uint16_t bufs
+ {
+ 	SDL_AudioSpec wanted;
+ 	bool result = false;
+-	
++
+ 	wanted.freq = samprate;
+-	wanted.samples = bufsize;
+ 	wanted.channels = 1;
+-	wanted.format = AUDIO_U8;
+-	wanted.userdata = NULL;
+-	wanted.callback = fill_audio;
++	wanted.format = SDL_AUDIO_U8;
+ 
+ #ifdef _VGL
+ 	restorekeyb();
+ #endif
+ 
+-	if ((SDL_Init(SDL_INIT_AUDIO)) >= 0)
+-		if ((SDL_OpenAudio(&wanted, NULL)) >= 0)
++	/* SDL 3 moved the callback out of SDL_AudioSpec: the device is
++	   opened as an audio stream that fill_audio() feeds. */
++	if (SDL_Init(SDL_INIT_AUDIO))
++		if ((astream = SDL_OpenAudioDeviceStream(
++		    SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &wanted, fill_audio,
++		    NULL)) != NULL)
+ 			result = true;
+ 	if (result == false)
+ 		fprintf(stderr, "Couldn't open audio: %s\n", SDL_GetError());
+@@ -43,6 +50,7 @@ bool setsounddevice(int base, int irq, int dma, uint16_t samprate, uint16_t bufs
+ 		buf = malloc(bufsize);
+ 		bsize = bufsize;
+ 		wave_device_available = true;
++		SDL_ResumeAudioStreamDevice(astream);
+ 	}
+ 
+ #ifdef _VGL
+@@ -52,21 +60,39 @@ bool setsounddevice(int base, int irq, int dma, uint16_t samprate, uint16_t bufs
+ 	return(result);
+ }
+ 
+-void fill_audio(void *udata, uint8_t *stream, int len)
++static void fill_audio(void *udata, SDL_AudioStream *stream,
++	int additional_amount, int total_amount)
+ {
+ 	int i;
++	int len = additional_amount;
+ 
+-	if (len > bsize)
++	(void)udata;
++	(void)total_amount;
++	if (buf == NULL || len <= 0)
++		return;
++	if (len > (int)bsize)
+ 		len = bsize;
+ 	for(i = 0; i<len; i++)
+ 		buf[i] = getsample();
+ 
+-	SDL_MixAudio(stream, buf, len, SDL_MIX_MAXVOLUME);
++	SDL_PutAudioStreamData(stream, buf, len);
+ }
+ 
+ 
+ void killsounddevice(void)
+ {
+-	SDL_PauseAudio(1);
++	if (astream != NULL)
++		SDL_PauseAudioStreamDevice(astream);
++}
++
++
++void pauseaudio(int on)
++{
++	if (astream == NULL)
++		return;
++	if (on)
++		SDL_PauseAudioStreamDevice(astream);
++	else
++		SDL_ResumeAudioStreamDevice(astream);
+ }
+ 
+diff --git a/sdl_snd.h b/sdl_snd.h
+index 7a3cee8..408e0f7 100644
+--- a/sdl_snd.h
++++ b/sdl_snd.h
+@@ -1,2 +1,8 @@
+ extern bool wave_device_available;
+ 
++void pauseaudio(int on);
++
++void pauseaudio(int on);
++
++void pauseaudio(int on);
++
+diff --git a/sdl_timer.c b/sdl_timer.c
+index a7477e3..b7c8d5b 100644
+--- a/sdl_timer.c
++++ b/sdl_timer.c
+@@ -1,4 +1,4 @@
+-#include <SDL.h>
++#include <SDL3/SDL.h>
+ 
+ #include "def.h"
+ #ifdef _SDL
+diff --git a/sdl_vid.c b/sdl_vid.c
+index 4a1bf5c..1d44312 100644
+--- a/sdl_vid.c
++++ b/sdl_vid.c
+@@ -13,7 +13,7 @@
+ /* malloc() and friends */
+ #include <stdlib.h>
+ /* Lovely SDL */
+-#include <SDL.h>
++#include <SDL3/SDL.h>
+ 
+ #include "def.h"
+ #include "hardware.h"
+@@ -63,8 +63,28 @@ int16_t	currpal=0;
+ 
+ uint32_t	addflag=0;
+ 
++SDL_Window *window = NULL;
+ SDL_Surface *screen = NULL;
+ 
++/* SDL 3 gives an indexed surface no palette of its own; the game needs one
++   for every 8-bit surface it draws into. */
++static SDL_Surface *create8(int w, int h, void *pixels, int pitch)
++{
++	SDL_Surface *s;
++
++	if (pixels != NULL)
++		s = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_INDEX8,
++			pixels, pitch);
++	else
++		s = SDL_CreateSurface(w, h, SDL_PIXELFORMAT_INDEX8);
++	if (s != NULL && SDL_GetSurfacePalette(s) == NULL)
++		SDL_CreateSurfacePalette(s);
++	return(s);
++}
++
++/* the frame was drawn into, or the palette under it, changed */
++static bool screendirty = false;
++
+ /* Data structure holding pending updates */
+ struct PendNode {
+ 	void *prevnode;
+@@ -83,9 +103,11 @@ SDL_Surface *ch2bmap(uint8_t *sprite, int16_t w, int16_t h)
+ 
+ 	realw = virt2scrw(w*4);
+ 	realh = virt2scrh(h);
+-	tmp = SDL_CreateRGBSurfaceFrom(sprite, realw, realh, 8, realw, 0, 0, 0, 0);
+-	SDL_SetColors(tmp, screen->format->palette->colors, 0, screen->format->palette->ncolors);
+-	
++	tmp = create8(realw, realh, sprite, realw);
++	SDL_SetPaletteColors(SDL_GetSurfacePalette(tmp),
++		SDL_GetSurfacePalette(screen)->colors, 0,
++		SDL_GetSurfacePalette(screen)->ncolors);
++
+ 	return(tmp);
+ }
+ 
+@@ -95,11 +117,23 @@ void graphicsoff(void)
+ 
+ bool setmode(void)
+ {
+-	if((screen = SDL_SetVideoMode(640, 400, 8, \
+-	    SDL_HWSURFACE | SDL_HWPALETTE | addflag)) == NULL)
++	Uint32 flags = 0;
++
++	if (addflag != 0)
++		flags |= SDL_WINDOW_FULLSCREEN;
++	if (window == NULL) {
++		if ((window = SDL_CreateWindow("D I G G E R", 640, 400,
++		    flags)) == NULL)
++			return(false);
++	} else if (!SDL_SetWindowFullscreen(window,
++	    (flags & SDL_WINDOW_FULLSCREEN) != 0)) {
+ 		return(false);
+-	else
+-		return(true);
++	}
++	/* the old frame is left alone: switchmode() frees it */
++	if ((screen = create8(640, 400, NULL, 0)) == NULL)
++		return(false);
++	screendirty = true;
++	return(true);
+ }
+ 
+ void switchmode(void)
+@@ -113,7 +147,7 @@ void switchmode(void)
+ 	saved = addflag;
+ 
+ 	if(addflag == 0)
+-		addflag = SDL_FULLSCREEN;
++		addflag = SDL_WINDOW_FULLSCREEN;
+ 	else
+ 		addflag = 0;
+ 	if(setmode() == false) {
+@@ -125,11 +159,12 @@ void switchmode(void)
+ 		}
+ 	}
+ 
+-	SDL_SetColors(screen, tmp->format->palette->colors, 0, \
+-		tmp->format->palette->ncolors);
++	SDL_SetPaletteColors(SDL_GetSurfacePalette(screen),
++		SDL_GetSurfacePalette(tmp)->colors, 0,
++		SDL_GetSurfacePalette(tmp)->ncolors);
+ 	vgaputi(0, 0, (uint8_t *)&tmp, 80, 200);
+-	SDL_FreeSurface(tmp);
+-	SDL_FreeSurface(oldscreen);
++	SDL_DestroySurface(tmp);
++	SDL_DestroySurface(oldscreen);
+ }
+ 
+ 
+@@ -137,22 +172,22 @@ void vgainit(void)
+ {
+ 	SDL_Surface *tmp = NULL;
+ 	
+-	tmp = SDL_CreateRGBSurfaceFrom(Icon, 64, 64, 8, 64, 0, 0, 0, 0);
+-	SDL_SetColorKey(tmp, SDL_SRCCOLORKEY, 247); 			
++	tmp = create8(64, 64, Icon, 64);
++	SDL_SetSurfaceColorKey(tmp, true, 247);
++	SDL_SetPaletteColors(SDL_GetSurfacePalette(tmp), IconPalette, 0,
++		SDL_GetSurfacePalette(tmp)->ncolors);
+ 
+-	tmp->format->palette->colors = IconPalette;
+-	
+-	if ( SDL_Init(SDL_INIT_VIDEO) < 0 ) {
++	if ( !SDL_Init(SDL_INIT_VIDEO) ) {
+ 		fprintf(stderr, "Couldn't initialize SDL: %s\n", SDL_GetError());
+ 		exit(1);
+ 	}
+-	SDL_WM_SetCaption("D I G G E R", NULL);
+-	SDL_WM_SetIcon(tmp, NULL);
+ 	if(setmode() == false) {
+ 		fprintf(stderr, "Couldn't set 640x480x8 video mode: %s\n", SDL_GetError());
+ 		exit(1);
+         }
+-	SDL_ShowCursor(0);
++	SDL_SetWindowTitle(window, "D I G G E R");
++	SDL_SetWindowIcon(window, tmp);
++	SDL_HideCursor();
+ }
+ 
+ void vgaclear(void)
+@@ -162,11 +197,12 @@ void vgaclear(void)
+ 	vgageti(0, 0, (uint8_t *)&tmp, 80, 200);
+ 	memset(tmp->pixels, 0x00, tmp->w*tmp->h);
+ 	vgaputi(0, 0, (uint8_t *)&tmp, 80, 200);
+-	SDL_FreeSurface(tmp);
++	SDL_DestroySurface(tmp);
+ }
+ void setpal(SDL_Color *pal)
+ {
+-	SDL_SetColors(screen, pal, 0, 16);
++	SDL_SetPaletteColors(SDL_GetSurfacePalette(screen), pal, 0, 16);
++	screendirty = true;
+ }
+ 	
+ void vgainten(int16_t inten)
+@@ -186,21 +222,32 @@ void vgapal(int16_t pal)
+ void doscreenupdate(void)
+ {
+ 	struct PendNode *p;
++	SDL_Surface *winsurf;
+ 
++	if (pendnum == 0 && !screendirty)
++		return;
++	/* the whole 640x400 frame is re-blitted below, so the pending
++	   rectangles only tell us that something changed */
+ 	for(p=First;p!=NULL;)
+ 	{
+-		SDL_UpdateRect(screen,p->rect.x,p->rect.y,p->rect.w,p->rect.h);
+ 		First = p->nextnode;
+ 		free(p);
+ 		p = First;
+ 	}
+ 	pendnum = 0;
++
++	if (window == NULL || screen == NULL)
++		return;
++	if ((winsurf = SDL_GetWindowSurface(window)) == NULL)
++		return;
++	SDL_BlitSurface(screen, NULL, winsurf, NULL);
++	SDL_UpdateWindowSurface(window);
++	screendirty = false;
+ }
+ 
+ void vgaputi(int16_t x, int16_t y, uint8_t *p, int16_t w, int16_t h)
+ {
+ 	SDL_Surface *tmp;
+-	SDL_Palette *reserv;
+ 	struct PendNode *newn, *ptr;
+ 
+ 	newn = malloc(sizeof (struct PendNode));
+@@ -211,10 +258,10 @@ void vgaputi(int16_t x, int16_t y, uint8_t *p, int16_t w, int16_t h)
+ 	newn->rect.h = virt2scrh(h);
+ 
+ 	memcpy(&tmp, p, (sizeof (SDL_Surface *)));
+-	reserv = tmp->format->palette;
+-	tmp->format->palette = screen->format->palette;
++	/* every 8-bit surface already carries a copy of the screen palette
++	   (ch2bmap(), vgageti()), so the palette juggling SDL 1.2 needed
++	   before this blit is gone */
+ 	SDL_BlitSurface(tmp, NULL, screen, &newn->rect);
+-	tmp->format->palette = reserv;
+ /* 
+  * Following piece of code comparing already pending updates with current with
+  * main goal to prevent redrawing overlapping rectangles several times.
+@@ -258,15 +305,17 @@ void vgageti(int16_t x, int16_t y, uint8_t *p, int16_t w, int16_t h)
+ 	
+ 	memcpy(&tmp, p, (sizeof (SDL_Surface *)));
+ 	if (tmp != NULL)
+-		SDL_FreeSurface(tmp); /* Destroy previously allocated bitmap */
++		SDL_DestroySurface(tmp); /* Destroy previously allocated bitmap */
+ 
+ 	src.x = virt2scrx(x);
+ 	src.y = virt2scry(y);
+ 	src.w = virt2scrw(w*4);
+ 	src.h = virt2scrh(h);
+ 
+-	tmp = SDL_CreateRGBSurface(SDL_SWSURFACE, src.w, src.h, 8, 0, 0, 0, 0);
+-	SDL_SetColors(tmp, screen->format->palette->colors, 0, screen->format->palette->ncolors);	
++	tmp = create8(src.w, src.h, NULL, 0);
++	SDL_SetPaletteColors(SDL_GetSurfacePalette(tmp),
++		SDL_GetSurfacePalette(screen)->colors, 0,
++		SDL_GetSurfacePalette(screen)->ncolors);
+ 	SDL_BlitSurface(screen, &src, tmp, NULL);
+ 	memcpy(p, &tmp, (sizeof (SDL_Surface *)));
+ }
+@@ -289,7 +338,7 @@ int16_t vgagetpix(int16_t x, int16_t y)
+ 			if (pixels[i++])
+ 				rval |= 0x80 >> xi;
+ 
+-	SDL_FreeSurface(tmp);
++	SDL_DestroySurface(tmp);
+ 
+ 	return(rval & 0xee);
+ }
+@@ -318,9 +367,9 @@ void vgaputim(int16_t x, int16_t y, int16_t ch, int16_t w, int16_t h)
+ 	vgaputi(x, y, (uint8_t *)&scr, w, h);
+ 	tmp->pixels = NULL;   /* We should NULL'ify these ppointers, or the VGLBitmapDestroy */
+ 	mask->pixels = NULL;  /* will shoot itself in the foot by trying to dellocate statically */
+-	SDL_FreeSurface(tmp);/* allocated arrays */
+-	SDL_FreeSurface(mask);
+-	SDL_FreeSurface(scr);
++	SDL_DestroySurface(tmp);/* allocated arrays */
++	SDL_DestroySurface(mask);
++	SDL_DestroySurface(scr);
+ }
+ 
+ void vgawrite(int16_t x, int16_t y, int16_t ch, int16_t c)
+@@ -363,7 +412,7 @@ void vgawrite(int16_t x, int16_t y, int16_t ch, int16_t c)
+ 	}
+ 	tmp->pixels = copy;
+ 	vgaputi(x, y, (uint8_t *)&tmp, w, h);
+-	SDL_FreeSurface(tmp);
++	SDL_DestroySurface(tmp);
+ }
+ 
+ void vgatitle(void)
+@@ -373,7 +422,7 @@ void vgatitle(void)
+ 	vgageti(0, 0, (uint8_t *)&tmp, 80, 200);
+ 	gettitle(tmp->pixels);
+ 	vgaputi(0, 0, (uint8_t *)&tmp, 80, 200);
+-	SDL_FreeSurface(tmp);
++	SDL_DestroySurface(tmp);
+ }
+ 
+ void gretrace(void)
+diff --git a/sound.c b/sound.c
+index 2cbc835..35f6e02 100644
+--- a/sound.c
++++ b/sound.c
+@@ -11,7 +11,7 @@
+ #endif
+ 
+ #if defined _SDL || defined _SDL_SOUND
+-#include <SDL.h>
++#include <SDL3/SDL.h>
+ #include "sdl_snd.h"
+ #endif
+ 
+@@ -804,7 +804,7 @@ void soundpause(void)
+ #ifdef _WINDOWS
+   pause_windows_sound_playback();
+ #elif defined _SDL || defined _SDL_SOUND
+-  SDL_PauseAudio(1);
++  pauseaudio(1);
+ #endif
+ }
+ 
+@@ -814,7 +814,7 @@ void soundpauseoff(void)
+ #ifdef _WINDOWS
+   resume_windows_sound_playback();
+ #elif defined _SDL || defined _SDL_SOUND
+-  SDL_PauseAudio(0);
++  pauseaudio(0);
+ #endif
+ }
+ 

@@ -1,0 +1,80 @@
+# PORTING-NOTES — digger on V\OS
+
+Upstream: https://github.com/davecahill/digger, commit
+3ecdf7167e2bca4f28388374557231b89287d79b (2012-04-15).
+
+## What the port had to change
+
+**Build system.** Upstream's `Makefile` defaults to `ARCH = "JS"` and sets
+`CC = ~/Code/emscripten/emcc`; the `LINUX`/`FREEBSD` branches shell out to
+`sdl-config`. Neither exists here, and the `vos_makefile_engine` debhelper
+class only claims a makefile that mentions `makefile-engine` and that
+defines `NAME` (it installs `obj/$(NAME)`). Patch 0001 converts the makefile
+to a Makefile-Engine project: `NAME = digger`, `SRCS` = the 20 C files the
+`LINUX` branch built (including `fbsd_sup.c` for `strupr()`), `LIBS = be
+SDL3 z`, `DEFINES = _SDL`. `DEVEL_DIRECTORY`, `MIMESET` and `OBJ_DIR` stay
+on the make command line, supplied by the class — the makefile is never
+patched for them.
+
+**SDL 1.2 -> SDL 3.** V\OS ships SDL 3 only: the `stable-nightly` apt pool
+contains `libsdl3*` and nothing else SDL-shaped (`sdl2-compat` is
+`skip-trixie`, and there is no SDL 1.2 package at all), so the front end
+had to move rather than link against a compatibility library. Patch 0002:
+
+* `#include <SDL.h>` -> `#include <SDL3/SDL.h>` (SDL 3 installs under
+  `SDL3/`, there is no top-level `SDL.h`).
+* Video: `SDL_SetVideoMode(640, 400, 8, ...)` is gone. The game now keeps
+  its 8-bit frame buffer in a plain `SDL_CreateSurface(...,
+  SDL_PIXELFORMAT_INDEX8)` and `doscreenupdate()` blits it into
+  `SDL_GetWindowSurface()` and calls `SDL_UpdateWindowSurface()`. The
+  V\OS SDL video backend implements `CreateWindowFramebuffer` /
+  `UpdateWindowFramebuffer`, which is what `SDL_GetWindowSurface()`
+  needs. The pending-rectangle list is kept but now only marks the frame
+  dirty; a palette change marks it dirty too, because in SDL 3 a palette
+  is not a hardware register the way it was under `SDL_SetVideoMode`.
+* Palettes: SDL 3's `SDL_Surface` has no `format->palette` member and
+  `SDL_CreateSurface()` does not allocate a palette for an indexed
+  surface, so `create8()` calls `SDL_CreateSurfacePalette()` and every
+  `SDL_SetColors()` becomes `SDL_SetPaletteColors(SDL_GetSurfacePalette()
+  ...)`. The palette pointer juggle in `vgaputi()` is gone: each 8-bit
+  surface already carries a copy of the screen palette.
+* Events: `SDL_SetEventFilter()` takes a userdata argument and the
+  callback returns `bool`; `SDL_KEYDOWN`/`SDL_QUIT` became
+  `SDL_EVENT_KEY_DOWN`/`SDL_EVENT_QUIT`; `event->key.keysym.{sym,mod}`
+  became `event->key.{key,mod}`; `SDL_EventState()` no longer exists, so
+  the three mouse-event disables moved into the filter (return `false`).
+* Keyboard state: `SDL_GetKeyboardState()` is indexed by scancode, while
+  `keycodes[][]` holds `SDLK_*` values whose range runs far past the end
+  of that array, so `GetAsyncKeyState()` maps through
+  `SDL_GetScancodeFromKey()` first. Without that the game would read out
+  of bounds on every key poll.
+* Audio: `SDL_AudioSpec` lost `callback`/`samples`/`userdata`.
+  `setsounddevice()` opens `SDL_OpenAudioDeviceStream()` with a
+  `SDL_AudioStreamCallback` that fills the sample buffer and calls
+  `SDL_PutAudioStreamData()`, and resumes the device (SDL 3 starts it
+  paused). `SDL_PauseAudio()` in `sound.c` goes through the new
+  `pauseaudio()` in `sdl_snd.c`.
+* `SDLK_s/w/a/z/t` -> `SDLK_S/W/A/Z/T` (SDL 3 dropped the lower-case
+  spellings).
+
+## Gaps and things not verified
+
+* **Build only.** Nothing here was run: V\OS binaries need `/dev/nexus`,
+  which this container does not have, and the brief asks for no runtime
+  checks. `check`, the `.deb` build and `ldd -r` were run; the game was
+  not launched, so the SDL 3 video and audio paths are compiled and
+  linked but unexercised.
+* **No legacy kernel, no Media Kit, no networking.** Digger uses none of
+  them — it is plain C over SDL plus zlib — so the expected V\OS gaps
+  (legacy kernel calls, Media Kit -> media2, sockets) do not arise.
+* `PATH_MAX` is redefined by `def.h` on Linux (`#define PATH_MAX 1024`
+  after `limits.h` already defined 4096). Pre-existing upstream, a
+  warning only, left alone.
+* The window is created at 640x400 and the frame buffer is blitted into
+  the window surface at 1:1; if the V\OS window surface ever comes back
+  at a different size the image would need scaling. Not verified.
+* `switchmode()` (Alt+Enter fullscreen) recreates the 8-bit frame buffer
+  and keeps the old one alive for its caller to free, which is what
+  upstream expected from `SDL_SetVideoMode()`; SDL 1.2 actually freed the
+  old screen itself, so upstream had a latent double free here that this
+  port removes rather than reproduces.

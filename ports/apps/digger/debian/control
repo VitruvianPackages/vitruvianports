@@ -1,0 +1,21 @@
+Source: digger
+Section: games
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libsdl3-dev, zlib1g-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/davecahill/digger
+
+Package: digger
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: classic Digger arcade game
+ Digger is the 1983 Windmill Software arcade game: dig tunnels, collect
+ gold and gems, dodge the monsters and the bags, and turn the tables with
+ a fireball. This is Digger Remastered, the SDL remake, packaged for
+ V\OS.
+ .
+ It runs at 640x400 with the original 16-colour VGA palette and keeps the
+ original keyboard controls: arrows and F1 for player one, W/A/S/Z and
+ Tab for player two.
