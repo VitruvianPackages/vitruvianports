@@ -1,0 +1,3 @@
+# Changing this file gives every port a new vos revision, so all are rebuilt
+# and published (e.g. after a libbe or libroot ABI change).
+2026-12-25 libbe and libroot ABI
