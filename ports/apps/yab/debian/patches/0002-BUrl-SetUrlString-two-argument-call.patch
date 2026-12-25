@@ -1,0 +1,23 @@
+Description: call BUrl::SetUrlString with its encode argument
+ V\OS's Url.h keeps a deprecated private void SetUrlString(const BString&)
+ next to the public BUrl& SetUrlString(const BString&, bool = true); the
+ two tie on any single-argument call and access is only checked after
+ overload resolution, so url.SetUrlString(filename) no longer compiles.
+ Passing the encode argument selects the public overload. Temporary until
+ headers/os/support/Url.h:100 drops the deprecated overload (VOS-BUGS).
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: vendor, V\OS packaging
+Last-Update: 2026-11-28
+
+--- a/src/YabInterface.cpp
++++ b/src/YabInterface.cpp
+@@ -9087,7 +9087,7 @@ int YabInterface::MediaSound(const char* filename) //Implementation MediaSound L
+ 	int finished;
+ 	if (get_ref_for_path(filename, &ref) != B_OK)
+ 	{
+-		url.SetUrlString(filename);
++		url.SetUrlString(filename, true);
+ 		if (url.IsValid())
+ 		{
+ 			playFile = new BMediaFile(url);

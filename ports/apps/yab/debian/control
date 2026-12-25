@@ -1,0 +1,20 @@
+Source: yab
+Section: devel
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, flex, bison
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/bbjimmy/YAB
+
+Package: yab
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: yet another BASIC interpreter with V\OS API bindings
+ Yab (yet another Basic) is a BASIC interpreter whose standard library
+ wraps the V\OS APIs: windows, views and controls, the Tracker,
+ translation and media.  Scripts can be run interpreted or bound into a
+ standalone executable.
+ .
+ This package ships the interpreter and libyab1.so, the runtime library
+ the yab BuildFactory links standalone programs against.

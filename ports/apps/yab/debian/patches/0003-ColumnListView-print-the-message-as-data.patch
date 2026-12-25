@@ -1,0 +1,21 @@
+Description: pass the diagnostic to printf as data, not as a format string
+ Debian's -Werror=format-security rejects printf(dbmessage.String()):
+ the BString holds a user-facing message assembled at run time, so it
+ must not be interpreted as a format string. The message has no
+ conversions to expand, so "%s" is the whole fix.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-11-28
+
+--- a/src/column/ColumnListView.cpp
++++ b/src/column/ColumnListView.cpp
+@@ -596,7 +596,7 @@ BColumn* BColumnListView::ColumnForField(const BField* field,
+ 		BString dbmessage("\n\n\tThe parent BColumnListView does not have "
+ 		                  "\n\ta BColumn at the logical field index ");
+ 		dbmessage << logicalFieldIndex << ".\n\n";
+-		printf(dbmessage.String());
++		printf("%s", dbmessage.String());
+ 	} else {
+ 		if (!col->AcceptsField(field)) {
+ 			BString dbmessage("\n\n\tThe BColumn of type ");

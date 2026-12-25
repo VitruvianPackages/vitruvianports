@@ -1,0 +1,9 @@
+#!/usr/bin/make -f
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine --sourcedirectory=src
+
+# the engine installs obj/$(NAME); the runtime library that the yab
+# BuildFactory links standalone programs against is ours to place.
+override_dh_auto_install:
+	dh_auto_install
+	install -m 0755 -D src/obj/libyab1.so debian/yab/usr/lib/libyab1.so
