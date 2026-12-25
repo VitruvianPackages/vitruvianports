@@ -1,0 +1,177 @@
+From: VitruvianOS Packagers <maintainers@v-os.dev>
+Subject: run the gyp actions with python3 and use the V\OS include list
+Forwarded: not-needed
+Origin: V\OS
+Last-Update: 2026-12-04
+Description: Debian trixie has no /usr/bin/python, so every gyp action
+ has to call python3 (the HaikuPorts recipe patches the same lines). The
+ V\OS system include list lives in /etc/vos.specs, which the
+ makefile-engine reads into CFLAGS; gyp has no makefile to piggyback on,
+ so common.gypi reads it here instead and force-includes
+ LinuxBuildCompatibility.h the way every V\OS build does. gen_pre.py
+ also has to decode the preprocessor output before joining it (Python 3
+ bytes vs str), as the HaikuPorts recipe does.
+
+diff --git a/platform/haiku/src/gyp/common.gypi b/platform/haiku/src/gyp/common.gypi
+index c015ae4..2045f62 100644
+--- a/platform/haiku/src/gyp/common.gypi
++++ b/platform/haiku/src/gyp/common.gypi
+@@ -18,6 +18,11 @@
+         'cflags': [
+           '-fPIC',
+           '-fno-exceptions',
++          # V\OS: the system include list, read the way the makefile-engine
++          # reads it (CFLAGS += `cat /etc/vos.specs`).
++          '<!@(cat "${VOS_SPECS:-/etc/vos.specs}")',
++          '-include',
++          'LinuxBuildCompatibility.h',
+         ],
+         'cflags_cc': [
+           '-std=c++11',
+diff --git a/platform/haiku/src/method/method.gyp b/platform/haiku/src/method/method.gyp
+index 3d502b5..a7436c8 100644
+--- a/platform/haiku/src/method/method.gyp
++++ b/platform/haiku/src/method/method.gyp
+@@ -29,7 +29,7 @@
+             '<(out_dir)/aquaskk',
+           ],
+           'action': [
+-            'python', '../tools/xres.py',
++            'python3', '../tools/xres.py',
+             '--outpath', '<@(_outputs)',
+             '--inputpath', '<@(_inputs)',
+             '--rsrc', '<(method_rsrc_path)',
+@@ -77,7 +77,7 @@
+                 '<(out_dir)/aquaskk_no_resource',
+               ],
+               'action': [
+-                'python', '../tools/compile.py',
++                'python3', '../tools/compile.py',
+                 '--compiler', '/bin/g++',
+                 '--inputpath', '<@(_inputs)',
+                 '--outpath', '<@(_outputs)',
+@@ -212,7 +212,7 @@
+             '<(method_rsrc_path)',
+           ],
+           'action': [
+-            'python', '../tools/rc.py',
++            'python3', '../tools/rc.py',
+             '--outpath', '<@(_outputs)',
+             '<@(_inputs)',
+           ],
+@@ -249,7 +249,7 @@
+             '<(engine_dir)/utility',
+           ],
+           'action': [
+-            'python', '../tools/gen_pre.py',
++            'python3', '../tools/gen_pre.py',
+             '--parser', 'gcc',
+             '--outpath', '<@(_outputs)',
+             '--includes', '<@(_inc)',
+@@ -272,7 +272,7 @@
+             '<(out_dir)/<@(app_mime_sig)',
+           ],
+           'action': [
+-            'python', '../tools/gen_catalogs.py',
++            'python3', '../tools/gen_catalogs.py',
+             '--sig', '<@(app_mime_sig)',
+             '--outpath', '<@(_outputs)',
+             '--inputpath', '<@(_inputs)',
+@@ -296,7 +296,7 @@
+             './locales/en.catkeys',
+           ],
+           'action': [
+-            'python', '../tools/gen_catkeys.py',
++            'python3', '../tools/gen_catkeys.py',
+             '--sig', '<@(app_mime_sig)',
+             '--outpath', '<@(_outputs)',
+             '--inputpath', '<@(_inputs)',
+@@ -325,7 +325,7 @@
+                 '<(out_dir)/aquaskk_task',
+               ],
+               'action': [
+-                'python', '../tools/xres.py',
++                'python3', '../tools/xres.py',
+                 '--outpath', '<@(_outputs)',
+                 '--inputpath', '<@(_inputs)',
+                 '--rsrc', '<(gen_out_dir)/Task.rsrc',
+@@ -369,7 +369,7 @@
+                 '<(gen_out_dir)/Task.rsrc',
+               ],
+               'action': [
+-                'python', '../tools/rc.py',
++                'python3', '../tools/rc.py',
+                 '--outpath', '<@(_outputs)',
+                 '<@(_inputs)',
+               ],
+diff --git a/platform/haiku/src/preference/preference.gyp b/platform/haiku/src/preference/preference.gyp
+index 04000a2..b52c5ae 100644
+--- a/platform/haiku/src/preference/preference.gyp
++++ b/platform/haiku/src/preference/preference.gyp
+@@ -29,7 +29,7 @@
+             '<(out_dir)/aquaskk_preference',
+           ],
+           'action': [
+-            'python', '../tools/xres.py',
++            'python3', '../tools/xres.py',
+             '--outpath', '<@(_outputs)',
+             '--inputpath', '<@(_inputs)',
+             '--rsrc', '<(preference_rsrc_path)',
+@@ -101,7 +101,7 @@
+             '<(out_dir)/version.h',
+           ],
+           'action': [
+-            'python', '../tools/gen_version.py',
++            'python3', '../tools/gen_version.py',
+             '--outpath', '<@(_outputs)',
+             '--inputpath', '<@(_inputs)',
+           ],
+@@ -121,7 +121,7 @@
+             '<(preference_rsrc_path)',
+           ],
+           'action': [
+-            'python', '../tools/rc.py',
++            'python3', '../tools/rc.py',
+             '--outpath', '<@(_outputs)',
+             '<@(_inputs)',
+           ],
+@@ -168,7 +168,7 @@
+             '/boot/system/develop/headers/private/interface',
+           ],
+           'action': [
+-            'python', '../tools/gen_pre.py',
++            'python3', '../tools/gen_pre.py',
+             '--parser', 'gcc',
+             '--outpath', '<@(_outputs)',
+             '--includes', '<@(_inc)',
+@@ -191,7 +191,7 @@
+             '<(out_dir)/<@(app_mime_sig)',
+           ],
+           'action': [
+-            'python', '../tools/gen_catalogs.py',
++            'python3', '../tools/gen_catalogs.py',
+             '--sig', '<@(app_mime_sig)',
+             '--outpath', '<@(_outputs)',
+             '--inputpath', '<@(_inputs)',
+@@ -215,7 +215,7 @@
+             './locales/en.catkeys',
+           ],
+           'action': [
+-            'python', '../tools/gen_catkeys.py',
++            'python3', '../tools/gen_catkeys.py',
+             '--sig', '<@(app_mime_sig)',
+             '--outpath', '<@(_outputs)',
+             '--inputpath', '<@(_inputs)',
+diff --git a/platform/haiku/src/tools/gen_pre.py b/platform/haiku/src/tools/gen_pre.py
+index 5068b3b..a532dfa 100644
+--- a/platform/haiku/src/tools/gen_pre.py
++++ b/platform/haiku/src/tools/gen_pre.py
+@@ -13,7 +13,7 @@ def gen_pre(parser, includes, outpath, input_paths):
+     args.extend(input_paths)
+     p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+     if p.poll() is None:
+-        out = p.stdout.read()
++        out = p.stdout.read().decode('utf-8')
+         data.extend([line for line in out.split("\n") 
+                         if not line.startswith("#")])
+     else:

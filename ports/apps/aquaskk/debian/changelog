@@ -1,0 +1,6 @@
+aquaskk (0.0+git20190216-1) unstable; urgency=medium
+
+  * Initial package. Pinned to upstream tag 4.7.0.2 (the version the
+    HaikuPorts recipe builds).
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Fri, 04 Dec 2026 12:00:00 +0000

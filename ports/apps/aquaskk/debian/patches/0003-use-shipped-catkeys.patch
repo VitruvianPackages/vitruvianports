@@ -1,0 +1,78 @@
+From: VitruvianOS Packagers <maintainers@v-os.dev>
+Subject: use the shipped .catkeys instead of regenerating them
+Forwarded: not-needed
+Origin: V\OS
+Last-Update: 2026-12-04
+Description: regenerating locales/*.catkeys shells out to collectcatkeys,
+ which no V\OS package ships (the tool exists in the source tree under
+ src/tools/locale but is not installed anywhere). The upstream tarball
+ already carries the .catkeys for both signatures and the catalogs action
+ only reads them as inputs, so the generator target is dropped;
+ linkcatkeys, which the vos package does ship, still compiles them into
+ .catalog files.
+
+--- a/platform/haiku/src/method/method.gyp
++++ b/platform/haiku/src/method/method.gyp
+@@ -279,30 +279,6 @@
+         },
+       ],
+     },
+-    {
+-      'target_name': 'catkeys',
+-      'type': 'none',
+-      'dependencies': [
+-        'method_pre',
+-      ],
+-      'actions': [
+-        {
+-          'action_name': 'generate_catkeys',
+-          'inputs': [
+-            '<(method_pre_path)',
+-          ],
+-          'outputs': [
+-            './locales/en.catkeys',
+-          ],
+-          'action': [
+-            'python3', '../tools/gen_catkeys.py',
+-            '--sig', '<@(app_mime_sig)',
+-            '--outpath', '<@(_outputs)',
+-            '--inputpath', '<@(_inputs)',
+-          ],
+-        },
+-      ],
+-    },
+   ],
+   'conditions': [
+     ['arch=="x86_gcc2"', {
+--- a/platform/haiku/src/preference/preference.gyp
++++ b/platform/haiku/src/preference/preference.gyp
+@@ -199,29 +199,5 @@
+         },
+       ],
+     },
+-    {
+-      'target_name': 'catkeys',
+-      'type': 'none',
+-      'dependencies': [
+-        'preference_pre',
+-      ],
+-      'actions': [
+-        {
+-          'action_name': 'generate_catkeys',
+-          'inputs': [
+-            '<(preference_pre_path)',
+-          ],
+-          'outputs': [
+-            './locales/en.catkeys',
+-          ],
+-          'action': [
+-            'python3', '../tools/gen_catkeys.py',
+-            '--sig', '<@(app_mime_sig)',
+-            '--outpath', '<@(_outputs)',
+-            '--inputpath', '<@(_inputs)',
+-          ],
+-        },
+-      ],
+-    },
+   ],
+ }

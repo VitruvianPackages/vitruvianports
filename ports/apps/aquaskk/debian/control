@@ -1,0 +1,21 @@
+Source: aquaskk
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, gyp, ninja-build, python3
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/codefirst/aquaskk
+
+Package: aquaskk
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: SKK Japanese input method without morphological analysis
+ AquaSKK is an implementation of SKK (Simple Kana to Kanji conversion): it
+ converts typed kana to kanji as you type, without any morphological
+ analysis, and can talk to an skkserv dictionary server.
+ .
+ The package ships the input server method add-on, a preference
+ application, the kana/act rules, the dictionary set and the mode icons.
+ On V\OS the method installs to /system/add-ons/input_server/methods and
+ reads its configuration from /system/data/aquaskk.

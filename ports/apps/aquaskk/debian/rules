@@ -1,0 +1,53 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine
+
+# Upstream has no Makefile and no CMake: the Haiku platform builds with
+# gyp + ninja out of platform/haiku/src (the same flow the HaikuPorts
+# recipe runs).  The vos addon still owns attributes, the Deskbar menu,
+# strip and shlibdeps; only the three auto steps are steered by hand.
+GYPDIR = platform/haiku/src
+OUT = $(GYPDIR)/out_haiku/Release
+
+override_dh_auto_configure:
+	cd $(GYPDIR) && python3 build.py gyp --platform=Haiku --arch=$(DEB_HOST_ARCH)
+
+# build.py ignores the target list it is given and builds every target in
+# out_haiku/Release, which pulls in upstream's unit tests (they need a
+# gtest the build root does not ship) and the catkeys regeneration (it
+# needs collectcatkeys).  Drive ninja with the four targets we install.
+override_dh_auto_build:
+	ninja -C $(OUT) libaquaskk.so aquaskk_preference \
+		x-vnd.AquaSKK-InputMethod x-vnd.AquaSKK-Preference
+
+override_dh_auto_install:
+	install -D -m0755 $(OUT)/libaquaskk.so \
+		debian/aquaskk/system/add-ons/input_server/methods/libaquaskk.so
+	install -D -m0755 $(OUT)/aquaskk_preference \
+		debian/aquaskk/system/apps/aquaskk_preference
+	install -d debian/aquaskk/system/data/aquaskk/icons \
+		debian/aquaskk/system/data/locale/catalogs/x-vnd.AquaSKK-InputMethod \
+		debian/aquaskk/system/data/locale/catalogs/x-vnd.AquaSKK-Preference
+	install -m0644 data/config/act.conf data/config/act.rule \
+		data/config/azik.rule data/config/azik_us.rule \
+		data/config/comma.rule data/config/kana-rule.conf \
+		data/config/old-kana.rule data/config/period.rule \
+		data/config/yakumono-ippai.rule \
+		platform/haiku/data/config/DictionarySet.json \
+		platform/haiku/data/config/UserDefaults.json \
+		platform/haiku/data/config/azik.conf \
+		platform/haiku/data/config/keymap.conf \
+		platform/haiku/data/config/sub-rule.json \
+		debian/aquaskk/system/data/aquaskk/
+	install -m0644 platform/haiku/src/preference/dict_downloader.py \
+		debian/aquaskk/system/data/aquaskk/
+	install -m0644 data/icons/AquaSKK-Ascii.png \
+		data/icons/AquaSKK-Hirakana.png data/icons/AquaSKK-Jisx0201Kana.png \
+		data/icons/AquaSKK-Jisx0208Latin.png data/icons/AquaSKK-Katakana.png \
+		debian/aquaskk/system/data/aquaskk/icons/
+	install -m0644 $(OUT)/x-vnd.AquaSKK-InputMethod/*.catalog \
+		debian/aquaskk/system/data/locale/catalogs/x-vnd.AquaSKK-InputMethod/
+	install -m0644 $(OUT)/x-vnd.AquaSKK-Preference/*.catalog \
+		debian/aquaskk/system/data/locale/catalogs/x-vnd.AquaSKK-Preference/

@@ -1,0 +1,50 @@
+From: VitruvianOS Packagers <maintainers@v-os.dev>
+Subject: build the input method as a loadable module, not an executable
+Forwarded: not-needed
+Origin: V\OS
+Last-Update: 2026-12-04
+Description: aquaskk_no_resource only exports instantiate_input_method()
+ and has no main(), so as an executable it cannot link at all (upstream
+ Haiku hits the same wall). gyp loadable_module is what an input server
+ add-on is: an object the server dlopens. The xres merge step follows the
+ loadable_module product name lib<prefix>.so.
+ .
+ The link line also drops /boot/system/servers/input_server: GNU ld
+ refuses an executable as a link input ("cannot use executable file as
+ input to a link"), unlike Haiku's linker. BInputServerMethod and
+ BInputServerFilter are implemented in that binary and it exports them
+ (ENABLE_EXPORTS), so the add-on picks them up from the running server
+ when it is dlopened.
+
+--- a/platform/haiku/src/method/method.gyp
++++ b/platform/haiku/src/method/method.gyp
+@@ -23,10 +23,10 @@
+         {
+           'action_name': 'merge_rsrc',
+           'inputs': [
+-            '<(out_dir)/aquaskk_no_resource',
++            '<(out_dir)/libaquaskk_no_resource.so',
+           ],
+           'outputs': [
+-            '<(out_dir)/aquaskk',
++            '<(out_dir)/libaquaskk.so',
+           ],
+           'action': [
+             'python3', '../tools/xres.py',
+@@ -40,7 +40,7 @@
+     },
+     {
+       'target_name': 'aquaskk_no_resource',
+-      'type': 'executable',
++      'type': 'loadable_module',
+       'conditions': [
+         ['arch!="x86_gcc2"', {
+           'dependencies': [
+@@ -56,7 +56,6 @@
+               '-ltranslation',
+               '-llocalestub',
+               '-lshared',
+-              '/boot/system/servers/input_server',
+             ],
+           },
+           'sources': [
