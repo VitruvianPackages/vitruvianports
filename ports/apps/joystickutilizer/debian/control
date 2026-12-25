@@ -1,0 +1,17 @@
+Source: joystickutilizer
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/JoystickUtilizer
+
+Package: joystickutilizer
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: configure joystick button and axis presets (GUI)
+ JoystickUtilizer records what each button and axis of a joystick does and
+ replays it as keyboard input, so a gamepad can drive applications that
+ only understand a keyboard. Presets are stored per device and can be
+ enabled, disabled and edited in a settings window.
