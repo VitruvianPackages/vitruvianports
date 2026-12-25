@@ -1,0 +1,23 @@
+Description: The SDL2 port's sound.cpp already includes <SDL2/SDL_mixer.h>, but the
+ header it shares with the rest of the game still includes
+ <SDL/SDL_mixer.h>. With SDL2 the SDL 1.2 headers are not installed, so
+ every file that pulls in sound.h fails to compile. Use the SDL2 include
+ path, the way sound.cpp already does.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: https://github.com/samhocevar/abuse
+Last-Update: 2026-12-02
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/src/sdl2port/sound.h
++++ b/src/sdl2port/sound.h
+@@ -12,7 +12,7 @@
+ #define __SOUND_H__
+ 
+ #if !defined __CELLOS_LV2__
+-#   include <SDL/SDL_mixer.h>
++#   include <SDL2/SDL_mixer.h>
+ #endif
+ 
+ /* options are passed via command line */

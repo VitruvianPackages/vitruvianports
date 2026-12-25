@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+%:
+	dh $@ --with autoreconf --with vos --buildsystem=autoconf
+
+# The game reads its assets from a fixed absolute path, not from $(datadir).
+override_dh_auto_configure:
+	dh_auto_configure -- --with-assetdir=/system/data/abuse
+
+# The game is a regular application and belongs in /system/apps, where the
+# dh-vos sequence links it into the Deskbar; abuse-tool stays a command
+# line tool in /usr/bin.
+override_dh_auto_install:
+	dh_auto_install --
+	install -d debian/abuse/system/apps
+	install -m 0755 debian/abuse/usr/bin/abuse debian/abuse/system/apps/abuse
+	rm -f debian/abuse/usr/bin/abuse

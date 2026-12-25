@@ -1,0 +1,34 @@
+Description: cache.h and loader2.h hardcode "sdlport/sound.h", so in an SDL2 build they
+ reach into the SDL 1.2 port directory and pick up its <SDL/SDL_mixer.h>
+ include. Point them at "sdl2port/sound.h" instead. Both headers are shared
+ by either port, and configure still selects the port directory, so the SDL
+ 1.2 build is left alone.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: https://github.com/samhocevar/abuse
+Last-Update: 2026-12-02
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/src/cache.h
++++ b/src/cache.h
+@@ -14,7 +14,7 @@
+ #include <stdlib.h>
+ 
+ #include "lisp/lisp.h"
+-#include "sdlport/sound.h"
++#include "sdl2port/sound.h"
+ 
+ #include "specs.h"
+ #include "items.h"
+--- a/src/loader2.h
++++ b/src/loader2.h
+@@ -12,7 +12,7 @@
+ #define __LOADER_HPP_
+ 
+ #include "lisp/lisp.h"
+-#include "sdlport/sound.h"
++#include "sdl2port/sound.h"
+ 
+ #include "jwindow.h"
+ class property_manager;

@@ -1,0 +1,19 @@
+Source: abuse
+Section: games
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, dh-autoreconf, pkgconf,
+ libsdl2-dev, libsdl2-mixer-dev, libgl-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: http://abuse.zoy.org
+
+Package: abuse
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: dark 2D side-scrolling platform game
+ Abuse is the 1995 Crack dot Com platform shooter: run and jump through
+ the levels, pick up weapons and destroy the mutant army. It ships the
+ original art, music, levels and the mission and deathmatch add-ons, and
+ is built on upstream's SDL2 port with OpenGL scaling, stereo sound and
+ game controller support.

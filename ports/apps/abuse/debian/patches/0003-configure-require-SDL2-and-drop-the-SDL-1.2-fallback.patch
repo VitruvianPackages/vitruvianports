@@ -1,0 +1,28 @@
+Description: AM_PATH_SDL is expanded by m4 at autoconf time even though its branch is
+ never taken once SDL2 is found, so sdl.m4 from libsdl1.2-dev would become
+ a build dependency of an SDL2-only build. Drop the SDL 1.2 fallback: this
+ port only ever builds src/sdl2port, SDL2_FOUND stays "yes", and the mixer
+ check and the Makefile selection downstream are unchanged.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: vendor
+Last-Update: 2026-12-02
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/configure.ac
++++ b/configure.ac
+@@ -57,13 +57,6 @@ SDLPORT_DIR=sdl2port
+ AM_PATH_SDL2($SDL2_VERSION, SDL2_FOUND="yes",
+     AC_MSG_ERROR([*** SDL2 version $SDL2_VERSION or above not found!]))
+ 
+-if test $SDL2_FOUND = "no"; then
+-  SDL_VERSION=1.1.6
+-  SDLPORT_DIR=sdlport
+-  AM_PATH_SDL($SDL_VERSION, :,
+-      AC_MSG_ERROR([*** SDL version $SDL_VERSION or above not found!]))
+-fi
+-
+ CFLAGS="$CFLAGS $SDL_CFLAGS"
+ LIBS="$LIBS $SDL_LIBS $X_LIBS"
+ AC_SUBST(SDLPORT_DIR)

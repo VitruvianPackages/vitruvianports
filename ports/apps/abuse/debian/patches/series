@@ -1,0 +1,3 @@
+0001-sound-include-the-SDL2-SDL_mixer-header.patch
+0002-include-sound-through-the-SDL2-port-directory.patch
+0003-configure-require-SDL2-and-drop-the-SDL-1.2-fallback.patch
