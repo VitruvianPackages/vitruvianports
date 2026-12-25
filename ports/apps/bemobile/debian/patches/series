@@ -1,0 +1,4 @@
+0001-build-the-in-tree-CLVColumn-source-with-the-rest-of-santa.patch
+0002-link-only-the-libraries-V-OS-ships.patch
+0003-rename-the-parameters-the-constructor-bodies-redeclare.patch
+0004-add-fpermissive-for-the-gcc-14-diagnostics.patch

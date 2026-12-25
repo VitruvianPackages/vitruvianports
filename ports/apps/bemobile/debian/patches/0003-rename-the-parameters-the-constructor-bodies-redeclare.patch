@@ -1,0 +1,155 @@
+Description: rename the parameters the constructor bodies redeclare
+ Modern g++ rejects a local declared in the outermost block of a function
+ when it shadows a parameter: "error: declaration of 'BRect r' shadows a
+ parameter". The gcc 2/4 on the legacy system accepted it. Nine view
+ constructors take a BRect r that is used only in the base-class initializer
+ and then declare a local BRect r from MyBounds()/Bounds(); rename the
+ parameter to frame and leave the body untouched. dialCalendar takes an
+ int32 msg used once (msgdc = msg) and later declares a BMessage *msg for
+ the calendar cells; rename the parameter to command.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-04
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+diff -ruN a/calview.cpp b/calview.cpp
+--- a/calview.cpp	2018-11-26 12:48:13.000000000 +0000
++++ b/calview.cpp	2026-12-04 12:51:13.474392978 +0000
+@@ -17,7 +17,7 @@
+ const uint32	CAEDIT		= 'CA01';
+ const uint32	CANEW		= 'CA02';
+ 
+-calView::calView(BRect r) : mobileView(r, "calView") {
++calView::calView(BRect frame) : mobileView(frame, "calView") {
+ 	caption->SetText(_("Calendar events"));
+ 
+ 	BFont font(be_plain_font);
+diff -ruN a/dialcalendar.cpp b/dialcalendar.cpp
+--- a/dialcalendar.cpp	2018-11-26 12:48:13.000000000 +0000
++++ b/dialcalendar.cpp	2026-12-04 12:51:13.474392978 +0000
+@@ -22,13 +22,13 @@
+ // XXX translation?
+ const char *shortweekdays[] = { "Su", "Mo", "Tu", "We", "Th", "Fr", "Sa", NULL };
+ 
+-dialCalendar::dialCalendar(const char *inidate, BTextControl *ptr, int32 msg, BHandler *hr) : BWindow(
++dialCalendar::dialCalendar(const char *inidate, BTextControl *ptr, int32 command, BHandler *hr) : BWindow(
+ 	BRect(100+20, 100+20, 295+20, 320+20+25),
+ 	NULL,
+ 	B_TITLED_WINDOW,
+ 	B_NOT_RESIZABLE ) {
+ 
+-	msgdc = msg;
++	msgdc = command;
+ 	dateField = ptr;
+ 	handler = hr;
+ 
+diff -ruN a/dialcalendar.h b/dialcalendar.h
+--- a/dialcalendar.h	2018-11-26 12:48:13.000000000 +0000
++++ b/dialcalendar.h	2026-12-04 12:51:13.474392978 +0000
+@@ -13,7 +13,7 @@
+ 
+ class dialCalendar : public BWindow {
+ 	public:
+-		dialCalendar(const char *inidate, BTextControl *ptr, int32 msg, BHandler *hr);
++		dialCalendar(const char *inidate, BTextControl *ptr, int32 command, BHandler *hr);
+ 		void MessageReceived(BMessage *Message);
+ 
+ 	private:
+diff -ruN a/mobileview.cpp b/mobileview.cpp
+--- a/mobileview.cpp	2018-11-26 12:48:13.000000000 +0000
++++ b/mobileview.cpp	2026-12-04 12:51:13.474392978 +0000
+@@ -9,7 +9,7 @@
+ 
+ #define CAPTION_SIZE 20.0
+ 
+-mobileView::mobileView(BRect r, const char *name, GSM *g = NULL) : BView(r, name, B_FOLLOW_ALL_SIDES, B_WILL_DRAW|B_PULSE_NEEDED) {
++mobileView::mobileView(BRect frame, const char *name, GSM *g = NULL) : BView(frame, name, B_FOLLOW_ALL_SIDES, B_WILL_DRAW|B_PULSE_NEEDED) {
+ 	// initialize data
+ 	SetDevice(g);
+ 	//
+diff -ruN a/pbbynameview.cpp b/pbbynameview.cpp
+--- a/pbbynameview.cpp	2018-11-26 12:48:13.000000000 +0000
++++ b/pbbynameview.cpp	2026-12-04 12:51:13.474392978 +0000
+@@ -35,7 +35,7 @@
+ const uint32	PBNEXPORTPPL = 'PBN5';
+ 
+ 
+-pbByNameView::pbByNameView(BRect r) : mobileView(r, "pbByNameView") {
++pbByNameView::pbByNameView(BRect frame) : mobileView(frame, "pbByNameView") {
+ 	caption->SetText(_("Phonebook by name"));
+ 
+ 	BFont font(be_plain_font);
+diff -ruN a/pbview.cpp b/pbview.cpp
+--- a/pbview.cpp	2018-11-26 12:48:13.000000000 +0000
++++ b/pbview.cpp	2026-12-04 12:51:13.474392978 +0000
+@@ -15,7 +15,7 @@
+ const uint32	PBREFRESH	= 'PB00';
+ const uint32	PBEXPORT	= 'PB01';
+ 
+-pbView::pbView(BRect r) : mobileView(r, "pbView") {
++pbView::pbView(BRect frame) : mobileView(frame, "pbView") {
+ 	caption->SetText(_("Phonebooks summary"));
+ 
+ 	BFont font(be_plain_font);
+diff -ruN a/phonelist.cpp b/phonelist.cpp
+--- a/phonelist.cpp	2018-11-26 12:48:13.000000000 +0000
++++ b/phonelist.cpp	2026-12-04 12:51:13.474392978 +0000
+@@ -20,7 +20,7 @@
+ const uint32	CREDIT			= 'CR05';
+ const uint32	CRNEW			= 'CR06';
+ 
+-phoneListView::phoneListView(BRect r, const char *slot, const char *name, GSM *g) : mobileView(r, name, g) {
++phoneListView::phoneListView(BRect frame, const char *slot, const char *name, GSM *g) : mobileView(frame, name, g) {
+ 
+ 	memSlot = slot;
+ 	editable = false;
+diff -ruN a/smsboxview.cpp b/smsboxview.cpp
+--- a/smsboxview.cpp	2018-11-26 12:48:13.000000000 +0000
++++ b/smsboxview.cpp	2026-12-04 12:51:13.474392978 +0000
+@@ -22,7 +22,7 @@
+ const uint32	SMSDIAL			= 'SB06';
+ const uint32	SMSNEW			= 'SB07';
+ 
+-smsBoxView::smsBoxView(BRect r, const char *slot) : mobileView(r, "smsBoxView") {
++smsBoxView::smsBoxView(BRect frame, const char *slot) : mobileView(frame, "smsBoxView") {
+ 
+ 	memSlot = slot;
+ 
+diff -ruN a/smsview.cpp b/smsview.cpp
+--- a/smsview.cpp	2018-11-26 12:48:13.000000000 +0000
++++ b/smsview.cpp	2026-12-04 12:51:13.474392978 +0000
+@@ -19,7 +19,7 @@
+ const uint32	SMSCBUTSET	= 'SB01';
+ const uint32	SMSEXPORTSLOT = 'SB02';
+ 
+-smsView::smsView(BRect r) : mobileView(r, "smsView") {
++smsView::smsView(BRect frame) : mobileView(frame, "smsView") {
+ 	caption->SetText(_("SMS summary"));
+ 
+ 	BFont font(be_plain_font);
+diff -ruN a/statusview.cpp b/statusview.cpp
+--- a/statusview.cpp	2018-11-26 12:48:13.000000000 +0000
++++ b/statusview.cpp	2026-12-04 12:51:13.474392978 +0000
+@@ -16,7 +16,7 @@
+ const uint32 MSG_BABUT	= 'M002';
+ const uint32 BUT_SETDATETIME = 'M003';
+ 
+-statusView::statusView(BRect r) : mobileView(r, "statusView") {
++statusView::statusView(BRect frame) : mobileView(frame, "statusView") {
+ 
+ 	// bitmap stuff
+ 	batOk = getIconFromResources("Img:Battery");
+diff -ruN a/workview.cpp b/workview.cpp
+--- a/workview.cpp	2018-11-26 12:48:13.000000000 +0000
++++ b/workview.cpp	2026-12-04 12:51:13.474392978 +0000
+@@ -23,7 +23,7 @@
+ const uint32 LIST_INV 	= 'WL00';
+ const uint32 LIST_SEL 	= 'WL01';
+ 
+-workView::workView(BRect r) : BView(r, "workView", B_FOLLOW_ALL_SIDES, B_WILL_DRAW) {
++workView::workView(BRect frame) : BView(frame, "workView", B_FOLLOW_ALL_SIDES, B_WILL_DRAW) {
+ 
+ 	// initialize data
+ 	gsm = NULL;

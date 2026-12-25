@@ -1,0 +1,23 @@
+Description: build the in-tree CLVColumn source with the rest of Santa's Tower
+ Upstream compiles the Santa's Tower ColumnListView sources that ship in the
+ tree but leaves out santa/ColumnListView/CLVColumn.cpp, taking it from the
+ libsanta package instead (HaikuPorts "lib:libsanta" in bemobile-0.9.recipe).
+ V\OS ships no libsanta, so the CLVColumn symbols the in-tree ColumnListView
+ code uses would be undefined; compile that one file with the rest.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-04
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/Makefile
++++ b/Makefile
+@@ -49,6 +49,7 @@
+ 	phonelist.cpp \
+ 	phonelistslotview.cpp \
+ 	santa/BetterScrollView/BetterScrollView.cpp \
++	santa/ColumnListView/CLVColumn.cpp \
+ 	santa/ColumnListView/CLVColumnLabelView.cpp \
+ 	santa/ColumnListView/CLVEasyItem.cpp \
+ 	santa/ColumnListView/CLVListItem.cpp \

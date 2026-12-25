@@ -1,0 +1,16 @@
+Source: bemobile
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/ytmytm/beos-bemobile
+
+Package: bemobile
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: manage contacts and messages stored on a mobile phone
+ BeMobile manages the contacts and messages stored on a mobile phone. It
+ was developed for the Motorola C550 and L6 models but should work with any
+ phone that speaks the AT command set.

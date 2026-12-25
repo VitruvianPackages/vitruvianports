@@ -1,0 +1,29 @@
+Description: add -fpermissive for the two gcc 14 diagnostics this code hits
+ g++ 14 turns two constructs the legacy toolchain accepted into errors:
+ repeating a default argument at the definition when the declaration already
+ carries it (gsm.cpp, dialeditpbook.cpp, dialnewsms.cpp, mobileview.cpp),
+ and casting the void* slots of BList::ItemAt() to int32
+ (santa/ColumnListView/CLVEasyItem.cpp). Those slots hold small column-type
+ flags and offsets, not pointers, so the cast loses nothing on amd64.
+ -fpermissive demotes both to warnings; without it nothing compiles. Same
+ treatment as ports/apps/ftppositive. The shadowing errors are fixed by the
+ previous patch; -fpermissive does not cover them.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-04
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+diff -ruN a/Makefile b/Makefile
+--- a/Makefile	2018-11-26 12:48:13.000000000 +0000
++++ b/Makefile	2026-12-04 12:51:32.358531195 +0000
+@@ -134,7 +134,7 @@
+ DEBUGGER := 
+ 
+ #	Specify any additional compiler flags to be used.
+-COMPILER_FLAGS = -Woverloaded-virtual -funsigned-bitfields -Wwrite-strings
++COMPILER_FLAGS = -Woverloaded-virtual -funsigned-bitfields -Wwrite-strings -fpermissive
+ 
+ #	Specify any additional linker flags to be used.
+ LINKER_FLAGS = 
