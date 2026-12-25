@@ -1,0 +1,20 @@
+Source: arpcommon
+Section: devel
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/arpcommon
+
+Package: arpcommon
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Angry Red Planet class libraries and the LayoutTest demo
+ ArpCommon is the Angry Red Planet class library set: ArpLayout (a
+ font-sensitive layout library), ArpTerminal (a terminal widget),
+ ArpCollections, ArpKernel, FFont and ArpNetwork, together with the
+ LayoutTest example application that exercises ArpLayout.
+ .
+ This package installs the LayoutTest demo application; the libraries
+ are built as static archives that the demo links against.

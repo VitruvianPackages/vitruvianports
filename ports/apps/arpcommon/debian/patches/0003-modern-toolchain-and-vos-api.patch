@@ -1,0 +1,951 @@
+Description: build with a modern toolchain and the V\OS API
+ 1998-era C++ that only compiled on the old compilers: qualified the
+ std containers/streams brought in by <vector>/<algorithm>/<iostream>,
+ dropped default arguments repeated in definitions, matched
+ long/ulong declarations to the LP64 definitions (BMessage::GetInfo
+ takes int32*), cast away the mcheck enum, made the entry_ref printer
+ use the V\OS device()/directory() accessors, and read the node monitor
+ message with FindRef("virtual:to directory") because V\OS messages
+ carry no integer device/directory fields.  Missing includes that used
+ to arrive transitively (View.h, Clipboard.h, ListView/StringItem.h,
+ vector) were added.  POSIX conversions: net/netdb.h and net/socket.h,
+ ENOERR -> 0, closesocket -> close, SO_NONBLOCK -> fcntl(O_NONBLOCK),
+ a uint32 read of h_addr, and ArpBaseLayout::SetLayout qualified against
+ Haiku's BView::SetLayout(BLayout*).
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/arpcommon
+Last-Update: 2026-12-04
+
+diff --git a/ArpHeader/ArpBuild.h b/ArpHeader/ArpBuild.h
+index 90c2d8e..0e6b237 100644
+--- a/ArpHeader/ArpBuild.h
++++ b/ArpHeader/ArpBuild.h
+@@ -40,7 +40,7 @@
+ #define _ARP_BUILD_H
+ 
+ #ifndef _BE_BUILD_H
+-#include <be/BeBuild.h>
++#include <BeBuild.h>
+ #endif
+ 
+ #if _STATIC_LINKING
+@@ -82,6 +82,15 @@
+ 
+ #endif /* _STATIC_LINKING */
+ 
++/*	Fallback: no architecture above defines the macros on a modern
++	x86_64 toolchain, but the forward declarations need them. */
++#ifndef _IMPEXP_ARPMIDI
++#define _IMPEXP_ARPMIDI
++#endif
++#ifndef _IMPEXP_ARPLAYOUT
++#define _IMPEXP_ARPLAYOUT
++#endif
++
+ 
+ #ifdef __cplusplus
+ 
+diff --git a/ArpHeader/ArpCollections/ArpPtrVector.h b/ArpHeader/ArpCollections/ArpPtrVector.h
+index 2c3208f..90230e7 100644
+--- a/ArpHeader/ArpCollections/ArpPtrVector.h
++++ b/ArpHeader/ArpCollections/ArpPtrVector.h
+@@ -47,8 +47,11 @@
+ #include <ArpCollections/ArpVectorI.h>
+ #endif
+ 
++#include <vector>
++using namespace std;
++
+ #ifndef _LIST_H
+-#include <be/support/List.h>
++#include <List.h>
+ #endif
+ 
+ #include <vector>
+diff --git a/ArpHeader/ArpCollections/ArpSTLVector.h b/ArpHeader/ArpCollections/ArpSTLVector.h
+index 8d623a1..841442c 100644
+--- a/ArpHeader/ArpCollections/ArpSTLVector.h
++++ b/ArpHeader/ArpCollections/ArpSTLVector.h
+@@ -47,6 +47,7 @@
+ #endif
+ 
+ #include <vector>
++using namespace std;
+ 
+ /*****************************************************************************
+  *
+diff --git a/ArpHeader/ArpKernel/ArpDebug.h b/ArpHeader/ArpKernel/ArpDebug.h
+index e1e9b0c..45698d6 100644
+--- a/ArpHeader/ArpKernel/ArpDebug.h
++++ b/ArpHeader/ArpKernel/ArpDebug.h
+@@ -120,13 +120,14 @@
+ 
+ #include <assert.h>
+ 
+-#include <be/support/Debug.h>
++#include <Debug.h>
+ 
+ #define RPTERR(ARGS)	_debugPrintf ARGS
+ 
+ #if defined(ArpDEBUG)
+ 
+-#include <iostream.h>
++#include <iostream>
++using namespace std;
+ 
+ #ifndef ARPKERNEL_ARPSTRING_H
+ #include <ArpKernel/ArpString.h>
+@@ -231,7 +232,8 @@ public:
+ #endif
+ 
+ #if defined(DEBUG) || defined(USE_STREAMS)
+-#include <iostream.h>
++#include <iostream>
++using namespace std;
+ 
+ #ifndef ARPKERNEL_ARPSTRING_H
+ #include <ArpKernel/ArpString.h>
+diff --git a/ArpHeader/ArpKernel/ArpString.h b/ArpHeader/ArpKernel/ArpString.h
+index a107878..38105ff 100644
+--- a/ArpHeader/ArpKernel/ArpString.h
++++ b/ArpHeader/ArpKernel/ArpString.h
+@@ -63,7 +63,7 @@
+ #endif
+ 
+ #ifndef __BSTRING__
+-#include <be/support/String.h>
++#include <String.h>
+ #endif
+ 
+ #include <SupportDefs.h>
+@@ -166,7 +166,7 @@ public:
+ 	ArpString operator + (const ArpString & add) const;
+ 	ArpString operator + (const ichar * add) const;
+ 	ArpString operator + (ichar add) const;
+-	ArpString operator + (long add) const;
++	ArpString operator + (int32 add) const;
+ 	
+ 	ArpString& operator = (const ArpString & clone);
+ 	ArpString& operator = (const ichar * clone);
+diff --git a/ArpSrc/ArpKernel/ArpConfigureFile.cpp b/ArpSrc/ArpKernel/ArpConfigureFile.cpp
+index e9212a8..8e840e8 100644
+--- a/ArpSrc/ArpKernel/ArpConfigureFile.cpp
++++ b/ArpSrc/ArpKernel/ArpConfigureFile.cpp
+@@ -12,7 +12,7 @@
+ */
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPCONFIGUREFILE_H
+@@ -36,19 +36,19 @@
+ #endif
+ 
+ #ifndef _DIRECTORY_H
+-#include <be/storage/Directory.h>
++#include <Directory.h>
+ #endif
+ 
+ #ifndef _FILE_H
+-#include <be/storage/File.h>
++#include <File.h>
+ #endif
+ 
+ #ifndef _NODEINFO_H
+-#include <be/storage/NodeInfo.h>
++#include <NodeInfo.h>
+ #endif
+ 
+ #ifndef _NODE_MONITOR_H
+-#include <be/storage/NodeMonitor.h>
++#include <NodeMonitor.h>
+ #endif
+ 
+ #include <stdlib.h>
+@@ -414,12 +414,10 @@ void ArpConfigureFile::MessageReceived(BMessage* message)
+ 		if( message->FindInt32("opcode", &opcode) == B_OK
+ 				&& opcode == B_ENTRY_MOVED ) {
+ 			entry_ref ref;
+-			const char* name;
+-			if( message->FindInt32("device", &ref.device) == B_OK
+-				&& message->FindInt64("to directory", &ref.directory) == B_OK
+-				&& message->FindString("name", &name) == B_OK ) {
+-				
+-				ref.set_name(name);
++			// V\OS node monitor messages carry no integer device/
++			// directory fields; the destination is delivered as an
++			// entry_ref (parent + name) under "virtual:to directory".
++			if( message->FindRef("virtual:to directory", &ref) == B_OK ) {
+ 				mFile = ref;
+ 			}
+ 		}
+diff --git a/ArpSrc/ArpKernel/ArpDebug.cpp b/ArpSrc/ArpKernel/ArpDebug.cpp
+index 3ed584b..33b7eae 100644
+--- a/ArpSrc/ArpKernel/ArpDebug.cpp
++++ b/ArpSrc/ArpKernel/ArpDebug.cpp
+@@ -329,7 +329,7 @@ void ArpParseDBOpts(int32& argc, char** argv)
+ // ----------------------- IOSTREAM FUNCTIONS -----------------------
+ 
+ #ifndef _APPLICATION_H
+-#include <be/app/Application.h>
++#include <Application.h>
+ #endif
+ 
+ #ifndef _FONT_H
+@@ -349,7 +349,7 @@ void ArpParseDBOpts(int32& argc, char** argv)
+ #endif
+ 
+ #ifndef __BSTRING__
+-#include <be/support/String.h>
++#include <String.h>
+ #endif
+ 
+ #ifndef _FFONT_H
+@@ -371,7 +371,8 @@ enum {
+ #endif
+ #endif
+ 
+-#include <iostream.h>
++#include <iostream>
++using namespace std;
+ 
+ ostream& operator << (ostream& os, const BPoint & bp)
+ {
+@@ -422,9 +423,9 @@ ostream& operator << (ostream& os, const BPath & o)
+ ostream& operator << (ostream& os, const entry_ref & o)
+ {
+ 	ios::fmtflags fl = os.flags();
+-	os << "entry_ref(dev=" << o.device
+-		<< ",dir=" << hex << (int32)(o.directory>>32)
+-		<< (int32)(o.directory) << dec
++	os << "entry_ref(dev=" << o.device()
++		<< ",dir=" << hex << (int32)(o.directory()>>32)
++		<< (int32)(o.directory()) << dec
+ 		<< ",name=" << o.name << ")";
+ 	os.flags(fl);
+ 	return os;
+@@ -490,7 +491,7 @@ ostream& ArpToStream(ostream& os, const BMessage & msg, const char* basePrefix)
+ 	
+ 	char* name;
+ 	type_code type;
+-	long count;
++	int32 count;
+ 	for( int32 i=0; !msg.GetInfo(B_ANY_TYPE,i,&name,&type,&count);
+ 			i++ ) {
+ 		for( int32 j=0; j<count; j++ ) {
+diff --git a/ArpSrc/ArpKernel/ArpMessage.cpp b/ArpSrc/ArpKernel/ArpMessage.cpp
+index ebb3070..ed0d9b3 100644
+--- a/ArpSrc/ArpKernel/ArpMessage.cpp
++++ b/ArpSrc/ArpKernel/ArpMessage.cpp
+@@ -39,11 +39,11 @@ enum {
+ #endif
+ 
+ #ifndef  _ENTRY_H
+-#include <be/storage/Entry.h>
++#include <Entry.h>
+ #endif
+ 
+ #ifndef _MESSENGER_H
+-#include <be/app/Messenger.h>
++#include <Messenger.h>
+ #endif
+ 
+ #include <string.h>
+@@ -56,7 +56,7 @@ BMessage& ArpUpdateMessage(BMessage& to, const BMessage& msg)
+ {
+ 	char* name;
+ 	type_code type;
+-	long count;
++	int32 count;
+ 	for( int32 i=0; !msg.GetInfo(B_ANY_TYPE,i,&name,&type,&count);
+ 		i++ ) {
+ 		bool all_gone = false;
+@@ -77,7 +77,7 @@ BMessage& ArpUpdateMessage(BMessage& to, const BMessage& msg)
+ 						}
+ 					}
+ 					if( to.ReplaceData(name,type,j,data,size) ) {
+-						long cnt=0;
++						int32 cnt=0;
+ 						type_code mtype = type;
+ 						if( !to.GetInfo(name,&mtype,&cnt) ) {
+ 							for( int32 k=cnt-1; k>=j; k-- ) {
+@@ -104,7 +104,7 @@ ArpMessage&	ArpMessage::Update(const BMessage& msg)
+ 	if( this ) {
+ 		char* name;
+ 		type_code type;
+-		long count;
++		int32 count;
+ 		for( int32 i=0; !msg.GetInfo(B_ANY_TYPE,i,&name,&type,&count);
+ 			i++ ) {
+ 			bool all_gone = false;
+@@ -114,7 +114,7 @@ ArpMessage&	ArpMessage::Update(const BMessage& msg)
+ 				if( !msg.FindData(name,type,j,&data,&size) ) {
+ 					if( !all_gone &&
+ 						ReplaceData(name,type,j,data,size) ) {
+-						long cnt=0;
++						int32 cnt=0;
+ 						type_code mtype = type;
+ 						if( !GetInfo(name,&mtype,&cnt) ) {
+ 							for( int32 k=cnt-1; k>=j; k-- ) {
+diff --git a/ArpSrc/ArpKernel/ArpString.cpp b/ArpSrc/ArpKernel/ArpString.cpp
+index e34afc2..74e40d4 100644
+--- a/ArpSrc/ArpKernel/ArpString.cpp
++++ b/ArpSrc/ArpKernel/ArpString.cpp
+@@ -817,7 +817,7 @@ ArpString::OffsetOf(ichar inChar) const
+ 	
+ 	const ichar* str = GetString();
+ 	if( str ) {
+-		void* ptr = memchr((const void *)str, (int)inChar, Length());
++		void* ptr = (void*)memchr((const void *)str, (int)inChar, Length());
+ 		if (ptr) result = ( ((ichar*)ptr) - GetString() ) / sizeof(ichar);
+ 	}
+ 	
+diff --git a/ArpSrc/ArpLayout/ArpBaseLayout.cpp b/ArpSrc/ArpLayout/ArpBaseLayout.cpp
+index 8488688..5077028 100644
+--- a/ArpSrc/ArpLayout/ArpBaseLayout.cpp
++++ b/ArpSrc/ArpLayout/ArpBaseLayout.cpp
+@@ -28,14 +28,15 @@
+ #endif
+ 
+ #ifndef _WINDOW_H
+-#include <be/interface/Window.h>
++#include <Window.h>
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+-#include <algobase.h>
++#include <algorithm>
++using namespace std;
+ #include <float.h>
+ #include <string.h>
+ 
+@@ -284,7 +285,7 @@ ArpBaseLayout* ArpBaseLayout::SetParams(const BMessage& p)
+ 	return this;
+ }
+ 
+-status_t ArpBaseLayout::GetParams(BMessage* p, const char* name=0) const
++status_t ArpBaseLayout::GetParams(BMessage* p, const char* name) const
+ {
+ 	return mParams.GetParams(p, name);
+ }
+diff --git a/ArpSrc/ArpLayout/ArpDimens.cpp b/ArpSrc/ArpLayout/ArpDimens.cpp
+index 9811d1d..7c754df 100644
+--- a/ArpSrc/ArpLayout/ArpDimens.cpp
++++ b/ArpSrc/ArpLayout/ArpDimens.cpp
+@@ -21,9 +21,10 @@
+ #endif
+ 
+ #include <float.h>
+-#include <algobase.h>
++#include <algorithm>
++using namespace std;
+ 
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ 
+ ArpMOD();
+ 
+diff --git a/ArpSrc/ArpLayout/ArpLayoutDefs.cpp b/ArpSrc/ArpLayout/ArpLayoutDefs.cpp
+index 7c47304..0b9df43 100644
+--- a/ArpSrc/ArpLayout/ArpLayoutDefs.cpp
++++ b/ArpSrc/ArpLayout/ArpLayoutDefs.cpp
+@@ -29,13 +29,14 @@
+ #endif
+ 
+ #ifndef _VIEW_H
+-#include <be/interface/View.h>
++#include <View.h>
+ #endif
+ 
+ #include <float.h>
+-#include <algobase.h>
++#include <algorithm>
++using namespace std;
+ 
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ 
+ ArpMOD();
+ 
+@@ -63,7 +64,7 @@ const param_value_item arp_vertical_alignment_values[] = {
+ 	{ "Top", ARP_ENUM_VALUE, B_ALIGN_TOP },
+ 	{ "Middle", ARP_ENUM_VALUE, B_ALIGN_MIDDLE },
+ 	{ "Bottom", ARP_ENUM_VALUE, B_ALIGN_BOTTOM },
+-	{ "None", ARP_ENUM_VALUE, B_ALIGN_NO_VERTICAL },
++	{ "None", ARP_ENUM_VALUE, (uint64)(int64)B_ALIGN_NO_VERTICAL },
+ 	{ 0, ARP_ENUM_VALUE, 0 }
+ };
+ 
+@@ -83,7 +84,7 @@ BMessage& arp_update_message(BMessage& to, const BMessage& msg)
+ {
+ 	char* name;
+ 	type_code type;
+-	long count;
++	int32 count;
+ 	for( int32 i=0; !msg.GetInfo(B_ANY_TYPE,i,&name,&type,&count);
+ 		i++ ) {
+ 		bool all_gone = false;
+@@ -104,7 +105,7 @@ BMessage& arp_update_message(BMessage& to, const BMessage& msg)
+ 						}
+ 					}
+ 					if( to.ReplaceData(name,type,j,data,size) ) {
+-						long cnt=0;
++						int32 cnt=0;
+ 						type_code mtype = type;
+ 						if( !to.GetInfo(name,&mtype,&cnt) ) {
+ 							for( int32 k=cnt-1; k>=j; k-- ) {
+diff --git a/ArpSrc/ArpLayout/ArpParam.cpp b/ArpSrc/ArpLayout/ArpParam.cpp
+index 950a9bf..6d7c814 100644
+--- a/ArpSrc/ArpLayout/ArpParam.cpp
++++ b/ArpSrc/ArpLayout/ArpParam.cpp
+@@ -71,7 +71,7 @@ ArpGlobalParamI::ArpGlobalParamI()
+ {
+ }
+ 
+-ArpGlobalParamI::ArpGlobalParamI(ArpParamSet* set, const char* name, const char* initGlobal=0)
++ArpGlobalParamI::ArpGlobalParamI(ArpParamSet* set, const char* name, const char* initGlobal)
+ {
+ 	Init(set, name, initGlobal);
+ }
+@@ -84,7 +84,7 @@ ArpGlobalParamI::~ArpGlobalParamI()
+ }
+ 
+ status_t
+-ArpGlobalParamI::Init(ArpParamSet* set, const char* name, const char* initGlobal=0)
++ArpGlobalParamI::Init(ArpParamSet* set, const char* name, const char* initGlobal)
+ {
+ 	status_t err = ArpParamI::Init(set, name);
+ 	mGlobal = initGlobal;
+@@ -176,7 +176,7 @@ ArpGlobalParamI::InstantiateParam(std_arg& std, const BMessage* msg,
+ status_t
+ ArpGlobalParamI::GetParam(std_arg& std, BMessage* msg,
+ 						  const char* name,
+-						  const char* value=0) const
++						  const char* value) const
+ {
+ 	status_t err = B_OK;
+ 	if( HasGlobalRef() ) {
+diff --git a/ArpSrc/ArpLayout/ArpRootLayout.cpp b/ArpSrc/ArpLayout/ArpRootLayout.cpp
+index 23d2147..beb7630 100644
+--- a/ArpSrc/ArpLayout/ArpRootLayout.cpp
++++ b/ArpSrc/ArpLayout/ArpRootLayout.cpp
+@@ -30,14 +30,14 @@
+ #endif
+ 
+ #ifndef _WINDOW_H
+-#include <be/interface/Window.h>
++#include <Window.h>
+ #endif
+ 
+ #ifndef _MENU_H
+-#include <be/interface/Menu.h>
++#include <Menu.h>
+ #endif
+ 
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #include <float.h>
+ 
+ ArpMOD();
+@@ -72,7 +72,7 @@ ArpRootLayout::ArpRootLayout(BRect frame, const char* name,
+ 	SetGlobals(this);
+ 	
+ 	ArpD(cdb << ADH << "Setting layout to current bounds..." << endl);
+-	SetLayout(Bounds());
++	ArpBaseLayout::SetLayout(Bounds());
+ }
+ 
+ ArpRootLayout::ArpRootLayout(BMessage* data, bool final)
+@@ -89,7 +89,7 @@ ArpRootLayout::ArpRootLayout(BMessage* data, bool final)
+ 	if( final ) InstantiateParams(data);
+ 	
+ 	SetGlobals(this);
+-	SetLayout(Bounds());
++	ArpBaseLayout::SetLayout(Bounds());
+ }
+ 
+ void ArpRootLayout::initialize()
+@@ -179,7 +179,7 @@ void ArpRootLayout::FrameResized(float width, float height)
+ 		BRect bounds = Bounds();
+ 		ArpD(cdb << ADH << "  Resizing to bounds: " << bounds << endl);
+ 		Window()->BeginViewTransaction();
+-		SetLayout(bounds);
++		ArpBaseLayout::SetLayout(bounds);
+ 		Window()->EndViewTransaction();
+ 	}
+ }
+@@ -260,8 +260,8 @@ status_t ArpRootLayout::AddGlobals(const BMessage* values)
+ 	if( values ) {
+ 		ArpD(cdb << ADH << "Adding global values: " << *values << endl);
+ 		char* name;
+-		ulong type;
+-		long count;
++		type_code type;
++		int32 count;
+ 		for( int32 i=0; !values->GetInfo(B_ANY_TYPE,i,&name,&type,&count); i++ ) {
+ 			ArpD(cdb << ADH << "Adding global " << name
+ 							<< " (type=" << type <<")." << endl);
+@@ -324,7 +324,7 @@ status_t ArpRootLayout::UpdateGlobals(const BMessage* newVals)
+ 		}
+ 		ArpD(cdb << ADH << "-------------------------------------" << endl);
+ 		ArpD(cdb << ADH << "Setting layout:" << endl);
+-		SetLayout(bounds);
++		ArpBaseLayout::SetLayout(bounds);
+ 	}
+ 	
+ 	ArpD(cdb << ADH << "-------------------------------------" << endl);
+diff --git a/ArpSrc/ArpLayout/ArpRunningBar.cpp b/ArpSrc/ArpLayout/ArpRunningBar.cpp
+index 1a98a08..58ad4e7 100644
+--- a/ArpSrc/ArpLayout/ArpRunningBar.cpp
++++ b/ArpSrc/ArpLayout/ArpRunningBar.cpp
+@@ -23,10 +23,11 @@
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+-#include <algobase.h>
++#include <algorithm>
++using namespace std;
+ #include <float.h>
+ #include <string.h>
+ 
+diff --git a/ArpSrc/ArpLayout/ArpScrollArea.cpp b/ArpSrc/ArpLayout/ArpScrollArea.cpp
+index 963c564..0259318 100644
+--- a/ArpSrc/ArpLayout/ArpScrollArea.cpp
++++ b/ArpSrc/ArpLayout/ArpScrollArea.cpp
+@@ -24,14 +24,15 @@
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #ifndef _SCROLLBAR_H
+-#include <be/interface/ScrollBar.h>
++#include <ScrollBar.h>
+ #endif
+ 
+-#include <algobase.h>
++#include <algorithm>
++using namespace std;
+ #include <string.h>
+ 
+ ArpMOD();
+diff --git a/ArpSrc/ArpLayout/ArpViewWrapper.cpp b/ArpSrc/ArpLayout/ArpViewWrapper.cpp
+index 285460b..83468ac 100644
+--- a/ArpSrc/ArpLayout/ArpViewWrapper.cpp
++++ b/ArpSrc/ArpLayout/ArpViewWrapper.cpp
+@@ -23,9 +23,10 @@
+ #endif
+ 
+ #include <float.h>
+-#include <algobase.h>
++#include <algorithm>
++using namespace std;
+ 
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ 
+ ArpMOD();
+ 
+diff --git a/ArpSrc/ArpLayout/ViewStubs.cpp b/ArpSrc/ArpLayout/ViewStubs.cpp
+index af59b0e..6ac8cd7 100644
+--- a/ArpSrc/ArpLayout/ViewStubs.cpp
++++ b/ArpSrc/ArpLayout/ViewStubs.cpp
+@@ -27,15 +27,16 @@
+ #endif
+ 
+ #ifndef _MENUITEM_H
+-#include <be/interface/MenuItem.h>
++#include <MenuItem.h>
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #include <float.h>
+-#include <algobase.h>
++#include <algorithm>
++using namespace std;
+ #include <string.h>
+ 
+ ArpMOD();
+diff --git a/ArpSrc/ArpNetwork/ArpHostName.cpp b/ArpSrc/ArpNetwork/ArpHostName.cpp
+index d1513e7..e3a3e6e 100644
+--- a/ArpSrc/ArpNetwork/ArpHostName.cpp
++++ b/ArpSrc/ArpNetwork/ArpHostName.cpp
+@@ -7,7 +7,7 @@
+ #endif
+ 
+ #ifndef _NETDB_H
+-#include <net/netdb.h>
++#include <netdb.h>
+ #endif
+ 
+ #ifndef _LOCKER_H
+@@ -85,9 +85,9 @@ ArpHostName::ArpHostName(const char* host_in, int port_in)
+ 				unlock();
+ 				return;
+ 			}
+-			error = ENOERR;
++			error = 0;
+ 			name = he->h_name;
+-			ipaddr = ntohl(*((ulong*)he->h_addr));
++			ipaddr = ntohl(*((uint32*)he->h_addr));
+ 			GrabHostEnt(*he);
+ 		} else {
+ 			name = "";
+@@ -122,10 +122,10 @@ ArpHostName::ArpHostName(ulong addr, int port)
+ 			unlock();
+ 			return;
+ 		}
+-		error = ENOERR;
++		error = 0;
+ 	
+ 		name = he->h_name;
+-		ipaddr = ntohl(*((ulong*)he->h_addr));
++		ipaddr = ntohl(*((uint32*)he->h_addr));
+ 		GrabHostEnt(*he);
+ 		
+ 		sockaddr.sin_family = AF_INET;
+diff --git a/ArpSrc/ArpNetwork/ArpTelnet.cpp b/ArpSrc/ArpNetwork/ArpTelnet.cpp
+index 4ce4f48..9266d38 100644
+--- a/ArpSrc/ArpNetwork/ArpTelnet.cpp
++++ b/ArpSrc/ArpNetwork/ArpTelnet.cpp
+@@ -52,27 +52,27 @@ ArpMOD();
+ // ---------------------------------------------------------------------------
+ 
+ #ifndef _WINDOW_H
+-#include <be/interface/Window.h>
++#include <Window.h>
+ #endif
+ 
+ #ifndef _SCREEN_H
+-#include <be/interface/Screen.h>
++#include <Screen.h>
+ #endif
+ 
+ #ifndef _SCROLL_VIEW_H
+-#include <be/interface/ScrollView.h>
++#include <ScrollView.h>
+ #endif
+ 
+ #ifndef _TEXT_CONTROL_H
+-#include <be/interface/TextControl.h>
++#include <TextControl.h>
+ #endif
+ 
+ #ifndef _BUTTON_H
+-#include <be/interface/Button.h>
++#include <Button.h>
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #include <stdlib.h>
+@@ -933,7 +933,7 @@ int32 ArpTelnet::startReader(void)
+ 		{
+ 			BAutolock glock(globals);
+ 			
+-			if( lookup.Error() != ENOERR || readThread < 0 ) {
++			if( lookup.Error() != 0 || readThread < 0 ) {
+ 				receive("Lookup error: ");
+ 				if( readThread < 0 ) receive(strerror(EINTR));
+ 				else receive(lookup.ErrorString());
+diff --git a/ArpSrc/ArpNetwork/BTSSocket.cpp b/ArpSrc/ArpNetwork/BTSSocket.cpp
+index e050324..bb0e08e 100644
+--- a/ArpSrc/ArpNetwork/BTSSocket.cpp
++++ b/ArpSrc/ArpNetwork/BTSSocket.cpp
+@@ -8,6 +8,8 @@
+ #include <support/Debug.h>
+ #include <errno.h>
+ #include <string.h>
++#include <fcntl.h>
++#include <unistd.h>
+ 
+ ArpMOD();
+ 
+@@ -17,11 +19,13 @@ ArpMOD();
+ BTSSocket::BTSSocket() : fFamily(AF_INET), fType(SOCK_STREAM), 
+ 						fProtocol(IPPROTO_TCP)
+ {
+-	int		ones = 0xFFFFFFFF;
+ 	int		result;
+ 	
+ 	fID = ::socket(fFamily,  fType, fProtocol);
+-	result = SetOption(SOL_SOCKET, SO_NONBLOCK, (char*)&ones, sizeof(int));
++	// POSIX has no SO_NONBLOCK socket option; non-blocking is fcntl
++	result = fcntl(fID, F_GETFL, 0) != -1
++			? fcntl(fID, F_SETFL, fcntl(fID, F_GETFL, 0) | O_NONBLOCK)
++			: -1;
+ 	
+ 	Init();
+ 	return;
+@@ -34,7 +38,6 @@ BTSSocket::BTSSocket() : fFamily(AF_INET), fType(SOCK_STREAM),
+ BTSSocket::BTSSocket(const int type, const int protocol, const int family) :
+ 			fFamily(family)
+ {
+-	int		ones = 0xFFFFFFFF;
+ 	int		result;
+ 	
+ 	if (protocol == 0) fProtocol = IPPROTO_TCP;
+@@ -46,7 +49,9 @@ BTSSocket::BTSSocket(const int type, const int protocol, const int family) :
+ 		fType = type;
+ 		
+ 	fID = ::socket(fFamily,  fType, fProtocol);
+-	result = SetOption(SOL_SOCKET, SO_NONBLOCK, (char*)&ones, sizeof(int));
++	result = fcntl(fID, F_GETFL, 0) != -1
++			? fcntl(fID, F_SETFL, fcntl(fID, F_GETFL, 0) | O_NONBLOCK)
++			: -1;
+ 	Init();
+ 	return;	
+ }
+@@ -95,7 +100,7 @@ BTSSocket::Open()
+ {
+ 	if (fID > -1)
+ 	{
+-		::closesocket(fID);
++		::close(fID);
+ 	}
+ 	fID = ::socket(fFamily,  fType, fProtocol);
+ 
+@@ -188,7 +193,7 @@ BTSSocket::Close()
+ {
+ 	if (fID > -1)
+ 	{
+- 		::closesocket(fID);
++ 		::close(fID);
+  		fID = -1;
+  	}
+  	return 0;
+diff --git a/ArpSrc/ArpTerminal/ArpCoreTerminal.cpp b/ArpSrc/ArpTerminal/ArpCoreTerminal.cpp
+index 362106a..9dfdf76 100644
+--- a/ArpSrc/ArpTerminal/ArpCoreTerminal.cpp
++++ b/ArpSrc/ArpTerminal/ArpCoreTerminal.cpp
+@@ -24,23 +24,23 @@
+ #endif
+ 
+ #ifndef _BEEP_H
+-#include <be/support/Beep.h>
++#include <Beep.h>
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #ifndef _SCROLLBAR_H
+-#include <be/interface/ScrollBar.h>
++#include <ScrollBar.h>
+ #endif
+ 
+ #ifndef _WINDOW_H
+-#include <be/interface/Window.h>
++#include <Window.h>
+ #endif
+ 
+ #ifndef _UTF8_H
+-#include <be/support/UTF8.h>
++#include <UTF8.h>
+ #endif
+ 
+ #include <string.h>
+@@ -51,7 +51,7 @@ ArpMOD();
+    ArpCoreTerminal::RowInfo class
+    ---------------------------------------------------------- */
+    
+-ArpCoreTerminal::RowInfo::RowInfo(int32 size=0)
++ArpCoreTerminal::RowInfo::RowInfo(int32 size)
+ 	: text(NULL), style(NULL), cols(0), usedcols(0), refs(0),
+ 	  div(false), dirty(true), conn(false)
+ {
+@@ -268,7 +268,7 @@ ichar ArpCoreTerminal::defaultTranslation[translationLength];
+ const bool ArpCoreTerminal::outputecho = true;
+ #endif
+ 
+-ArpCoreTerminal::ArpCoreTerminal(BRect frame, const char* name, ulong resizeMode, ulong flags)
++ArpCoreTerminal::ArpCoreTerminal(BRect frame, const char* name, uint32 resizeMode, uint32 flags)
+ 	: BView(frame, name, resizeMode,
+ 			  flags|B_WILL_DRAW|B_FRAME_EVENTS),
+ 	  curMode(0),
+diff --git a/ArpSrc/ArpTerminal/ArpTerminal.cpp b/ArpSrc/ArpTerminal/ArpTerminal.cpp
+index 34e57ce..f3b5fe1 100644
+--- a/ArpSrc/ArpTerminal/ArpTerminal.cpp
++++ b/ArpSrc/ArpTerminal/ArpTerminal.cpp
+@@ -24,55 +24,55 @@
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #ifndef _CLIPBOARD_H
+-#include <be/app/Clipboard.h>
++#include <Clipboard.h>
+ #endif
+ 
+ #ifndef _MENU_ITEM_H
+-#include <be/interface/MenuItem.h>
++#include <MenuItem.h>
+ #endif
+ 
+ #ifndef _TEXT_VIEW_H
+-#include <be/interface/TextView.h>
++#include <TextView.h>
+ #endif
+ 
+ #ifndef _SCROLL_VIEW_H
+-#include <be/interface/ScrollView.h>
++#include <ScrollView.h>
+ #endif
+ 
+ #ifndef _SCROLL_BAR_H
+-#include <be/interface/ScrollBar.h>
++#include <ScrollBar.h>
+ #endif
+ 
+ #ifndef _BUTTON_H
+-#include <be/interface/Button.h>
++#include <Button.h>
+ #endif
+ 
+ #ifndef _BOX_H
+-#include <be/interface/Box.h>
++#include <Box.h>
+ #endif
+ 
+ #ifndef _WINDOW_H
+-#include <be/interface/Window.h>
++#include <Window.h>
+ #endif
+ 
+ #ifndef _APPLICATION_H
+-#include <be/app/Application.h>
++#include <Application.h>
+ #endif
+ 
+ #ifndef _UTF8_H
+-#include <be/support/UTF8.h>
++#include <UTF8.h>
+ #endif
+ 
+ #ifndef _PATH_H
+-#include <be/storage/Path.h>
++#include <Path.h>
+ #endif
+ 
+ #ifndef _ENTRY_H
+-#include <be/storage/Entry.h>
++#include <Entry.h>
+ #endif
+ 
+ #include <string.h>
+@@ -86,7 +86,7 @@ enum {
+ 	TERM_DOPASTE = '.dps'
+ };
+ 
+-ArpTerminal::ArpTerminal(BRect frame, const char* name, ulong resizeMode, ulong flags)
++ArpTerminal::ArpTerminal(BRect frame, const char* name, uint32 resizeMode, uint32 flags)
+ 	: ArpCoreTerminal(frame,name,resizeMode,flags),
+ 	  curEmulator(NULL), defEmulator(*this),
+ 	  pasteVerify(true), rmbPaste(true), wasNavigable(true),
+diff --git a/ArpTest/ArpLayout/PrefWindow.cpp b/ArpTest/ArpLayout/PrefWindow.cpp
+index 7d34d71..1ae9e45 100644
+--- a/ArpTest/ArpLayout/PrefWindow.cpp
++++ b/ArpTest/ArpLayout/PrefWindow.cpp
+@@ -34,13 +34,13 @@
+ #include <ArpLayout/ViewStubs.h>
+ #endif
+ 
+-#include <be/interface/Button.h>
+-#include <be/interface/CheckBox.h>
+-#include <be/interface/ColorControl.h>
+-#include <be/interface/PopUpMenu.h>
+-#include <be/interface/TextControl.h>
+-#include <be/interface/MenuItem.h>
+-#include <be/support/Autolock.h>
++#include <Button.h>
++#include <CheckBox.h>
++#include <ColorControl.h>
++#include <PopUpMenu.h>
++#include <TextControl.h>
++#include <MenuItem.h>
++#include <Autolock.h>
+ 
+ #include <float.h>
+ #include <string.h>
+@@ -296,8 +296,8 @@ PrefWindow::PrefWindow(const BMessenger& target,
+ 	// Place color variables into their list view
+ 	if( color_vars ) {
+ 		char* name;
+-		ulong type;
+-		long count=0;
++		type_code type;
++		int32 count=0;
+ 		for( int i=0; !globals.GetInfo(B_RGB_COLOR_TYPE,i,
+ 									&name,&type,&count); i++ ) {
+ 			if( count > 0 ) {
+@@ -311,8 +311,8 @@ PrefWindow::PrefWindow(const BMessenger& target,
+ 	// Place color variables into their popup menu
+ 	if( color_pop ) {
+ 		char* name;
+-		ulong type;
+-		long count=0;
++		type_code type;
++		int32 count=0;
+ 		for( int i=0; !globals.GetInfo(B_RGB_COLOR_TYPE,i,
+ 									&name,&type,&count); i++ ) {
+ 			if( count > 0 ) {
+@@ -329,8 +329,8 @@ PrefWindow::PrefWindow(const BMessenger& target,
+ 	// Place font variables into their list view
+ 	if( font_vars ) {
+ 		char* name;
+-		ulong type;
+-		long count=0;
++		type_code type;
++		int32 count=0;
+ 		for( int i=0; !globals.GetInfo(FFont::FONT_TYPE,i,
+ 									&name,&type,&count); i++ ) {
+ 			if( count > 0 ) {
+@@ -344,8 +344,8 @@ PrefWindow::PrefWindow(const BMessenger& target,
+ 	// Place font variables into their popup menu
+ 	if( font_pop ) {
+ 		char* name;
+-		ulong type;
+-		long count=0;
++		type_code type;
++		int32 count=0;
+ 		for( int i=0; !globals.GetInfo(FFont::FONT_TYPE,i,
+ 									&name,&type,&count); i++ ) {
+ 			if( count > 0 ) {
+diff --git a/ArpTest/ArpLayout/TestWindow.cpp b/ArpTest/ArpLayout/TestWindow.cpp
+index 3ad1411..3ae9036 100644
+--- a/ArpTest/ArpLayout/TestWindow.cpp
++++ b/ArpTest/ArpLayout/TestWindow.cpp
+@@ -65,7 +65,7 @@ void LayoutWindow::FrameResized(float,float)
+ #if 0
+ 	if( root ) {
+ 		DisableUpdates();
+-		root->SetLayout(Bounds());
++		root->ArpBaseLayout::SetLayout(Bounds());
+ 		EnableUpdates();
+ 	}
+ #endif

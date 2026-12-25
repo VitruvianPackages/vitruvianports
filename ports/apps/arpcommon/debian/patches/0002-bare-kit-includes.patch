@@ -1,0 +1,1239 @@
+Description: include the kit headers by their bare names
+ The full legacy paths (<be/app/Application.h>, <be/interface/View.h>,
+ <be/support/Autolock.h>, ...) do not exist on V\OS: the packaged
+ headers ship each kit directory flat under /system/develop/headers/os
+ and the default include path covers them, so <Application.h>,
+ <View.h>, <Autolock.h> and so on are the form the port rules mandate.
+ FFont.cpp's <be/support/byteorder.h> becomes <netinet/in.h>, the
+ POSIX home of the htons/ntohs it uses.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/arpcommon
+Last-Update: 2026-12-04
+
+diff --git a/ArpHeader/ArpCollections/ArpIndexedNode.h b/ArpHeader/ArpCollections/ArpIndexedNode.h
+index d738ce7..7ae788b 100644
+--- a/ArpHeader/ArpCollections/ArpIndexedNode.h
++++ b/ArpHeader/ArpCollections/ArpIndexedNode.h
+@@ -34,7 +34,7 @@
+ #define ARPCOLLECTIONS_ARPINDEXEDNODE_H
+ 
+ #ifndef _SUPPORT_DEFS_H
+-#include <be/support/SupportDefs.h>
++#include <SupportDefs.h>
+ #endif
+ 
+ class ArpIndexedNode
+diff --git a/ArpHeader/ArpCollections/ArpIteratorI.h b/ArpHeader/ArpCollections/ArpIteratorI.h
+index 98f3b0a..6d9f3f4 100644
+--- a/ArpHeader/ArpCollections/ArpIteratorI.h
++++ b/ArpHeader/ArpCollections/ArpIteratorI.h
+@@ -44,7 +44,7 @@
+ #endif
+ 
+ #ifndef _SUPPORT_DEFS_H
+-#include <be/support/SupportDefs.h>
++#include <SupportDefs.h>
+ #endif
+ 
+ /*****************************************************************************
+diff --git a/ArpHeader/ArpCollections/ArpVectorI.h b/ArpHeader/ArpCollections/ArpVectorI.h
+index fe88315..293a3ee 100644
+--- a/ArpHeader/ArpCollections/ArpVectorI.h
++++ b/ArpHeader/ArpCollections/ArpVectorI.h
+@@ -47,7 +47,7 @@
+ #endif
+ 
+ #ifndef _SUPPORT_DEFS_H
+-#include <be/support/SupportDefs.h>
++#include <SupportDefs.h>
+ #endif
+ 
+ /*****************************************************************************
+diff --git a/ArpHeader/ArpKernel/ArpAboutView.h b/ArpHeader/ArpKernel/ArpAboutView.h
+index 5df4f20..cb8d64f 100644
+--- a/ArpHeader/ArpKernel/ArpAboutView.h
++++ b/ArpHeader/ArpKernel/ArpAboutView.h
+@@ -39,15 +39,15 @@
+ #define ARPKERNEL_ARPABOUTVIEW_H
+ 
+ #ifndef _VIEW_H
+-#include <be/interface/View.h>
++#include <View.h>
+ #endif
+ 
+ #ifndef _BITMAP_H
+-#include <be/interface/Bitmap.h>
++#include <Bitmap.h>
+ #endif
+ 
+ #ifndef __BSTRING__
+-#include <be/support/String.h>
++#include <String.h>
+ #endif
+ 
+ #ifndef ARPCOLLECTIONS_ARPVECTORI_H
+diff --git a/ArpHeader/ArpKernel/ArpBufferedIO.h b/ArpHeader/ArpKernel/ArpBufferedIO.h
+index bf49968..25fd2dd 100644
+--- a/ArpHeader/ArpKernel/ArpBufferedIO.h
++++ b/ArpHeader/ArpKernel/ArpBufferedIO.h
+@@ -40,7 +40,7 @@
+ #define ARPKERNEL_BUFFEREDIO_H
+ 
+ #ifndef _DATAIO_H
+-#include <be/support/DataIO.h>
++#include <DataIO.h>
+ #endif
+ 
+ class ArpBufferedIO : public BDataIO {
+diff --git a/ArpHeader/ArpKernel/ArpConfigurableI.h b/ArpHeader/ArpKernel/ArpConfigurableI.h
+index 26028ef..0d0b47f 100644
+--- a/ArpHeader/ArpKernel/ArpConfigurableI.h
++++ b/ArpHeader/ArpKernel/ArpConfigurableI.h
+@@ -46,6 +46,8 @@
+ #include <ArpCollections/ArpVectorI.h>
+ #endif
+ 
++#include <View.h>
++
+ enum {
+ 	/**	This is a standard message that configurable objects
+ 	 ** can implement to update their settings.
+diff --git a/ArpHeader/ArpKernel/ArpConfigureFile.h b/ArpHeader/ArpKernel/ArpConfigureFile.h
+index 10286d1..8e4fb6e 100644
+--- a/ArpHeader/ArpKernel/ArpConfigureFile.h
++++ b/ArpHeader/ArpKernel/ArpConfigureFile.h
+@@ -39,31 +39,31 @@
+ #endif
+ 
+ #ifndef _MESSAGE_H
+-#include <be/app/Message.h>
++#include <Message.h>
+ #endif
+ 
+ #ifndef _HANDLER_H
+-#include <be/app/Handler.h>
++#include <Handler.h>
+ #endif
+ 
+ #ifndef _MESSENGER_H
+-#include <be/app/Messenger.h>
++#include <Messenger.h>
+ #endif
+ 
+ #ifndef _ENTRY_H
+-#include <be/storage/Entry.h>
++#include <Entry.h>
+ #endif
+ 
+ #ifndef _FIND_DIRECTORY
+-#include <be/storage/FindDirectory.h>
++#include <FindDirectory.h>
+ #endif
+ 
+ #ifndef _PATH_H
+-#include <be/storage/Path.h>
++#include <Path.h>
+ #endif
+ 
+ #ifndef __BSTRING__
+-#include <be/support/String.h>
++#include <String.h>
+ #endif
+ 
+ // forward references
+diff --git a/ArpHeader/ArpKernel/ArpConfigureImpl.h b/ArpHeader/ArpKernel/ArpConfigureImpl.h
+index acde748..eb2b108 100644
+--- a/ArpHeader/ArpKernel/ArpConfigureImpl.h
++++ b/ArpHeader/ArpKernel/ArpConfigureImpl.h
+@@ -42,19 +42,19 @@
+ #endif
+ 
+ #ifndef _VIEW_H
+-#include <be/interface/View.h>
++#include <View.h>
+ #endif
+ 
+ #ifndef _MESSAGE_H
+-#include <be/app/Message.h>
++#include <Message.h>
+ #endif
+ 
+ #ifndef _MESSENGER_H
+-#include <be/app/Messenger.h>
++#include <Messenger.h>
+ #endif
+ 
+ #ifndef _INVOKER_H
+-#include <be/app/Invoker.h>
++#include <Invoker.h>
+ #endif
+ 
+ // Forward references
+diff --git a/ArpHeader/ArpKernel/ArpConfigurePanel.h b/ArpHeader/ArpKernel/ArpConfigurePanel.h
+index 44c1cb8..fcbf88d 100644
+--- a/ArpHeader/ArpKernel/ArpConfigurePanel.h
++++ b/ArpHeader/ArpKernel/ArpConfigurePanel.h
+@@ -46,19 +46,19 @@
+ #endif
+ 
+ #ifndef _TABVIEW_H
+-#include <be/interface/TabView.h>
++#include <TabView.h>
+ #endif
+ 
+ #ifndef _MESSAGE_H
+-#include <be/app/Message.h>
++#include <Message.h>
+ #endif
+ 
+ #ifndef _INVOKER_H
+-#include <be/app/Invoker.h>
++#include <Invoker.h>
+ #endif
+ 
+ #ifndef _PATH_H
+-#include <be/storage/Path.h>
++#include <Path.h>
+ #endif
+ 
+ // forward references
+diff --git a/ArpHeader/ArpKernel/ArpConfigureWatch.h b/ArpHeader/ArpKernel/ArpConfigureWatch.h
+index 51c3016..aa01965 100644
+--- a/ArpHeader/ArpKernel/ArpConfigureWatch.h
++++ b/ArpHeader/ArpKernel/ArpConfigureWatch.h
+@@ -40,15 +40,15 @@
+ #endif
+ 
+ #ifndef _MESSAGE_H
+-#include <be/app/Message.h>
++#include <Message.h>
+ #endif
+ 
+ #ifndef _MESSENGER_H
+-#include <be/app/Messenger.h>
++#include <Messenger.h>
+ #endif
+ 
+ #ifndef _INVOKER_H
+-#include <be/app/Invoker.h>
++#include <Invoker.h>
+ #endif
+ 
+ class ArpConfigureWatch
+diff --git a/ArpHeader/ArpKernel/ArpDocumentButton.h b/ArpHeader/ArpKernel/ArpDocumentButton.h
+index 133c9f6..fa2242a 100644
+--- a/ArpHeader/ArpKernel/ArpDocumentButton.h
++++ b/ArpHeader/ArpKernel/ArpDocumentButton.h
+@@ -64,11 +64,11 @@
+ #define ARPKERNEL_ARPDOCUMENTBUTTON_H
+ 
+ #ifndef _CONTROL_H
+-#include <be/interface/Control.h>
++#include <Control.h>
+ #endif
+ 
+ #ifndef _BITMAP_H
+-#include <be/interface/Bitmap.h>
++#include <Bitmap.h>
+ #endif
+ 
+ class ArpDocumentButton : public BControl
+diff --git a/ArpHeader/ArpKernel/ArpNotificationRegistry.h b/ArpHeader/ArpKernel/ArpNotificationRegistry.h
+index 8f25d73..f65ed15 100644
+--- a/ArpHeader/ArpKernel/ArpNotificationRegistry.h
++++ b/ArpHeader/ArpKernel/ArpNotificationRegistry.h
+@@ -46,7 +46,7 @@
+ #include <Message.h>
+ #include <Handler.h>
+ #ifndef _SUPPORT_DEFS_H
+-#include <be/support/SupportDefs.h>
++#include <SupportDefs.h>
+ #endif
+ 
+ 
+diff --git a/ArpHeader/ArpKernel/ArpRef.h b/ArpHeader/ArpKernel/ArpRef.h
+index fea60a5..43f1c17 100644
+--- a/ArpHeader/ArpKernel/ArpRef.h
++++ b/ArpHeader/ArpKernel/ArpRef.h
+@@ -43,7 +43,7 @@
+ #define ARPKERNEL_ARPREF_H
+ 
+ #include <ArpKernel/ArpString.h>
+-#include <be/support/SupportDefs.h>
++#include <SupportDefs.h>
+ 
+ /*****************************************************************************
+  *
+diff --git a/ArpHeader/ArpKernel/ArpSharedBody.h b/ArpHeader/ArpKernel/ArpSharedBody.h
+index 6d3ac86..0a843f4 100644
+--- a/ArpHeader/ArpKernel/ArpSharedBody.h
++++ b/ArpHeader/ArpKernel/ArpSharedBody.h
+@@ -38,7 +38,7 @@
+ #define ARPKERNEL_ARPSHAREDBODY_H
+ 
+ #ifndef _SUPPORT_DEFS_H
+-#include <be/support/SupportDefs.h>
++#include <SupportDefs.h>
+ #endif
+ 
+ class ArpSharedBody
+diff --git a/ArpHeader/ArpLayout/ArpBaseLayout.h b/ArpHeader/ArpLayout/ArpBaseLayout.h
+index 01a943b..a5c899c 100644
+--- a/ArpHeader/ArpLayout/ArpBaseLayout.h
++++ b/ArpHeader/ArpLayout/ArpBaseLayout.h
+@@ -66,7 +66,7 @@
+ #endif
+ 
+ #ifndef _VIEW_H
+-#include <be/interface/View.h>
++#include <View.h>
+ #endif
+ 
+ // Forward reference parameter interfaces.
+diff --git a/ArpHeader/ArpLayout/ArpDimens.h b/ArpHeader/ArpLayout/ArpDimens.h
+index 23e056b..0bf6b8d 100644
+--- a/ArpHeader/ArpLayout/ArpDimens.h
++++ b/ArpHeader/ArpLayout/ArpDimens.h
+@@ -50,7 +50,7 @@
+ #define ARPLAYOUT_ARPDIMENS_H
+ 
+ #ifndef _MESSAGE_H
+-#include <be/app/Message.h>
++#include <Message.h>
+ #endif
+ 
+ /**
+diff --git a/ArpHeader/ArpLayout/ArpGlobalSet.h b/ArpHeader/ArpLayout/ArpGlobalSet.h
+index 5c82e5a..d32438a 100644
+--- a/ArpHeader/ArpLayout/ArpGlobalSet.h
++++ b/ArpHeader/ArpLayout/ArpGlobalSet.h
+@@ -37,7 +37,7 @@
+ #define ARPLAYOUT_ARPGLOBALSET_H
+ 
+ #ifndef _MESSAGE_H
+-#include <be/app/Message.h>
++#include <Message.h>
+ #endif
+ 
+ class ArpGlobalSetI
+diff --git a/ArpHeader/ArpLayout/ArpLayoutHooks.h b/ArpHeader/ArpLayout/ArpLayoutHooks.h
+index a809608..cbcf080 100644
+--- a/ArpHeader/ArpLayout/ArpLayoutHooks.h
++++ b/ArpHeader/ArpLayout/ArpLayoutHooks.h
+@@ -58,7 +58,7 @@
+ #endif
+ 
+ #ifndef _HANDLER_H
+-#include <be/app/Handler.h>
++#include <Handler.h>
+ #endif
+ 
+ // -------------------- ARPLAYOUT_HANDLERHOOKS --------------------
+diff --git a/ArpHeader/ArpLayout/ArpLayoutView.h b/ArpHeader/ArpLayout/ArpLayoutView.h
+index 7d2837e..bd5e9cc 100644
+--- a/ArpHeader/ArpLayout/ArpLayoutView.h
++++ b/ArpHeader/ArpLayout/ArpLayoutView.h
+@@ -56,7 +56,7 @@
+ #endif
+ 
+ #ifndef _VIEW_H
+-#include <be/interface/View.h>
++#include <View.h>
+ #endif
+ 
+ /** -----------------------------------------------------------------------
+diff --git a/ArpHeader/ArpLayout/ArpParam.h b/ArpHeader/ArpLayout/ArpParam.h
+index 7469933..7808072 100644
+--- a/ArpHeader/ArpLayout/ArpParam.h
++++ b/ArpHeader/ArpLayout/ArpParam.h
+@@ -40,15 +40,15 @@
+ #define ARPLAYOUT_ARPPARAM_H
+ 
+ #ifndef _MESSAGE_H
+-#include <be/app/Message.h>
++#include <Message.h>
+ #endif
+ 
+ #ifndef _PROPERTY_INFO_H
+-#include <be/app/PropertyInfo.h>
++#include <PropertyInfo.h>
+ #endif
+ 
+ #ifndef __BSTRING__
+-#include <be/support/String.h>
++#include <String.h>
+ #endif
+ 
+ // Forward reference parameter and global sets.
+diff --git a/ArpHeader/ArpLayout/ArpParamSet.h b/ArpHeader/ArpLayout/ArpParamSet.h
+index 29f721c..8388f9e 100644
+--- a/ArpHeader/ArpLayout/ArpParamSet.h
++++ b/ArpHeader/ArpLayout/ArpParamSet.h
+@@ -37,11 +37,11 @@
+ #define ARPLAYOUT_ARPPARAMSET_H
+ 
+ #ifndef _MESSAGE_H
+-#include <be/app/Message.h>
++#include <Message.h>
+ #endif
+ 
+ #ifndef _PROPERTY_INFO_H
+-#include <be/app/PropertyInfo.h>
++#include <PropertyInfo.h>
+ #endif
+ 
+ #ifndef ARPLAYOUT_ARPPARAM_H
+diff --git a/ArpHeader/ArpLayout/ArpParamTemplate.h b/ArpHeader/ArpLayout/ArpParamTemplate.h
+index 8001708..3793731 100644
+--- a/ArpHeader/ArpLayout/ArpParamTemplate.h
++++ b/ArpHeader/ArpLayout/ArpParamTemplate.h
+@@ -48,7 +48,7 @@
+ #endif
+ 
+ #ifndef __BSTRING__
+-#include <be/support/String.h>
++#include <String.h>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPDEBUG_H
+diff --git a/ArpHeader/ArpLayout/ArpViewWrapper.h b/ArpHeader/ArpLayout/ArpViewWrapper.h
+index 273f0a2..8e95b1e 100644
+--- a/ArpHeader/ArpLayout/ArpViewWrapper.h
++++ b/ArpHeader/ArpLayout/ArpViewWrapper.h
+@@ -60,7 +60,7 @@
+ #endif
+ 
+ #ifndef _VIEW_H
+-#include <be/interface/View.h>
++#include <View.h>
+ #endif
+ 
+ class _EXPORT ArpViewWrapper : public ArpLayout {
+diff --git a/ArpHeader/ArpLayout/ViewStubs.h b/ArpHeader/ArpLayout/ViewStubs.h
+index 457de9e..d5b3411 100644
+--- a/ArpHeader/ArpLayout/ViewStubs.h
++++ b/ArpHeader/ArpLayout/ViewStubs.h
+@@ -74,43 +74,43 @@
+ #endif
+ 
+ #ifndef _VIEW_H
+-#include <be/interface/View.h>
++#include <View.h>
+ #endif
+ 
+ #ifndef _MENUBAR_H
+-#include <be/interface/MenuBar.h>
++#include <MenuBar.h>
+ #endif
+ 
+ #ifndef _BOX_H
+-#include <be/interface/Box.h>
++#include <Box.h>
+ #endif
+ 
+ #ifndef _BUTTON_H
+-#include <be/interface/Button.h>
++#include <Button.h>
+ #endif
+ 
+ #ifndef _COLORCONTROL_H
+-#include <be/interface/ColorControl.h>
++#include <ColorControl.h>
+ #endif
+ 
+ #ifndef _LISTVIEW_H
+-#include <be/interface/ListView.h>
++#include <ListView.h>
+ #endif
+ 
+ #ifndef _OUTLINELISTVIEW_H
+-#include <be/interface/OutlineListView.h>
++#include <OutlineListView.h>
+ #endif
+ 
+ #ifndef _MENUBAR_H
+-#include <be/interface/MenuBar.h>
++#include <MenuBar.h>
+ #endif
+ 
+ #ifndef _MENUFIELD_H
+-#include <be/interface/MenuField.h>
++#include <MenuField.h>
+ #endif
+ 
+ #ifndef _TEXTCONTROL_H
+-#include <be/interface/TextControl.h>
++#include <TextControl.h>
+ #endif
+ 
+ /** -----------------------------------------------------------
+diff --git a/ArpHeader/ArpNetwork/ArpHostName.h b/ArpHeader/ArpNetwork/ArpHostName.h
+index da55424..ca71eee 100644
+--- a/ArpHeader/ArpNetwork/ArpHostName.h
++++ b/ArpHeader/ArpNetwork/ArpHostName.h
+@@ -41,11 +41,11 @@
+ #define ARPNETWORK_ARPHOSTNAME_H
+ 
+ #ifndef _NETDB_H
+-#include <net/netdb.h>
++#include <netdb.h>
+ #endif
+ 
+ #ifndef _SOCKET_H
+-#include <net/socket.h>
++#include <sys/socket.h>
+ #endif
+ 
+ #ifndef __errno_
+diff --git a/ArpHeader/ArpTerminal/ArpCoreTerminal.h b/ArpHeader/ArpTerminal/ArpCoreTerminal.h
+index 518e25a..2cce3c6 100644
+--- a/ArpHeader/ArpTerminal/ArpCoreTerminal.h
++++ b/ArpHeader/ArpTerminal/ArpCoreTerminal.h
+@@ -98,11 +98,11 @@
+ #define ARPTERMINAL_ARPCORETERMINAL_H
+ 
+ #ifndef _MESSENGER_H
+-#include <be/app/Messenger.h>
++#include <Messenger.h>
+ #endif
+ 
+ #ifndef _LOCKER_H
+-#include <be/support/Locker.h>
++#include <Locker.h>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPREFARRAY_H
+diff --git a/ArpHeader/ArpTerminal/ArpEmulator.h b/ArpHeader/ArpTerminal/ArpEmulator.h
+index 4fbbe98..d9422c5 100644
+--- a/ArpHeader/ArpTerminal/ArpEmulator.h
++++ b/ArpHeader/ArpTerminal/ArpEmulator.h
+@@ -58,11 +58,11 @@
+ #endif
+ 
+ #ifndef _LOCKER_H
+-#include <be/support/Locker.h>
++#include <Locker.h>
+ #endif
+ 
+ #ifndef _POINT_H
+-#include <be/interface/Point.h>
++#include <Point.h>
+ #endif
+ 
+ class ArpEmulator : public ArpEmulatorInterface {
+diff --git a/ArpHeader/ArpTerminal/ArpEmulatorAddon.h b/ArpHeader/ArpTerminal/ArpEmulatorAddon.h
+index 9dd2fcc..aa64921 100644
+--- a/ArpHeader/ArpTerminal/ArpEmulatorAddon.h
++++ b/ArpHeader/ArpTerminal/ArpEmulatorAddon.h
+@@ -44,7 +44,7 @@
+ #ifndef ARPTERMINAL_ARPEMULATORADDON_H
+ #define ARPTERMINAL_ARPEMULATORADDON_H
+ 
+-#include <be/support/SupportDefs.h>
++#include <SupportDefs.h>
+ #if !defined(_EXPORT)
+ #define _EXPORT
+ #endif
+diff --git a/ArpHeader/ArpTerminal/ArpEmulatorInterface.h b/ArpHeader/ArpTerminal/ArpEmulatorInterface.h
+index 46f0422..eb50326 100644
+--- a/ArpHeader/ArpTerminal/ArpEmulatorInterface.h
++++ b/ArpHeader/ArpTerminal/ArpEmulatorInterface.h
+@@ -61,7 +61,7 @@
+ #endif
+ 
+ #ifndef	_ARCHIVABLE_H
+-#include <be/support/Archivable.h>
++#include <Archivable.h>
+ #endif
+ 
+ struct ArpEmulationType {
+diff --git a/ArpHeader/ArpTerminal/ArpRemoteAddon.h b/ArpHeader/ArpTerminal/ArpRemoteAddon.h
+index d5426d7..cba556e 100644
+--- a/ArpHeader/ArpTerminal/ArpRemoteAddon.h
++++ b/ArpHeader/ArpTerminal/ArpRemoteAddon.h
+@@ -43,7 +43,7 @@
+ #ifndef ARPTERMINAL_ARPREMOTEADDON_H
+ #define ARPTERMINAL_ARPREMOTEADDON_H
+ 
+-#include <be/support/SupportDefs.h>
++#include <SupportDefs.h>
+ 
+ #ifndef ARPTERMINAL_ARPREMOTEINTERFACE_H
+ #include <ArpTerminal/ArpRemoteInterface.h>
+diff --git a/ArpHeader/ArpTerminal/ArpRemoteInterface.h b/ArpHeader/ArpTerminal/ArpRemoteInterface.h
+index 625c4aa..56af26d 100644
+--- a/ArpHeader/ArpTerminal/ArpRemoteInterface.h
++++ b/ArpHeader/ArpTerminal/ArpRemoteInterface.h
+@@ -54,15 +54,15 @@
+ #endif
+ 
+ #ifndef	_ARCHIVABLE_H
+-#include <be/support/Archivable.h>
++#include <Archivable.h>
+ #endif
+ 
+ #ifndef	_LOOPER_H
+-#include <be/app/Looper.h>
++#include <Looper.h>
+ #endif
+ 
+ #ifndef	_MESSENGER_H
+-#include <be/app/Messenger.h>
++#include <Messenger.h>
+ #endif
+ 
+ struct ArpRemoteType {
+diff --git a/ArpHeader/ArpTerminal/ArpRemoteTerminal.h b/ArpHeader/ArpTerminal/ArpRemoteTerminal.h
+index 92f78f6..b0ed2f3 100644
+--- a/ArpHeader/ArpTerminal/ArpRemoteTerminal.h
++++ b/ArpHeader/ArpTerminal/ArpRemoteTerminal.h
+@@ -47,11 +47,11 @@
+ #define ARPTERMINAL_ARPREMOTETERMINAL_H
+ 
+ #ifndef _MESSENGER_H
+-#include <be/app/Messenger.h>
++#include <Messenger.h>
+ #endif
+ 
+ #ifndef _MENU_ITEM_H
+-#include <be/interface/MenuItem.h>
++#include <MenuItem.h>
+ #endif
+ 
+ #ifndef ARPTERMINAL_ARPTERMINAL_H
+diff --git a/ArpHeader/ArpTerminal/ArpTerminal.h b/ArpHeader/ArpTerminal/ArpTerminal.h
+index 69cdef6..e24b575 100644
+--- a/ArpHeader/ArpTerminal/ArpTerminal.h
++++ b/ArpHeader/ArpTerminal/ArpTerminal.h
+@@ -65,11 +65,13 @@
+ #define ARPTERMINAL_ARPTERMINAL_H
+ 
+ #ifndef _LIST_H
+-#include <be/support/List.h>
++#include <List.h>
+ #endif
+ 
++#include <Clipboard.h>
++
+ #ifndef _MENU_H
+-#include <be/interface/Menu.h>
++#include <Menu.h>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPMOUSETRACKER_H
+diff --git a/ArpHeader/ArpTerminal/ArpTerminalInterface.h b/ArpHeader/ArpTerminal/ArpTerminalInterface.h
+index 79331d0..82e9aca 100644
+--- a/ArpHeader/ArpTerminal/ArpTerminalInterface.h
++++ b/ArpHeader/ArpTerminal/ArpTerminalInterface.h
+@@ -61,7 +61,7 @@
+ #endif
+ 
+ #ifndef _GRAPHICS_DEFS_H
+-#include <be/interface/GraphicsDefs.h>
++#include <GraphicsDefs.h>
+ #endif
+ 
+ class ArpTerminalInterface : public ArpConfigurableI {
+diff --git a/ArpSrc/ArpCollections/ArpIndexedList.cpp b/ArpSrc/ArpCollections/ArpIndexedList.cpp
+index 7dbb973..76181e3 100644
+--- a/ArpSrc/ArpCollections/ArpIndexedList.cpp
++++ b/ArpSrc/ArpCollections/ArpIndexedList.cpp
+@@ -13,7 +13,7 @@
+ #include <malloc.h>
+ #include <stdio.h>
+ #include <math.h>
+-#include <be/support/ClassInfo.h>
++#include <ClassInfo.h>
+ 
+ #ifndef ARPCOLLECTIONS__ARPINDEXEDLIST_H
+ #include "ArpCollections/ArpIndexedList.h"
+diff --git a/ArpSrc/ArpKernel/ArpAboutView.cpp b/ArpSrc/ArpKernel/ArpAboutView.cpp
+index a9c7384..8d8e594 100644
+--- a/ArpSrc/ArpKernel/ArpAboutView.cpp
++++ b/ArpSrc/ArpKernel/ArpAboutView.cpp
+@@ -14,35 +14,35 @@
+ #include "ArpKernel/ArpAboutView.h"
+ 
+ #ifndef _WINDOW_H
+-#include <be/interface/Window.h>
++#include <Window.h>
+ #endif
+ 
+ #ifndef _SCREEN_H
+-#include <be/interface/Screen.h>
++#include <Screen.h>
+ #endif
+ 
+ #ifndef _BUTTON_H
+-#include <be/interface/Button.h>
++#include <Button.h>
+ #endif
+ 
+ #ifndef _TRANSLATION_UTILS_H
+-#include <be/translation/TranslationUtils.h>
++#include <TranslationUtils.h>
+ #endif
+ 
+ #ifndef _APPLICATION_H
+-#include <be/app/Application.h>
++#include <Application.h>
+ #endif
+ 
+ #ifndef _ROSTER_H
+-#include <be/app/Roster.h>
++#include <Roster.h>
+ #endif
+ 
+ #ifndef _APPFILEINFO_H
+-#include <be/storage/AppFileInfo.h>
++#include <AppFileInfo.h>
+ #endif
+ 
+ #ifndef _FILE_H
+-#include <be/storage/File.h>
++#include <File.h>
+ #endif
+ 
+ #ifndef ARPCOLLECTIONS_ARPSTLVECTOR_H
+diff --git a/ArpSrc/ArpKernel/ArpAboutWindow.cpp b/ArpSrc/ArpKernel/ArpAboutWindow.cpp
+index 576970f..9120ab7 100644
+--- a/ArpSrc/ArpKernel/ArpAboutWindow.cpp
++++ b/ArpSrc/ArpKernel/ArpAboutWindow.cpp
+@@ -16,7 +16,7 @@
+ #endif
+ 
+ #ifndef _SCREEN_H
+-#include <be/interface/Screen.h>
++#include <Screen.h>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPABOUTWINDOW_H
+diff --git a/ArpSrc/ArpKernel/ArpAddonManager.cpp b/ArpSrc/ArpKernel/ArpAddonManager.cpp
+index dfcbfe0..de9b30f 100644
+--- a/ArpSrc/ArpKernel/ArpAddonManager.cpp
++++ b/ArpSrc/ArpKernel/ArpAddonManager.cpp
+@@ -20,15 +20,15 @@
+ #endif
+ 
+ #ifndef _MENU_H
+-#include <be/interface/Menu.h>
++#include <Menu.h>
+ #endif
+ 
+ #ifndef _MENUITEM_H
+-#include <be/interface/MenuItem.h>
++#include <MenuItem.h>
+ #endif
+ 
+ #ifndef _ENTRY_H
+-#include <be/storage/Entry.h>
++#include <Entry.h>
+ #endif
+ 
+ #include <support/Autolock.h>
+diff --git a/ArpSrc/ArpKernel/ArpConfigureImpl.cpp b/ArpSrc/ArpKernel/ArpConfigureImpl.cpp
+index 6f9036b..046779c 100644
+--- a/ArpSrc/ArpKernel/ArpConfigureImpl.cpp
++++ b/ArpSrc/ArpKernel/ArpConfigureImpl.cpp
+@@ -12,35 +12,35 @@
+ */
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #ifndef _MENUFIELD_H
+-#include <be/interface/MenuField.h>
++#include <MenuField.h>
+ #endif
+ 
+ #ifndef _POPUPMENU_H
+-#include <be/interface/PopUpMenu.h>
++#include <PopUpMenu.h>
+ #endif
+ 
+ #ifndef _MENUITEM_H
+-#include <be/interface/MenuItem.h>
++#include <MenuItem.h>
+ #endif
+ 
+ #ifndef _COLORCONTROL_H
+-#include <be/interface/ColorControl.h>
++#include <ColorControl.h>
+ #endif
+ 
+ #ifndef _STRINGVIEW_H
+-#include <be/interface/StringView.h>
++#include <StringView.h>
+ #endif
+ 
+ #ifndef _TEXTCONTROL_H
+-#include <be/interface/TextControl.h>
++#include <TextControl.h>
+ #endif
+ 
+ #ifndef _CHECKBOX_H
+-#include <be/interface/CheckBox.h>
++#include <CheckBox.h>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPCONFIGUREIMPL_H
+diff --git a/ArpSrc/ArpKernel/ArpConfigurePanel.cpp b/ArpSrc/ArpKernel/ArpConfigurePanel.cpp
+index 8daf2fb..f164b4a 100644
+--- a/ArpSrc/ArpKernel/ArpConfigurePanel.cpp
++++ b/ArpSrc/ArpKernel/ArpConfigurePanel.cpp
+@@ -12,7 +12,7 @@
+ */
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPCONFIGUREPANEL_H
+@@ -32,15 +32,15 @@
+ #endif
+ 
+ #ifndef _BUTTON_H
+-#include <be/interface/Button.h>
++#include <Button.h>
+ #endif
+ 
+ #ifndef _WINDOW_H
+-#include <be/interface/Window.h>
++#include <Window.h>
+ #endif
+ 
+ #ifndef _PATH_H
+-#include <be/storage/Path.h>
++#include <Path.h>
+ #endif
+ 
+ #include <stdlib.h>
+diff --git a/ArpSrc/ArpKernel/ArpConfigureWatch.cpp b/ArpSrc/ArpKernel/ArpConfigureWatch.cpp
+index f5900d1..7727785 100644
+--- a/ArpSrc/ArpKernel/ArpConfigureWatch.cpp
++++ b/ArpSrc/ArpKernel/ArpConfigureWatch.cpp
+@@ -12,7 +12,7 @@
+ */
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPCONFIGUREWATCH_H
+diff --git a/ArpSrc/ArpKernel/ArpDocumentButton.cpp b/ArpSrc/ArpKernel/ArpDocumentButton.cpp
+index 6ed0a99..5ea6aa1 100644
+--- a/ArpSrc/ArpKernel/ArpDocumentButton.cpp
++++ b/ArpSrc/ArpKernel/ArpDocumentButton.cpp
+@@ -14,31 +14,31 @@
+ #include "ArpKernel/ArpDocumentButton.h"
+ 
+ #ifndef _WINDOW_H
+-#include <be/interface/Window.h>
++#include <Window.h>
+ #endif
+ 
+ #ifndef _SCREEN_H
+-#include <be/interface/Screen.h>
++#include <Screen.h>
+ #endif
+ 
+ #ifndef _APPLICATION_H
+-#include <be/app/Application.h>
++#include <Application.h>
+ #endif
+ 
+ #ifndef _ROSTER_H
+-#include <be/app/Roster.h>
++#include <Roster.h>
+ #endif
+ 
+ #ifndef _APPFILEINFO_H
+-#include <be/storage/AppFileInfo.h>
++#include <AppFileInfo.h>
+ #endif
+ 
+ #ifndef _FILE_H
+-#include <be/storage/File.h>
++#include <File.h>
+ #endif
+ 
+ #ifndef _TRANSLATION_UTILS_H
+-#include <be/translation/TranslationUtils.h>
++#include <TranslationUtils.h>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPDEBUG_H
+diff --git a/ArpSrc/ArpKernel/ArpNotificationRegistry.cpp b/ArpSrc/ArpKernel/ArpNotificationRegistry.cpp
+index 4c2474c..9d55721 100644
+--- a/ArpSrc/ArpKernel/ArpNotificationRegistry.cpp
++++ b/ArpSrc/ArpKernel/ArpNotificationRegistry.cpp
+@@ -15,7 +15,7 @@
+ #include "ArpKernel/ArpNotificationRegistry.h"
+ #endif
+ #ifndef _LOOPER_H
+-#include <be/app/Looper.h>
++#include <Looper.h>
+ #endif
+ #include <stdio.h>
+ #include <assert.h>
+diff --git a/ArpSrc/ArpLayout/ArpLayoutView.cpp b/ArpSrc/ArpLayout/ArpLayoutView.cpp
+index ae1cc04..66af5fd 100644
+--- a/ArpSrc/ArpLayout/ArpLayoutView.cpp
++++ b/ArpSrc/ArpLayout/ArpLayoutView.cpp
+@@ -20,7 +20,7 @@
+ #include "ArpKernel/ArpDebug.h"
+ #endif
+ 
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #include <float.h>
+ 
+ ArpMOD();
+diff --git a/ArpSrc/ArpNetwork/ArpTelnetSettings.cpp b/ArpSrc/ArpNetwork/ArpTelnetSettings.cpp
+index 98a5bb7..653f64c 100644
+--- a/ArpSrc/ArpNetwork/ArpTelnetSettings.cpp
++++ b/ArpSrc/ArpNetwork/ArpTelnetSettings.cpp
+@@ -12,43 +12,43 @@
+ */
+ 
+ #ifndef _BUTTON_H
+-#include <be/interface/Button.h>
++#include <Button.h>
+ #endif
+ 
+ #ifndef _MENUFIELD_H
+-#include <be/interface/MenuField.h>
++#include <MenuField.h>
+ #endif
+ 
+ #ifndef _POPUPMENU_H
+-#include <be/interface/PopUpMenu.h>
++#include <PopUpMenu.h>
+ #endif
+ 
+ #ifndef _MENUITEM_H
+-#include <be/interface/MenuItem.h>
++#include <MenuItem.h>
+ #endif
+ 
+ #ifndef _COLORCONTROL_H
+-#include <be/interface/ColorControl.h>
++#include <ColorControl.h>
+ #endif
+ 
+ #ifndef _STRINGVIEW_H
+-#include <be/interface/StringView.h>
++#include <StringView.h>
+ #endif
+ 
+ #ifndef _CHECKBOX_H
+-#include <be/interface/CheckBox.h>
++#include <CheckBox.h>
+ #endif
+ 
+ #ifndef _SCREEN_H
+-#include <be/interface/Screen.h>
++#include <Screen.h>
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #ifndef _UTF8_H
+-#include <be/support/UTF8.h>
++#include <UTF8.h>
+ #endif
+ 
+ #ifndef ARPNETWORK_ARPTELNET_H
+diff --git a/ArpSrc/ArpNetwork/ArpTelnetSettings.h b/ArpSrc/ArpNetwork/ArpTelnetSettings.h
+index 8640b70..c85a6a8 100644
+--- a/ArpSrc/ArpNetwork/ArpTelnetSettings.h
++++ b/ArpSrc/ArpNetwork/ArpTelnetSettings.h
+@@ -32,11 +32,11 @@
+ #define ARPTELNETSETTINGS_H
+ 
+ #ifndef _VIEW_H
+-#include <be/interface/View.h>
++#include <View.h>
+ #endif
+ 
+ #ifndef _MESSENGER_H
+-#include <be/app/Messenger>
++#include <Messenger>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPMESSAGE_H
+diff --git a/ArpSrc/ArpTerminal/ArpEmulator.cpp b/ArpSrc/ArpTerminal/ArpEmulator.cpp
+index f1a4787..eeeb8af 100644
+--- a/ArpSrc/ArpTerminal/ArpEmulator.cpp
++++ b/ArpSrc/ArpTerminal/ArpEmulator.cpp
+@@ -20,19 +20,19 @@
+ #endif
+ 
+ #ifndef _MESSAGE_H
+-#include <be/app/Message.h>
++#include <Message.h>
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #ifndef _INTERFACE_DEFS_H
+-#include <be/interface/InterfaceDefs.h>
++#include <InterfaceDefs.h>
+ #endif
+ 
+ #ifndef _VIEW_H
+-#include <be/interface/View.h>
++#include <View.h>
+ #endif
+ 
+ #include <string.h>
+diff --git a/ArpSrc/ArpTerminal/ArpRemoteTerminal.cpp b/ArpSrc/ArpTerminal/ArpRemoteTerminal.cpp
+index bba7131..c5a3de0 100644
+--- a/ArpSrc/ArpTerminal/ArpRemoteTerminal.cpp
++++ b/ArpSrc/ArpTerminal/ArpRemoteTerminal.cpp
+@@ -40,7 +40,7 @@
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ ArpMOD();
+diff --git a/ArpSrc/ArpTerminal/ArpTerminalSettings.cpp b/ArpSrc/ArpTerminal/ArpTerminalSettings.cpp
+index 092ae59..1d23300 100644
+--- a/ArpSrc/ArpTerminal/ArpTerminalSettings.cpp
++++ b/ArpSrc/ArpTerminal/ArpTerminalSettings.cpp
+@@ -12,43 +12,43 @@
+ */
+ 
+ #ifndef _BUTTON_H
+-#include <be/interface/Button.h>
++#include <Button.h>
+ #endif
+ 
+ #ifndef _MENUFIELD_H
+-#include <be/interface/MenuField.h>
++#include <MenuField.h>
+ #endif
+ 
+ #ifndef _POPUPMENU_H
+-#include <be/interface/PopUpMenu.h>
++#include <PopUpMenu.h>
+ #endif
+ 
+ #ifndef _MENUITEM_H
+-#include <be/interface/MenuItem.h>
++#include <MenuItem.h>
+ #endif
+ 
+ #ifndef _COLORCONTROL_H
+-#include <be/interface/ColorControl.h>
++#include <ColorControl.h>
+ #endif
+ 
+ #ifndef _STRINGVIEW_H
+-#include <be/interface/StringView.h>
++#include <StringView.h>
+ #endif
+ 
+ #ifndef _CHECKBOX_H
+-#include <be/interface/CheckBox.h>
++#include <CheckBox.h>
+ #endif
+ 
+ #ifndef _SCREEN_H
+-#include <be/interface/Screen.h>
++#include <Screen.h>
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #ifndef _UTF8_H
+-#include <be/support/UTF8.h>
++#include <UTF8.h>
+ #endif
+ 
+ #ifndef ARPTERMINAL_ARPREMOTETERMINAL_H
+diff --git a/ArpSrc/ArpTerminal/ArpTerminalSettings.h b/ArpSrc/ArpTerminal/ArpTerminalSettings.h
+index 913c71d..12c9016 100644
+--- a/ArpSrc/ArpTerminal/ArpTerminalSettings.h
++++ b/ArpSrc/ArpTerminal/ArpTerminalSettings.h
+@@ -41,11 +41,11 @@
+ #define ARPTERMINALSETTINGS_H
+ 
+ #ifndef _VIEW_H
+-#include <be/interface/View.h>
++#include <View.h>
+ #endif
+ 
+ #ifndef _MESSENGER_H
+-#include <be/app/Messenger>
++#include <Messenger>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPMESSAGE_H
+diff --git a/ArpSrc/FFont/FFont.cpp b/ArpSrc/FFont/FFont.cpp
+index 1e10a85..1d8887d 100644
+--- a/ArpSrc/FFont/FFont.cpp
++++ b/ArpSrc/FFont/FFont.cpp
+@@ -20,7 +20,7 @@
+ #endif
+ 
+ #ifndef _BYTEORDER_H
+-#include <be/support/byteorder.h>
++#include <netinet/in.h>
+ #endif
+ 
+ #include <string.h>
+diff --git a/ArpTest/ArpLayout/LayoutTest.cpp b/ArpTest/ArpLayout/LayoutTest.cpp
+index 8cafe4a..a4d230a 100644
+--- a/ArpTest/ArpLayout/LayoutTest.cpp
++++ b/ArpTest/ArpLayout/LayoutTest.cpp
+@@ -54,11 +54,12 @@
+ #include <ArpKernel/ArpAboutWindow.h>
+ #endif
+ 
+-#include <be/interface/MenuItem.h>
+-#include <be/support/Autolock.h>
++#include <MenuItem.h>
++#include <Autolock.h>
+ 
+ #include <float.h>
+ #include <malloc.h>
++#include <mcheck.h>
+ 
+ #ifndef ARPKERNEL_ARPDEBUG_H
+ #include <ArpKernel/ArpDebug.h>
+diff --git a/ArpTest/ArpLayout/LayoutTest.h b/ArpTest/ArpLayout/LayoutTest.h
+index 6cd7866..0292d6d 100644
+--- a/ArpTest/ArpLayout/LayoutTest.h
++++ b/ArpTest/ArpLayout/LayoutTest.h
+@@ -47,15 +47,15 @@
+ #define LAYOUTTEST_H
+ 
+ #ifndef _APPLICATION_H
+-#include <be/app/Application.h>
++#include <Application.h>
+ #endif
+ 
+ #ifndef _MESSENGER_H
+-#include <be/app/Messenger.h>
++#include <Messenger.h>
+ #endif
+ 
+ #ifndef _WINDOW_H
+-#include <be/interface/Window.h>
++#include <Window.h>
+ #endif
+ 
+ #ifndef ARPLAYOUT_ARPROOTLAYOUT_H
+diff --git a/ArpTest/ArpLayout/PrefWindow.h b/ArpTest/ArpLayout/PrefWindow.h
+index ee61ad7..3a7e3a7 100644
+--- a/ArpTest/ArpLayout/PrefWindow.h
++++ b/ArpTest/ArpLayout/PrefWindow.h
+@@ -60,6 +60,9 @@
+ #include <Window.h>
+ #endif
+ 
++#include <ListView.h>
++#include <StringItem.h>
++
+ #ifndef ARPKERNEL_ARPMESSAGE_H
+ #include <ArpKernel/ArpMessage.h>
+ #endif
+diff --git a/ArpTest/ArpLayout/TermExample.cpp b/ArpTest/ArpLayout/TermExample.cpp
+index 9569aa4..c19a76f 100644
+--- a/ArpTest/ArpLayout/TermExample.cpp
++++ b/ArpTest/ArpLayout/TermExample.cpp
+@@ -18,47 +18,47 @@
+ //#define USE_STREAMS 1
+ 
+ #ifndef _BUTTON_H
+-#include <be/interface/Button.h>
++#include <Button.h>
+ #endif
+ 
+ #ifndef _TABVIEW_H
+-#include <be/interface/TabView.h>
++#include <TabView.h>
+ #endif
+ 
+ #ifndef _MENUFIELD_H
+-#include <be/interface/MenuField.h>
++#include <MenuField.h>
+ #endif
+ 
+ #ifndef _POPUPMENU_H
+-#include <be/interface/PopUpMenu.h>
++#include <PopUpMenu.h>
+ #endif
+ 
+ #ifndef _MENUITEM_H
+-#include <be/interface/MenuItem.h>
++#include <MenuItem.h>
+ #endif
+ 
+ #ifndef _COLORCONTROL_H
+-#include <be/interface/ColorControl.h>
++#include <ColorControl.h>
+ #endif
+ 
+ #ifndef _STRINGVIEW_H
+-#include <be/interface/StringView.h>
++#include <StringView.h>
+ #endif
+ 
+ #ifndef _CHECKBOX_H
+-#include <be/interface/CheckBox.h>
++#include <CheckBox.h>
+ #endif
+ 
+ #ifndef _SCREEN_H
+-#include <be/interface/Screen.h>
++#include <Screen.h>
+ #endif
+ 
+ #ifndef _AUTOLOCK_H
+-#include <be/support/Autolock.h>
++#include <Autolock.h>
+ #endif
+ 
+ #ifndef _MESSENGER_H
+-#include <be/app/Messenger>
++#include <Messenger>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPMESSAGE_H
+diff --git a/ArpTest/ArpLayout/TermExample.h b/ArpTest/ArpLayout/TermExample.h
+index 8d7cb3b..bc80d18 100644
+--- a/ArpTest/ArpLayout/TermExample.h
++++ b/ArpTest/ArpLayout/TermExample.h
+@@ -37,11 +37,11 @@
+ #define TERMEXAMPLE_H
+ 
+ #ifndef _VIEW_H
+-#include <be/interface/View.h>
++#include <View.h>
+ #endif
+ 
+ #ifndef _MESSENGER_H
+-#include <be/app/Messenger>
++#include <Messenger>
+ #endif
+ 
+ #ifndef ARPKERNEL_ARPMESSAGE_H

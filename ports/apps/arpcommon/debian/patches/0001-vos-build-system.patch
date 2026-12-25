@@ -1,0 +1,173 @@
+Description: V\OS build system hooks and packaging entry point
+ The top-level Makefile no longer recurses through */Makefile (several
+ directories ship no Makefile and the recursive rules ignored failures);
+ it now defines NAME for the debhelper engine, builds the six ArpSrc
+ libraries and the LayoutTest demo with fatal errors, and stages the
+ binary at obj/$(NAME).  makefiles/platform learns the x86_64 host CPU,
+ the V\OS include paths and LinuxBuildCompatibility.h, drops the dead
+ -fcheck-memory-usage/-D_KERNEL_MODE flags and the unavailable
+ libstdc++.r4, and links -lm.  makefiles/project puts the static
+ archives before the shared libraries and appends $(LINK_LIBS) (exported
+ by the engine) at the end of the link.  makefiles/library lets a
+ project opt out of the Metrowerks .r scan, which ArpKernel and MakeLayout
+ do because V\OS ships no mwbres (the prebuilt LayoutTest.rsrc is still
+ linked in).
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/arpcommon
+Last-Update: 2026-12-04
+
+diff --git a/ArpSrc/ArpKernel/Makefile b/ArpSrc/ArpKernel/Makefile
+index c870c91..3904e71 100644
+--- a/ArpSrc/ArpKernel/Makefile
++++ b/ArpSrc/ArpKernel/Makefile
+@@ -36,4 +36,8 @@
+ 	ARPROOT		= ../..
+ 	IMG_NAME	= ArpKernel
+ 
++#	V\OS: no mwbres, so the Metrowerks .r resources are not built
++#	(see PORTING-NOTES).
++	RSRC_DIRS	=
++
+ include $(ARPROOT)/makefiles/library
+diff --git a/ArpTest/ArpLayout/MakeLayout b/ArpTest/ArpLayout/MakeLayout
+index 5b73330..bc1b7f4 100644
+--- a/ArpTest/ArpLayout/MakeLayout
++++ b/ArpTest/ArpLayout/MakeLayout
+@@ -54,8 +54,7 @@ ifeq ($(CPU), PPC)
+ endif
+ 
+ #	specify the list of resource files
+-	RSRCS		= LayoutTest \
+-				  $(ARPROOT)/ArpLib/$(OBJ_DIR)/AboutWindow
++	RSRCS		= LayoutTest
+ 	
+ #	specify any additional beos shared libraries needed.
+ 	ADD_BESHLIBS	= translation
+diff --git a/Makefile b/Makefile
+index 79d3286..3788b9f 100644
+--- a/Makefile
++++ b/Makefile
+@@ -33,6 +33,28 @@
+ #
+ #
+ 
+-	SUBMAKES := $(shell echo */Makefile)
++	NAME		= LayoutTest
+ 
+-include makefiles/submakes
++#	V\OS packaging entry point (debian/patches): the debhelper
++#	vos_makefile_engine runs the default goal with OBJ_DIR=obj and then
++#	installs obj/$(NAME), so build the libraries the LayoutTest demo
++#	links against, build the demo, and stage the binary where the engine
++#	expects it.  Errors are fatal: the original recursive rules swallowed
++#	failures, and */Makefile also listed directories without a Makefile.
++all:
++	@set -e; \
++	for lib in ArpCollections ArpKernel FFont ArpLayout ArpTerminal ArpNetwork; do \
++		echo "==> Making ArpSrc/$$lib"; \
++		$(MAKE) -C ArpSrc/$$lib LOCAL_MAKE=1 -f Makefile obj/lib$$lib.a; \
++	done
++	@mkdir -p ArpLib/obj
++	@for lib in ArpCollections ArpKernel FFont ArpLayout ArpTerminal ArpNetwork; do \
++		cp ArpSrc/$$lib/obj/lib$$lib.a ArpLib/obj/; \
++	done
++	@echo "==> Making ArpTest/ArpLayout/MakeLayout"
++	@$(MAKE) -C ArpTest/ArpLayout LOCAL_MAKE=1 -f MakeLayout
++	@mkdir -p obj
++	@cp ArpTest/ArpLayout/obj/LayoutTest obj/$(NAME)
++
++clean:
++	@rm -rf obj ArpLib ArpSrc/*/obj ArpTest/ArpLayout/obj
+diff --git a/makefiles/library b/makefiles/library
+index 3fe816a..b40aa53 100644
+--- a/makefiles/library
++++ b/makefiles/library
+@@ -65,7 +65,7 @@ include $(ARPROOT)/makefiles/platform
+ #	specify the list of source files
+ 	SRCS		= $(shell ls 2>/dev/null -1 *.cpp)
+ 
+-	RSRC_DIRS	= $(shell ls 2>/dev/null -1 *.r)
++	RSRC_DIRS	?= $(shell ls 2>/dev/null -1 *.r)
+ 
+ ifeq ($(CPU), ppc)
+ 	CFLAGS		= -str pool -ansi strict -bool on -requireprotos
+diff --git a/makefiles/platform b/makefiles/platform
+index 1cfb7c9..ba3fbb6 100644
+--- a/makefiles/platform
++++ b/makefiles/platform
+@@ -82,6 +82,8 @@ ifndef CPU
+ 	MACHINE =$(shell uname -m)
+ ifeq ($(MACHINE), BePC)
+ 	CPU = x86
++else ifeq ($(MACHINE), x86_64)
++	CPU = x86
+ else
+ 	CPU = ppc
+ endif
+@@ -150,7 +152,7 @@ endif
+ 	MWLIBRARIES		=	/boot/develop/lib/$(CPU)
+ 
+ #	specify the default libraries
+-	DEFAULT_LIBS	=	be root
++	DEFAULT_LIBS	=	be root m
+ 
+ #	specify the MIMESET tool
+ 	MIMESET			= mimeset
+@@ -167,11 +169,18 @@ endif
+ 
+ #		set the initial compiler flags
+ ifndef RELEASE_BUILD
+-		CPLATFLAGS		= -g -DArpDEBUG=1 -fcheck-memory-usage -D_KERNEL_MODE
++		CPLATFLAGS		= -g
+ else
+ 		CPLATFLAGS		= 
+ endif
+ 
++#	V\OS: the packaged include paths and the build-compatibility header,
++#	the same way the V\OS makefile-engine passes them.  The legacy
++#	-fcheck-memory-usage and -D_KERNEL_MODE debug flags no longer exist
++#	on the toolchain, and the debug instrumentation is off by default.
++	CPLATFLAGS		+= $(shell cat /etc/vos.specs)
++	CPLATFLAGS		+= -include LinuxBuildCompatibility.h
++
+ #		specify the basic linker flags
+ 		LDPLATFLAGS		=
+ 
+@@ -244,7 +253,7 @@ endif
+ 		endif
+ 		
+ #		specify the Standard C++ link library
+-		CPPLIB			= stdc++.r4
++		CPPLIB			= stdc++
+ 
+ else
+ 
+diff --git a/makefiles/project b/makefiles/project
+index 4a58b83..f4de8a3 100644
+--- a/makefiles/project
++++ b/makefiles/project
+@@ -98,7 +98,10 @@ endif
+ 	LDFLAGS		+= $(LDPLATFLAGS)
+ 
+ #	create the final list of libraries to include
+-	LIBS_TO_USE =	$(addprefix -l, $(addsuffix $(LIB_EXTENTION), $(ADD_SHLIBS) $(DEFAULT_LIBS) $(ADD_BESHLIBS)))  $(ADD_STLIBS) $(ADD_BESTLIBS)
++	# static archives first, shared libraries after them, so that the
++	# shared libraries satisfy references coming out of the archives
++	# (Debian's ld links left to right with --as-needed).
++	LIBS_TO_USE =	$(ADD_STLIBS) $(ADD_BESTLIBS) $(addprefix -l, $(addsuffix $(LIB_EXTENTION), $(ADD_SHLIBS) $(DEFAULT_LIBS) $(ADD_BESHLIBS)))
+ 	
+ 
+ #	additional common linker flags
+@@ -157,7 +160,10 @@ endef
+ ifeq ($(IMG_TYPE), STATIC)
+ 	BUILD_LINE = ar -cru $@ $(OBJS)
+ else
+-	BUILD_LINE = $(LD) -o $@ $(OBJS) $(LDFLAGS) $(MAPFLAGS) $(SYMBOLFLAGS)
++	# LINK_LIBS comes from the environment (the V\OS debhelper engine
++	# exports -lroot -lm); it must follow the static archives so the
++	# shared libraries satisfy their undefined references.
++	BUILD_LINE = $(LD) -o $@ $(OBJS) $(LDFLAGS) $(MAPFLAGS) $(SYMBOLFLAGS) $(LINK_LIBS)
+ endif
+ 
+ $(TARGET): $(OBJS) $(ALL_APP_RESOURCES) $(ADD_STLIBS)
