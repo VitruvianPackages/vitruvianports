@@ -1,0 +1,17 @@
+Source: snapshot
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/Snapshot
+
+Package: snapshot
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: zip
+Description: take timestamped zip snapshots of files and folders
+ Snapshot is a small application (and Tracker add-on) that archives the
+ selected files or folders into a zip file with a timestamp in its name,
+ stored under the user's Snapshots directory.

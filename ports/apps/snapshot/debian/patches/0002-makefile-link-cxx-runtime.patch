@@ -1,0 +1,24 @@
+Description: link the C++ runtime the makefile-engine recommends
+ LIBS lists only be, so the link line the engine builds (cc ... -lroot -lm
+ -lbe) never names libstdc++; Debian's ld does not resolve operator
+ delete through libbe and fails with "undefined reference to symbol
+ _ZdlPvm@@CXXABI_1.3.9 / libstdc++.so.6: error adding symbols: DSO missing
+ from command line" (observed in this container's build). The engine
+ documents $(STDCPPLIBS) as the way to pull the C++ runtime in, which is
+ what this adds; nothing else in the makefile changes.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-12-02
+
+--- a/Makefile	2026-12-02 15:38:13.060189046 +0000
++++ b/Makefile	2026-12-02 15:38:13.060189046 +0000
+@@ -54,7 +54,7 @@
+ #	- 	if your library does not follow the standard library naming scheme,
+ #		you need to specify the path to the library and it's name.
+ #		(e.g. for mylib.a, specify "mylib.a" or "path/mylib.a")
+-LIBS = be
++LIBS = be $(STDCPPLIBS)
+ 
+ #	Specify additional paths to directories following the standard libXXX.so
+ #	or libXXX.a naming scheme. You can specify full paths or paths relative

@@ -1,0 +1,22 @@
+Description: compare entry_ref directories through the V\OS accessor
+ V\OS encapsulates entry_ref: the legacy public fields device/directory/node
+ became accessor methods (device(), directory(), node()), so the raw field
+ comparison no longer compiles. Both sides of the same-folder test go through
+ directory(), which reports the real identity the legacy field carried; the
+ rest of the ref handling (name, FindRef) is untouched.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-12-02
+
+--- a/Snapshot.cpp	2026-12-02 14:06:55.856304315 +0000
++++ b/Snapshot.cpp	2026-12-02 14:12:10.309233118 +0000
+@@ -252,7 +252,7 @@
+ 		
+ 		if (index > 0)
+ 		{
+-			if (last_ref.directory != ref.directory)
++			if (last_ref.directory() != ref.directory())
+ 			{
+ 				same_folder	=	false;
+ 				break;
