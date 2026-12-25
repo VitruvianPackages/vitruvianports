@@ -1,0 +1,337 @@
+Description: Add a Generic Makefile-Engine Makefile
+  Upstream builds with jam (Jamfile), which V\OS does not ship. This
+  lists the sources, include paths, the resource file and the link
+  libraries for the packaged Makefile-Engine; the engine does the
+  compiling, resource embedding and link.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Vos-Delta: new file - Generic Makefile-Engine Makefile replacing the
+  jam build; includes the bundled agg and CImg include dirs and the
+  freetype system include dir, DEFINES for the legacy API macro and
+  cimg_display_type=0 (no X11 display code on V\OS), and appends the
+  bundled agg include dirs after the engine include so they win over
+  the system agg headers from /etc/vos.specs.
+
+--- a/Makefile
++++ b/Makefile
+@@ -0,0 +1,320 @@
++# Copyright 2026, Dario Casalinuovo. All rights reserved.
++# Makefile for WonderBrush on V\OS (V\OS port addition, see debian/patches).
++# A Generic Makefile-Engine project: the engine does the compiling, the
++# resource embedding and the link; this file only lists what to build.
++
++NAME = WonderBrush
++TYPE = APP
++# from src/WonderBrush.rdef: resource app_signature
++APP_MIME_SIG = application/x-vnd.YellowBites.WonderBrush2
++
++# Real legacy compilers predefine __HAIKU__; V\OS toolchains do not, so
++# every __HAIKU__ guard in the sources would silently select the other path.
++# cimg_display_type=0: CImg 1.18 keys its X11 display code off the linux
++# macro, which this compiler predefines; the app renders through the
++# interface kit and never uses CImg's own display.
++DEFINES = __HAIKU__ cimg_display_type=0
++
++SRCS = \
++	src/edits/base/CompoundEdit.cpp \
++	src/edits/base/EditContext.cpp \
++	src/edits/base/EditManager.cpp \
++	src/edits/base/EditStack.cpp \
++	src/edits/base/UndoableEdit.cpp \
++	src/edits/MoveObjectsEdit.cpp \
++	src/edits/MovePathsEdit.cpp \
++	src/edits/RemoveObjectsEdit.cpp \
++	src/gui/misc/InputTextView.cpp \
++	src/gui/misc/NavigatorView.cpp \
++	src/gui/misc/NummericalTextView.cpp \
++	src/gui/misc/Panel.cpp \
++	src/gui/misc/StringTextView.cpp \
++	src/gui/misc/SwatchGroup.cpp \
++	src/gui/misc/SwatchView.cpp \
++	src/gui/misc/TextViewPopup.cpp \
++	src/gui/misc/haiku/DualSlider.cpp \
++	src/gui/misc/haiku/FontPopup.cpp \
++	src/gui/misc/haiku/IconButton.cpp \
++	src/gui/misc/haiku/IconOptionsControl.cpp \
++	src/gui/misc/LabelPopup.cpp \
++	src/gui/misc/haiku/NavigatorViewPlatformDelegate.cpp \
++	src/gui/tools/haiku/BrushToolConfigView.cpp \
++	src/gui/tools/haiku/PathToolConfigView.cpp \
++	src/gui/tools/haiku/RectangleToolConfigView.cpp \
++	src/gui/tools/haiku/TextToolConfigView.cpp \
++	src/gui/tools/haiku/TransformToolConfigView.cpp \
++	src/gui/CanvasView.cpp \
++	src/gui/InspectorView.cpp \
++	src/gui/ToolConfigView.cpp \
++	src/gui/haiku/ObjectTreeView.cpp \
++	src/gui/haiku/ResizeImagePanel.cpp \
++	src/gui/haiku/ResourceTreeView.cpp \
++	src/gui/haiku/SavePanel.cpp \
++	src/gui/haiku/Window.cpp \
++	src/import_export/Exporter.cpp \
++	src/import_export/bitmap/BitmapExporter.cpp \
++	src/import_export/bitmap/BitmapImporter.cpp \
++	src/import_export/message/ArchiveVisitor.cpp \
++	src/import_export/message/MessageExporter.cpp \
++	src/import_export/message/MessageImporter.cpp \
++	src/import_export/message/WonderBrush2Importer.cpp \
++	src/model/BaseObject.cpp \
++	src/model/CloneContext.cpp \
++	src/model/CopyCloneContext.cpp \
++	src/model/CurrentColor.cpp \
++	src/model/Selectable.cpp \
++	src/model/Selection.cpp \
++	src/model/fills/Color.cpp \
++	src/model/fills/ColorProvider.cpp \
++	src/model/fills/ColorShade.cpp \
++	src/model/fills/Brush.cpp \
++	src/model/fills/Gradient.cpp \
++	src/model/fills/Paint.cpp \
++	src/model/fills/StrokeProperties.cpp \
++	src/model/fills/Style.cpp \
++	src/model/document/Document.cpp \
++	src/model/objects/BoundedObject.cpp \
++	src/model/snapshots/BoundedObjectSnapshot.cpp \
++	src/model/objects/BrushStroke.cpp \
++	src/model/snapshots/BrushStrokeSnapshot.cpp \
++	src/model/objects/Filter.cpp \
++	src/model/snapshots/FilterSnapshot.cpp \
++	src/model/objects/FilterBrightness.cpp \
++	src/model/snapshots/FilterBrightnessSnapshot.cpp \
++	src/model/objects/FilterContrast.cpp \
++	src/model/snapshots/FilterContrastSnapshot.cpp \
++	src/model/objects/FilterDropShadow.cpp \
++	src/model/snapshots/FilterDropShadowSnapshot.cpp \
++	src/model/objects/FilterSaturation.cpp \
++	src/model/snapshots/FilterSaturationSnapshot.cpp \
++	src/model/objects/Image.cpp \
++	src/model/snapshots/ImageSnapshot.cpp \
++	src/model/objects/Layer.cpp \
++	src/model/objects/LayerObserver.cpp \
++	src/model/snapshots/LayerSnapshot.cpp \
++	src/model/objects/Object.cpp \
++	src/model/snapshots/ObjectSnapshot.cpp \
++	src/model/objects/PathInstance.cpp \
++	src/model/objects/Rect.cpp \
++	src/model/snapshots/RectSnapshot.cpp \
++	src/model/objects/Shape.cpp \
++	src/model/objects/ShapeObserver.cpp \
++	src/model/snapshots/ShapeSnapshot.cpp \
++	src/model/objects/Styleable.cpp \
++	src/model/snapshots/StyleableSnapshot.cpp \
++	src/model/objects/Text.cpp \
++	src/model/snapshots/TextSnapshot.cpp \
++	src/model/text/CharacterStyle.cpp \
++	src/model/text/Font.cpp \
++	src/model/text/StyleRun.cpp \
++	src/model/text/StyleRunList.cpp \
++	src/platform/haiku/platform_bitmap_support.cpp \
++	src/platform/haiku/platform_support.cpp \
++	src/platform/haiku/platform_support_ui.cpp \
++	src/render/AlphaBuffer.cpp \
++	src/render/FontCache.cpp \
++	src/render/GaussFilter.cpp \
++	src/render/LayoutContext.cpp \
++	src/render/LayoutState.cpp \
++	src/render/Path.cpp \
++	src/render/PixelBuffer.cpp \
++	src/render/RenderBuffer.cpp \
++	src/render/RenderEngine.cpp \
++	src/render/RenderManager.cpp \
++	src/render/RenderThread.cpp \
++	src/render/StackBlurFilter.cpp \
++	src/render/TextLayout.cpp \
++	src/render/TextRenderer.cpp \
++	src/render/VertexSource.cpp \
++	src/render/text/FontRegistry.cpp \
++	src/savers/AttributeSaver.cpp \
++	src/savers/BitmapSetSaver.cpp \
++	src/savers/DocumentSaver.cpp \
++	src/savers/FileSaver.cpp \
++	src/savers/NativeSaver.cpp \
++	src/savers/SimpleFileSaver.cpp \
++	src/support/AbstractLOAdapter.cpp \
++	src/support/bitmap_compression.cpp \
++	src/support/bitmap_support.cpp \
++	src/support/Debug.cpp \
++	src/support/HashString.cpp \
++	src/support/Listener.cpp \
++	src/support/ListenerAdapter.cpp \
++	src/support/Notifier.cpp \
++	src/support/ObjectTracker.cpp \
++	src/support/Referenceable.cpp \
++	src/support/RWLocker.cpp \
++	src/support/support.cpp \
++	src/support/support_settings.cpp \
++	src/support/support_ui.cpp \
++	src/support/StackTrace.cpp \
++	src/support/Transformable.cpp \
++	src/tools/DragStateViewState.cpp \
++	src/tools/Tool.cpp \
++	src/tools/ToolListener.cpp \
++	src/tools/TransformViewState.cpp \
++	src/tools/brush/BrushTool.cpp \
++	src/tools/brush/BrushToolState.cpp \
++	src/tools/path/PathTool.cpp \
++	src/tools/path/PathToolState.cpp \
++	src/tools/rectangle/RectangleTool.cpp \
++	src/tools/rectangle/RectangleToolState.cpp \
++	src/tools/text/TextTool.cpp \
++	src/tools/text/TextToolState.cpp \
++	src/tools/transform/ChannelTransform.cpp \
++	src/tools/transform/TransformableGroup.cpp \
++	src/tools/transform/TransformTool.cpp \
++	src/tools/transform/TransformToolState.cpp \
++	src/WonderBrush.cpp \
++	src/agg/src/agg_arc.cpp \
++	src/agg/src/agg_arrowhead.cpp \
++	src/agg/src/agg_bezier_arc.cpp \
++	src/agg/src/agg_bspline.cpp \
++	src/agg/src/agg_color_rgba.cpp \
++	src/agg/src/agg_curves.cpp \
++	src/agg/src/agg_embedded_raster_fonts.cpp \
++	src/agg/font_freetype/agg_font_freetype.cpp \
++	src/agg/src/agg_gsv_text.cpp \
++	src/agg/src/agg_image_filters.cpp \
++	src/agg/src/agg_line_aa_basics.cpp \
++	src/agg/src/agg_line_profile_aa.cpp \
++	src/agg/src/agg_rounded_rect.cpp \
++	src/agg/src/agg_sqrt_tables.cpp \
++	src/agg/src/agg_trans_affine.cpp \
++	src/agg/src/agg_trans_double_path.cpp \
++	src/agg/src/agg_trans_perspective.cpp \
++	src/agg/src/agg_trans_single_path.cpp \
++	src/agg/src/agg_trans_warp_magnifier.cpp \
++	src/agg/src/agg_vcgen_bspline.cpp \
++	src/agg/src/agg_vcgen_contour.cpp \
++	src/agg/src/agg_vcgen_dash.cpp \
++	src/agg/src/agg_vcgen_markers_term.cpp \
++	src/agg/src/agg_vcgen_smooth_poly1.cpp \
++	src/agg/src/agg_vcgen_stroke.cpp \
++	src/agg/src/agg_vpgen_clip_polygon.cpp \
++	src/agg/src/agg_vpgen_clip_polyline.cpp \
++	src/agg/src/agg_vpgen_segmentator.cpp \
++	src/gui/colorpicker/AlphaSlider.cpp \
++	src/gui/colorpicker/ColorField.cpp \
++	src/gui/colorpicker/ColorPickerPanel.cpp \
++	src/gui/colorpicker/ColorPickerView.cpp \
++	src/gui/colorpicker/ColorPreview.cpp \
++	src/gui/colorpicker/ColorSlider.cpp \
++	src/gui/columntreeview/Column.cpp \
++	src/gui/columntreeview/ColumnHeader.cpp \
++	src/gui/columntreeview/ColumnHeaderView.cpp \
++	src/gui/columntreeview/ColumnHeaderViewStates.cpp \
++	src/gui/columntreeview/ColumnItem.cpp \
++	src/gui/columntreeview/ColumnListModel.cpp \
++	src/gui/columntreeview/ColumnTreeItem.cpp \
++	src/gui/columntreeview/ColumnTreeItemCompare.cpp \
++	src/gui/columntreeview/ColumnTreeItemHandle.cpp \
++	src/gui/columntreeview/ColumnTreeModel.cpp \
++	src/gui/columntreeview/ColumnTreeModelListener.cpp \
++	src/gui/columntreeview/ColumnTreeView.cpp \
++	src/gui/columntreeview/ColumnTreeViewColors.cpp \
++	src/gui/columntreeview/ColumnTreeViewStates.cpp \
++	src/gui/columntreeview/DefaultColumnTreeItemHandle.cpp \
++	src/gui/columntreeview/DefaultColumnTreeModel.cpp \
++	src/gui/columntreeview/EasyColumnTreeItem.cpp \
++	src/gui/columntreeview/LabelColumnHeader.cpp \
++	src/gui/columntreeview/TextColumnTreeItem.cpp \
++	src/gui/propertylistview/PropertyEditorFactory.cpp \
++	src/gui/propertylistview/PropertyEditorView.cpp \
++	src/gui/propertylistview/PropertyItemView.cpp \
++	src/gui/propertylistview/PropertyListView.cpp \
++	src/gui/propertylistview/specific_properties/BoolValueView.cpp \
++	src/gui/propertylistview/specific_properties/ColorValueView.cpp \
++	src/gui/propertylistview/specific_properties/FloatValueView.cpp \
++	src/gui/propertylistview/specific_properties/EmptyValueView.cpp \
++	src/gui/propertylistview/specific_properties/IconValueView.cpp \
++	src/gui/propertylistview/specific_properties/Int64ValueView.cpp \
++	src/gui/propertylistview/specific_properties/IntValueView.cpp \
++	src/gui/propertylistview/specific_properties/OptionValueView.cpp \
++	src/gui/propertylistview/specific_properties/StringValueView.cpp \
++	src/gui/propertylistview/specific_properties/SwatchValueView.cpp \
++	src/gui/propertylistview/specific_properties/TextInputValueView.cpp \
++	src/gui/scrollview/Scrollable.cpp \
++	src/gui/scrollview/ScrollableView.cpp \
++	src/gui/scrollview/Scroller.cpp \
++	src/gui/scrollview/haiku/ScrollView.cpp \
++	src/gui/stateview/BackBufferedStateView.cpp \
++	src/gui/stateview/StateView.cpp \
++	src/gui/stateview/ViewState.cpp \
++	src/model/property/specific_properties/ColorProperty.cpp \
++	src/model/property/specific_properties/IconProperty.cpp \
++	src/model/property/specific_properties/Int64Property.cpp \
++	src/model/property/specific_properties/OptionProperty.cpp \
++	src/model/property/CommonPropertyIDs.cpp \
++	src/model/property/Property.cpp \
++	src/model/property/PropertyObject.cpp \
++	src/model/property/PropertyObjectProperty.cpp
++
++LOCAL_INCLUDE_PATHS = \
++	src \
++	src/agg/font_freetype \
++	src/agg/include \
++	src/edits \
++	src/edits/base \
++	src/gui \
++	src/gui/colorpicker \
++	src/gui/colorpicker/haiku \
++	src/gui/columntreeview \
++	src/gui/haiku \
++	src/gui/icons \
++	src/gui/misc \
++	src/gui/misc/haiku \
++	src/gui/popupcontrol \
++	src/gui/propertylistview \
++	src/gui/propertylistview/specific_properties \
++	src/gui/scrollview \
++	src/gui/scrollview/haiku \
++	src/gui/stateview \
++	src/gui/tools/haiku \
++	src/import_export \
++	src/import_export/bitmap \
++	src/import_export/message \
++	src/model \
++	src/model/document \
++	src/model/fills \
++	src/model/objects \
++	src/model/property \
++	src/model/property/specific_properties \
++	src/model/snapshots \
++	src/model/text \
++	src/platform/haiku \
++	src/render \
++	src/render/text \
++	src/savers \
++	src/support \
++	src/tools \
++	src/tools/brush \
++	src/tools/path \
++	src/tools/path/haiku \
++	src/tools/rectangle \
++	src/tools/rectangle/haiku \
++	src/tools/text \
++	src/tools/text/haiku \
++	src/tools/transform \
++	src/tools/transform/haiku
++
++SYSTEM_INCLUDE_PATHS = /usr/include/freetype2
++
++RDEFS = src/WonderBrush.rdef
++
++# freetype is a system library; textencoding/tracker/translation/localestub/
++# be are V\OS kits; z is zlib; stdc++ supc++ because the link driver is cc.
++LIBS = freetype textencoding tracker translation localestub be z m stdc++ supc++
++
++# agg is third-party template code: same -w the jam build gave it.
++COMPILER_FLAGS = -w -fpermissive
++
++include $(DEVEL_DIRECTORY)/etc/makefile-engine
++
++# The specs include path reaches the compiler as -I (the engine appends it via
++# CFLAGS) and carries the system agg headers; a plain -I always beats both an
++# -isystem dir and a later -I, so the bundled agg the jam build uses goes in
++# ahead of it as -I (a plain -isystem for the same dir would suppress even the
++# -iquote entry -- verified with gcc 14). -iquote already covers quoted
++# includes; these -I lines cover the angle-bracket ones.
++INCLUDES += -Isrc/agg/include -Isrc/agg/font_freetype -Isrc/cimg

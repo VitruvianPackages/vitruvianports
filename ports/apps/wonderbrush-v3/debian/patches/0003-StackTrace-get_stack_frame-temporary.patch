@@ -1,0 +1,30 @@
+Description: StackTrace: define get_stack_frame() (temporary)
+  SupportDefs.h declares get_stack_frame(), but no V\OS library
+  defines it, so every reference fails at link time. Temporary
+  workaround until libroot provides the function - see VOS-BUGS:
+  headers/os/support/SupportDefs.h:250 declares it with no
+  implementation in the tree and no export in libroot/libbe.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Vos-Delta: adds a local definition of get_stack_frame() returning the
+  current frame address; mark for removal once libroot exports it.
+
+--- a/src/support/StackTrace.cpp
++++ b/src/support/StackTrace.cpp
+@@ -15,6 +15,16 @@
+ #include <image.h>
+ #include <String.h>
+ 
++// VOS-BUGS (temporary): SupportDefs.h declares get_stack_frame(), but no
++// V\OS library defines it (headers/os/support/SupportDefs.h:250), so every
++// reference fails at link time. Until libroot provides one, fall back to the
++// current frame.
++extern "C" void*
++get_stack_frame()
++{
++	return __builtin_frame_address(0);
++}
++
+ struct StackFrame {
+ 	StackFrame*		previous;
+ 	void*			returnAddress;

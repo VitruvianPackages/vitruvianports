@@ -1,0 +1,21 @@
+Source: wonderbrush-v3
+Section: graphics
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libfreetype-dev, zlib1g-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/stippi/WonderBrush-v3
+
+Package: wonderbrush-v3
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: native editor for vector and bitmap graphics on V\OS
+ WonderBrush is an editor for vector and bitmap graphics with layers,
+ brushes, text and path tools. WonderBrush-v3 is a complete rewrite of
+ the original for the legacy system, pinned at upstream commit
+ 7f88c3e4fbe0bca9ef2df7a92d44789877edfe1e (2021-03-02).
+ .
+ Upstream ships a jam build, which V\OS does not carry; a Generic
+ Makefile-Engine Makefile is supplied as a DEP-3 patch and driven by
+ the vos_makefile_engine debhelper buildsystem (class-1 port shape).

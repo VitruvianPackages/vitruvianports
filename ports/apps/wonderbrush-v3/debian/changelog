@@ -1,0 +1,10 @@
+wonderbrush-v3 (0.0+git20210302-1) unstable; urgency=medium
+
+  * Initial V\OS packaging of WonderBrush, a vector and bitmap graphics
+    editor. Upstream: https://github.com/stippi/WonderBrush-v3
+    pinned at 7f88c3e4fbe0bca9ef2df7a92d44789877edfe1e (2021-03-02).
+  * Class-1 shape: a Generic Makefile-Engine Makefile supplied as a
+    DEP-3 patch, driven by the vos_makefile_engine debhelper
+    buildsystem.
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Wed, 11 Nov 2026 09:36:26 +0000

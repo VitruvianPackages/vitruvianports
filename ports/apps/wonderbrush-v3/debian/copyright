@@ -1,0 +1,98 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: WonderBrush
+Source: https://github.com/stippi/WonderBrush-v3
+
+Files: *
+Copyright: 2005-2018, Stephan Aßmus <superstippi@gmx.de>
+           2005-2018, Ingo Weinhold <ingo_weinhold@gmx.de>
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining
+ a copy of this software and associated documentation files (the
+ "Software"), to deal in the Software without restriction, including
+ without limitation the rights to use, copy, modify, merge, publish,
+ distribute, sublicense, and/or sell copies of the Software, and to
+ permit persons to whom the Software is furnished to do so, subject to
+ the following conditions:
+ .
+ The above copyright notice and this permission notice shall be
+ included in all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Files: src/agg/*
+Copyright: 2000-2002, Maxim Shemanarev (http://antigrain.com)
+License: AGG
+ Anti-Grain Geometry is dual-licensed; this tree carries the Modified
+ BSD license text in src/agg/copying (and src/agg/src/copying), which
+ is reproduced there in full.
+
+Files: src/cimg/*
+Copyright: 2000-2018, David Tschumperle and contributors
+License: CeCILL-C
+ The CImg library is distributed under the CeCILL-C or CeCILL v2
+ license; the full texts are shipped with the source as
+ src/cimg/Licence_CeCILL-C_V1-en.txt and
+ src/cimg/Licence_CeCILL_V2-en.txt.
+
+Files: src/brushlib/*
+Copyright: 2008-2011, Martin Renold and contributors
+License: ISC
+ Permission to use, copy, modify, and/or distribute this software for
+ any purpose with or without fee is hereby granted, provided that the
+ above copyright notice and this permission notice appear in all
+ copies.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL
+ WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+ WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+ AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
+ DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
+ PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+ PERFORMANCE OF THIS SOFTWARE.
+
+Files: src/gui/colorpicker/*
+Copyright: BeOS colorpicker author
+License: colorpicker-BeOS
+ May be used without charge in BeOS programs only; re-releases must
+ carry this LICENSE file. The graphics and icons remain the author's
+ property. The full text ships with the source as
+ src/gui/colorpicker/LICENSE.
+
+Files: data/fonts/*
+Copyright: 2010-2012, Adobe Systems Incorporated (Source Sans Pro,
+           Source Code Pro); 2013, Quote-Unquote Apps (Courier Prime);
+           Bitstream and the DejaVu authors (DejaVu); FreeFont authors
+           (FreeMono)
+License: OFL-1.1 and GPL-3 and Bitstream-Vera
+ Each font ships its own license text next to it in data/fonts/
+ (SourceCodePro-LICENSE.txt, SourceSansPro-LICENSE.txt,
+ CourierPrime-LICENSE.txt, DejaVu-LICENSE.txt, FreeMono-LICENSE.txt).
+
+Files: debian/*
+Copyright: 2026, Dario Casalinuovo. All rights reserved.
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining
+ a copy of this software and associated documentation files (the
+ "Software"), to deal in the Software without restriction, including
+ without limitation the rights to use, copy, modify, merge, publish,
+ distribute, sublicense, and/or sell copies of the Software, and to
+ permit persons to whom the Software is furnished to do so, subject to
+ the following conditions:
+ .
+ The above copyright notice and this permission notice shall be
+ included in all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

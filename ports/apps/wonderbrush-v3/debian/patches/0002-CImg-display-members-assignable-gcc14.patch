@@ -1,0 +1,22 @@
+Description: CImg 1.18: make display members assignable (gcc 14)
+  The const members of cimg_library::CImgDisplay break the implicitly
+  generated copy-assignment, which this gcc rejects when the
+  assignment is instantiated.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Vos-Delta: drop const from the color, sigma and opacity members of
+  CImgDisplay; no behaviour change.
+
+--- a/src/cimg/CImg.h
++++ b/src/cimg/CImg.h
+@@ -11999,8 +11999,8 @@
+ 
+     // INNER CLASS used by function CImg<>::draw_fill()
+     template<typename T1,typename T2> struct _draw_fill {
+-      const T1 *const color;
+-      const float sigma,opacity;
++      const T1 *color;
++      float sigma,opacity;
+       const CImg<T1> value;
+       CImg<T2> region;      
+ 
