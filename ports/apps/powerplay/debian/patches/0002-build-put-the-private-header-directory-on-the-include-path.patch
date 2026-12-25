@@ -1,0 +1,31 @@
+Description: build: put the private header directory on the V\OS include path
+ App.cpp and LibraryWindow.cpp include <private/interface/AboutWindow.h>,
+ <private/interface/ColumnListView.h> and <private/interface/ColumnTypes.h>,
+ the Haiku way; upstream's tools/vos-sdk/make-sdk.sh copies exactly those
+ three headers into its own SDK. vos-dev ships them at
+ /system/develop/headers/private/interface/, and /etc/vos.specs lists
+ -I/system/develop/headers, but `pkg-config --cflags vos` does not, so all
+ three includes fail in a package build.
+ Temporary: VOS-BUGS - vos.pc's Cflags (VOS_PC_CFLAGS in
+ build/packages.cmake) omit the private header directories that
+ /etc/vos.specs lists; one-line fix: append -I/system/develop/headers to
+ VOS_PC_CFLAGS, or install the private tree under /usr/include/vos/private
+ as upstream's SDK does. Drop this patch when either lands; the wildcard
+ keeps the line a no-op where the directory is absent.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: https://github.com/idumych/powerplay
+Last-Update: 2026-11-28
+
+--- a/Makefile
++++ b/Makefile
+@@ -71,7 +71,8 @@
+   # VitruvianOS: the Haiku API on Linux, with media2 for the Media Kit
+   PLATFORM     := VOS
+   override CXXFLAGS += $(shell pkg-config --cflags vos) -DAPP_VOS -fPIC \
+-                 -Wno-deprecated-copy
++                 -Wno-deprecated-copy \
++                 $(if $(wildcard /system/develop/headers/private),-I/system/develop/headers)
+   # --export-dynamic, as Haiku links apps: Deskbar instantiates the meter
+   # replicant from the app
+   LIBS         := $(shell pkg-config --libs vos) -ltracker -ltranslation \

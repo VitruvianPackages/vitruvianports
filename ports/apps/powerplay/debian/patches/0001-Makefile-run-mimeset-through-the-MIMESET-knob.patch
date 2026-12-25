@@ -1,0 +1,46 @@
+Description: run mimeset through the MIMESET knob the Makefile-Engine sets
+ The V\OS package build root ships mimeset, but it needs the nexus
+ (/dev/nexus), which a Debian build container does not have: the raw call
+ fails the build right after the binary is linked (observed: "Can't open
+ Nexus IPC", exit 255). dh-vos passes MIMESET=true on the make command line
+ for exactly this, the way data/develop/makefile-engine names the tool
+ MIMESET; honour that variable instead of hardcoding the tool, defaulting to
+ mimeset so the Haiku, Cosmoe and upstream build-deb.sh flows are unchanged.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: https://github.com/idumych/powerplay
+Last-Update: 2026-11-28
+
+diff --git a/Makefile b/Makefile
+index bb36f52..1d5ba47 100644
+--- a/Makefile
++++ b/Makefile
+@@ -20,6 +20,10 @@ NAME     := PowerPlay
+ RDEF     := PowerPlay.rdef
+ CXX      ?= g++
+ CXXFLAGS ?= -O2 -g
++# The Makefile-Engine steers this with MIMESET=true on the command line
++# (there mimeset cannot run: no nexus in a build container); everywhere else
++# the default keeps the old behaviour.
++MIMESET  ?= mimeset
+ override CXXFLAGS += -std=c++17 -Wall -Wno-multichar
+ UNAME    := $(shell uname -s)
+ COSMOE_ROOT ?= /usr
+@@ -150,7 +154,7 @@ $(NAME): $(OBJS) $(EXTRA_OBJS) $(RDEF) $(RSRC_DEPS)
+ 	@mkdir -p obj
+ 	$(CXX) $(LDFLAGS) $(OBJS) $(EXTRA_OBJS) -o $@ $(LIBS)
+ 	$(RESOURCES)
+-	@if command -v mimeset >/dev/null 2>&1; then mimeset -f $@; fi
++	@if command -v $(MIMESET) >/dev/null 2>&1; then $(MIMESET) -f $@; fi
+ 
+ hpkg:
+ 	sh packaging/build-hpkg.sh
+@@ -177,7 +181,7 @@ test: tests/test_core.cpp tests/test_audio.cpp tests/test_skin.cpp \
+ install: all
+ 	mkdir -p "$(INSTALL_DIR)"
+ 	cp $(NAME) "$(INSTALL_DIR)/"
+-	@if command -v mimeset >/dev/null 2>&1; then mimeset -f "$(INSTALL_DIR)/$(NAME)"; fi
++	@if command -v $(MIMESET) >/dev/null 2>&1; then $(MIMESET) -f "$(INSTALL_DIR)/$(NAME)"; fi
+ 
+ clean:
+ 	rm -rf obj $(NAME)

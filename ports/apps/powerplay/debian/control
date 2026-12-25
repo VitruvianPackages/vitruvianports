@@ -1,0 +1,20 @@
+Source: powerplay
+Section: sound
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, pkgconf, zlib1g-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/idumych/powerplay
+
+Package: powerplay
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: audio player with a VU meter in the Deskbar
+ PowerPlay plays audio files and shows their level on a small analog VU meter
+ that can sit in the Deskbar. Click the meter for play controls. It has a
+ playlist, a 10-band equalizer and classic Winamp 2 skins, and plays at any
+ speed from -400% to +400%, backwards too.
+ .
+ PowerPlay is a new program inspired by SoundPlay, the BeOS player by Marco
+ Nelissen. It shares no code with it.
