@@ -1,0 +1,27 @@
+Description: build the input_server add-on before the app
+ app.makefile and addon.makefile both compile Settings.cpp into the one
+ shared OBJ_DIR the debhelper class forces (OBJ_DIR=obj). The add-on is
+ TYPE=SHARED and the makefile-engine only adds -fPIC for SHARED/STATIC,
+ so when the app wins the race its non-PIC Settings.o is reused by the
+ add-on and ld refuses: "relocation R_X86_64_PC32 against symbol
+ stderr@@GLIBC_2.2.5 can not be used when making a shared object;
+ recompile with -fPIC". Swapping the two sub-makes puts the -fPIC object
+ in obj/ first; the app links that same object into its PIE executable
+ without complaint, and nothing else in the build is order-sensitive.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/KeymapSwitcher
+Last-Update: 2026-12-02
+---
+--- a/makefile
++++ b/makefile
+@@ -32,8 +32,8 @@ HPKG_APP_DEST := $(HPKG_INSTALL_DIR)/preferences/
+ HPKG_CATALOGS_DEST := $(HPKG_INSTALL_DIR)/data/locale/catalogs/
+ 
+ default:
+-	make -f app.makefile
+ 	make -f addon.makefile
++	make -f app.makefile
+ 
+ $(OBJ_DIR)/$(APP): $(OBJ_DIR)/$(ADDON)
+ 	make -f app.makefile

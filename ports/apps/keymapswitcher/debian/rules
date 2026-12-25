@@ -1,0 +1,9 @@
+#!/usr/bin/make -f
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine
+
+# The input_server keymap filter that goes with the app.
+override_dh_auto_install:
+	dh_auto_install
+	install -D -m 0644 obj/keymap_switcher \
+		debian/keymapswitcher/system/add-ons/input_server/filters/keymap_switcher

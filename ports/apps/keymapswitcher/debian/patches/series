@@ -1,0 +1,5 @@
+0001-expose-NAME-and-LOCALES-to-the-debhelper-class.patch
+0002-drop-the-APP-alias-to-the-input_server-binary.patch
+0003-literal-printf-format-string.patch
+0004-inline-rdef-constants.patch
+0005-build-the-add-on-before-the-app.patch

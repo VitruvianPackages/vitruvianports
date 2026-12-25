@@ -1,0 +1,22 @@
+Description: use a literal format string in printf
+ Debian builds C and C++ sources with -Werror=format-security, so the
+ plain printf(str) of the translated --help text fails the build with
+ "format not a string literal and no format arguments". The string is a
+ literal upstream, so pass it through "%s"; this is also correct if a
+ translation ever contains a percent sign.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/KeymapSwitcher
+Last-Update: 2026-12-02
+---
+--- a/KeymapSwitcher.cpp
++++ b/KeymapSwitcher.cpp
+@@ -97,7 +97,7 @@ class SwitcherApplication : public BApplication
+ 			const char* str = B_TRANSLATE("KeymapSwitcher options:\n"
+ 					"\t--deskbar\tautomatically add replicant to Deskbar\n"
+ 					"\t--help\t\tprint this info and exit\n");
+-			printf(str);
++			printf("%s", str);
+ 			fQuitImmediately = true;
+ 			return;
+ 		}

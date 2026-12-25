@@ -1,0 +1,17 @@
+Source: keymapswitcher
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/KeymapSwitcher
+
+Package: keymapswitcher
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: switch keyboard keymaps from the Deskbar
+ KeymapSwitcher adds a keymap menu to the Deskbar and switches the active
+ keymap, with a settings window for layouts, the keymap indicator and the
+ switching hotkeys. It also ships the input_server filter add-on that the
+ hotkey switching is implemented in.

@@ -1,0 +1,42 @@
+Description: drop the _APP_ alias to the input_server binary from the add-on
+ The add-on makefile symlinks the running /system/servers/input_server as
+ "_APP_" and both depends on it and links against it; the build root is a
+ Debian chroot with no /system, so make stops with "No rule to make target
+ /system/servers/input_server" before compiling anything. V\OS builds its
+ own input_server filters the same way as this patch leaves the file:
+ libbe only (src/add-ons/input_server/filters/*/CMakeLists.txt, LIBS be),
+ with the BInputServerFilter symbols resolving at load time from the
+ server, which is linked with ENABLE_EXPORTS.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/KeymapSwitcher
+Last-Update: 2026-12-02
+---
+--- a/addon.makefile
++++ b/addon.makefile
+@@ -52,7 +52,7 @@ RSRCS=
+ #		naming scheme you need to specify the path to the library
+ #		and it's name
+ #		library: my_lib.a entry: my_lib.a or path/my_lib.a
+-LIBS=_APP_ be 
++LIBS=be
+ 
+ #	specify additional paths to directories following the standard
+ #	libXXX.so or libXXX.a naming scheme.  You can specify full paths
+@@ -117,7 +117,7 @@ APP_VERSION =
+ #	/dev/video/usb when loaded. Default is "misc".
+ DRIVER_PATH = 
+ 
+-all: _APP_ default
++all: default
+ 
+ ## include the makefile-engine
+ include $(BUILDHOME)/etc/makefile-engine
+@@ -125,7 +125,3 @@ include $(BUILDHOME)/etc/makefile-engine
+ clean :
+ 	rm -f _APP_
+ 
+-$(TARGET) : _APP_
+-_APP_: /system/servers/input_server
+-	ln -s $< $@
+-

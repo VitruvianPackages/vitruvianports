@@ -1,0 +1,56 @@
+Description: inline the constants the rdef uses instead of including the header
+ rc's preprocessor understands #include and nothing else — its lexer
+ has a single directive rule (src/bin/rc/lexer.l, "\\#include[ \\t]+\\"") and
+ any other "#" line reaches the parser as a bare character — so
+ KeymapSwitcher.h trips over its own include guard at line 5 and rc dies
+ with "KeymapSwitcher.h:5 syntax error" before compiling a single
+ resource. The Haiku rc this tool mirrors has the same #include-only
+ rule set, so the constants the script needs (the APP_SIG string, the
+ version numbers, the R_* button ids) are spelled out in the rdef and
+ the include is dropped; the values mirror KeymapSwitcher.h at this
+ commit. The header itself is untouched — the C++ sources keep using it.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/KeymapSwitcher
+Last-Update: 2026-12-02
+---
+--- a/KeymapSwitcher.rdef
++++ b/KeymapSwitcher.rdef
+@@ -1,6 +1,18 @@
+-#include "KeymapSwitcher.h"
++/*
++	rc's preprocessor understands #include only — no #define, no
++	#ifndef — so the include-guarded KeymapSwitcher.h does not parse.
++	Carry the constants this script uses inline; they mirror that header.
++*/
++enum {
++	R_ResAddButton = 200,
++	R_ResAddButtonPressed = 201,
++	R_ResAddButtonDisabled = 202,
++	R_ResRemoveButton = 203,
++	R_ResRemoveButtonPressed = 204,
++	R_ResRemoveButtonDisabled = 205
++};
+ 
+-resource(1, "BEOS:APP_SIG") #'MIMS' APP_SIGNATURE;
++resource(1, "BEOS:APP_SIG") #'MIMS' "application/x-vnd.Nexus-KeymapSwitcher";
+ resource(1, "BEOS:FILE_TYPES") message { };
+ 
+ resource app_flags B_SINGLE_LAUNCH;
+@@ -8,12 +20,12 @@ resource app_flags B_SINGLE_LAUNCH;
+ resource app_name_catalog_entry "x-vnd.Nexus-KeymapSwitcher:System name:KeymapSwitcher";
+ 
+ resource app_version {
+-	major  = VersionMajor,
+-	middle = VersionMiddle,
+-	minor  = VersionMinor,
++	major  = 1,
++	middle = 2,
++	minor  = 7,
+ 
+ 	variety = B_APPV_DEVELOPMENT,
+-	internal = VersionBuild,
++	internal = 14,
+ 
+ 	short_info = "Keymap Switcher",
+ 	long_info = "Switcher © 1999-2003 Stas Maximov\nKeymap Switcher © 2008-2013 Haiku"

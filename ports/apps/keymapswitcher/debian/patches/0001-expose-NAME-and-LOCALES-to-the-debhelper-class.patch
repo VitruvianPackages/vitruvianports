@@ -1,0 +1,31 @@
+Description: expose NAME and LOCALES to the debhelper class
+ The vos_makefile_engine debhelper class drives the top-level ./makefile
+ (its check_buildsystem, and the "make -pn" query that supplies NAME for
+ the install step and APP_MIME_SIG/LOCALES for the catalog step).
+ Upstream keeps NAME and LOCALES only in app.makefile, which this
+ top-level dispatcher runs as a sub-make, so the class would abort with
+ "Makefile-Engine: NAME is not set" after compiling and would silently
+ drop the 22 shipped .catkeys locales. Repeat them next to the
+ APP_MIME_SIG the top level already sets; makefile assignments do not
+ propagate to sub-makes, so app.makefile/addon.makefile keep their own.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/KeymapSwitcher
+Last-Update: 2026-12-02
+---
+--- a/makefile
++++ b/makefile
+@@ -10,6 +10,13 @@ endif
+ OBJ_DIR := objects.$(MACHINE)-*
+ APP := KeymapSwitcher
+ ADDON := keymap_switcher
++# The vos_makefile_engine debhelper class reads this top-level makefile
++# (its check_buildsystem, and its "make -pn" query) for NAME, the MIME
++# signature and LOCALES; those otherwise live in app.makefile, which this
++# dispatcher only reaches through a sub-make. app.makefile and addon.makefile
++# each include the makefile-engine themselves.
++NAME := KeymapSwitcher
++LOCALES := be bg ca cs de en en_GB es fi fr fur hi it ja pl pt ro ru sv th tr uk
+ DIST_DIR := dist
+ ADDON_DEST := $(DIST_DIR)/system/add-ons/input_server/filters/ 
+ APP_DEST := $(DIST_DIR)/system/preferences/ 
