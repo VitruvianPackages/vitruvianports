@@ -1,0 +1,62 @@
+Description: build the artifacts where the debhelper class reads them
+ The top makefile only recurses and defines no NAME, so the class
+ install step dies with "Makefile-Engine: NAME is not set"; the app
+ NAME = ../../../Organizer writes the binary outside the source tree,
+ and the single-app helper library is linked shared with a stray soname.
+ Name the binary at the source root, write it to ../obj where the class
+ installs obj/$(NAME) from, and link fSub statically from ../lib, the
+ directory the app already puts on the link path.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: own
+diff --git a/makefile b/makefile
+index cb505e5..0a1e78d 100644
+--- a/makefile
++++ b/makefile
+@@ -1,11 +1,17 @@
+ SHELL=/bin/sh
+ 
++# VOS: the debhelper class reads NAME at the source root and installs
++# obj/$(NAME); upstream's top makefile only recurses, so name the binary
++# here and create the object directory the install step reads.
++NAME= Organizer
++
+ dirs := \
+ 	lib \
+ 	App \
+ 	Add-Ons
+ 
+ default install clean:
++	@mkdir -p obj
+ 	@for dir in $(dirs); do \
+ 		if [ -d "$$dir" ]; then \
+ 			$(MAKE) -C $$dir $@; \
+diff --git a/App/makefile b/App/makefile
+index 05e751b..2f896ae 100644
+--- a/App/makefile
++++ b/App/makefile
+@@ -1,4 +1,7 @@
+-NAME= ../../../Organizer
++# VOS: land the binary in ../obj so the debhelper class installs obj/NAME
++# from the source root (upstream puts it two directories up from the build).
++NAME= Organizer
++TARGET_DIR= ../obj
+ TYPE= APP
+ SRCS=aboutWindow.cpp \
+ 	aboutView.cpp \
+diff --git a/lib/makefile b/lib/makefile
+index 7b3ddab..5984618 100644
+--- a/lib/makefile
++++ b/lib/makefile
+@@ -1,5 +1,9 @@
+-NAME= ../libfSub.so
+-TYPE= SHARED
++# VOS: a private helper for the app only, linked statically into it - the
++# buildsystem installs no library and a shared fSub would carry a stray
++# soname. TARGET_DIR keeps the archive where the app already looks (-L../lib).
++NAME= libfSub
++TYPE= STATIC
++TARGET_DIR= ../lib
+ SRCS= Bitmap.cpp \
+ 	Bubble.cpp \
+ 	Calender.cpp \

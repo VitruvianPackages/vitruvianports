@@ -1,0 +1,77 @@
+Description: stop the worker threads cooperatively on shutdown
+ kill_thread() would take the whole team down on V\OS, so join the
+ threads instead: flip RunNotification, close the windows first (that
+ releases a modal notification alert), then wait_for_thread. The fixed
+ 59 second sleep becomes a one second tick so the join does not stall
+ the quit, and the GL render thread is released by the snooze
+ semaphore deletion upstream of its join.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: own
+diff --git a/App/main.cpp b/App/main.cpp
+index aa6d86d..1bca652 100644
+--- a/App/main.cpp
++++ b/App/main.cpp
+@@ -28,6 +28,8 @@ return(0);
+ mApp::mApp()
+ 		: BApplication(ApplicationSignature)
+ {
++Notification = -1;
++CheckForUpdate = -1;
+ //Load settings
+ LoadSettings();
+ }
+@@ -390,15 +392,22 @@ void mApp::MessageReceived(BMessage *message)
+ 	break;
+ 	}
+ 	case MSG_QUIT_PLEASE:
++	{
+ 		RunNotification = false;
+-		//status_t junk;
+-		kill_thread(Notification);
+-		kill_thread(CheckForUpdate);
+ 			while (CountWindows() > 0)
+ 			{
+ 			//WindowAt(CountWindows() - 1)->Lock();
+ 			WindowAt(CountWindows() - 1)->Close();
+ 			}
++		// The windows are closed and RunNotification is down, so both
++		// threads can leave on their own: join them (killing a thread
++		// would take the whole team down).
++		status_t retval = B_OK;
++		if (Notification >= 0)
++			wait_for_thread(Notification, &retval);
++		if (CheckForUpdate >= 0)
++			wait_for_thread(CheckForUpdate, &retval);
++	}
+ 	break;
+ 	default:
+ 	
+@@ -655,7 +664,10 @@ BEntry Entry("/boot/home");
+ 			}
+ 		//Add more
+ 		}
+-	sleep(59);
++	// The old fixed sleep kept the thread unjoinable for a minute; tick
++	// once a second so a quit request is noticed.
++	for (int32 second = 0; second < 59 && RunNotification; second++)
++		sleep(1);
+ 	}
+ }
+ 
+diff --git a/App/Secret/glWindow.cpp b/App/Secret/glWindow.cpp
+index 0508e90..17b89a9 100644
+--- a/App/Secret/glWindow.cpp
++++ b/App/Secret/glWindow.cpp
+@@ -147,8 +147,9 @@ Wind::~Wind( void )
+ 	Sync();
+ 
+ 	int32 retval = B_OK;
+-	//(void)wait_for_thread( draw_thread, &retval );
+-	kill_thread(draw_thread);
++	// delete_sem above unblocks the render thread in acquire_sem_etc, so
++	// it has left (or is leaving) its loop: join it instead of killing it.
++	(void)wait_for_thread( draw_thread, &retval );
+ 	// Print some info to the user...
+ 	printf( "Frames/second target: %g\n", fps_target );
+ 	printf( "  usecs/frame target: %Ld\n", render_target );

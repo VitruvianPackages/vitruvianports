@@ -1,0 +1,22 @@
+Description: drop the repeated default arguments from the constructor
+ The out-of-line definition repeats defaults already given on the
+ declaration, which modern compilers reject as an error; the defaults
+ stay in the header, so callers are unchanged.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: own
+diff --git a/App/editApointmentView.cpp b/App/editApointmentView.cpp
+index 9be31cc..383e338 100644
+--- a/App/editApointmentView.cpp
++++ b/App/editApointmentView.cpp
+@@ -8,8 +8,8 @@
+ 
+ //---------------------------------------------------------------
+ EditApointmentView::EditApointmentView(BRect frame, const char *name, uint32 resizeMask, uint32 flags,
+-				 const char* title = "MyApointment", const char* time = "12:00", const char* note = "",
+-				 bool notify = true)
++				 const char* title, const char* time, const char* note,
++				 bool notify)
+ 		: BView(frame, name, resizeMask, flags)
+ {
+ //Set it up

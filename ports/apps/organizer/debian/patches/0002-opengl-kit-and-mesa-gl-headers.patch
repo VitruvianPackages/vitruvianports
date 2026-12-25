@@ -1,0 +1,32 @@
+Description: link the OpenGL kit and take GL headers from Mesa
+ The legacy kit shipped GL/gl.h beside GLView.h and kept BGLView in the
+ GL library; V\OS keeps GLView in libopengl and leaves the GL API to the
+ system GL, so include <GL/gl.h> and link opengl next to GL.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: own
+diff --git a/App/Secret/glView.cpp b/App/Secret/glView.cpp
+index 11cb5e7..b54c262 100644
+--- a/App/Secret/glView.cpp
++++ b/App/Secret/glView.cpp
+@@ -6,7 +6,7 @@
+ #include "glView.h"
+ #include "glWindow.h"
+ 
+-#include <opengl/GL/gl.h>
++#include <GL/gl.h>
+ //#include <opengl/GL/glu.h>
+ #include <app/Application.h>
+ #include <interface/InterfaceDefs.h>
+diff --git a/App/makefile b/App/makefile
+index 05e751b..2f896ae 100644
+--- a/App/makefile
++++ b/App/makefile
+@@ -24,6 +27,7 @@ LIBS= be \
+ 	$(STDCPPLIBS) \
+ 	game \
+ 	GL \
++	opengl \
+ 	tracker \
+ 	translation \
+ 	fSub

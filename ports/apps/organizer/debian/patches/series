@@ -1,0 +1,4 @@
+0001-build-adapt-to-the-class1-makefile-engine.patch
+0002-opengl-kit-and-mesa-gl-headers.patch
+0003-drop-repeated-default-arguments.patch
+0004-cooperative-thread-shutdown.patch

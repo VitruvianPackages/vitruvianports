@@ -1,0 +1,16 @@
+Source: organizer
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libgl-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/Organizer
+
+Package: organizer
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: appointments, notes and scripts organizer
+ Organizer keeps track of daily appointments, notes and scripts, can
+ notify about an appointment or run a script at a set time, and exports
+ the day to HTML.
