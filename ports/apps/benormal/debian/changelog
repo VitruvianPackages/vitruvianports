@@ -1,0 +1,5 @@
+benormal (0.0+git20180106-1) unstable; urgency=medium
+
+  * Initial package, pinned to upstream commit 8185622b237d790e589d92dc5ddf7bf58f5ccc2c.
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Mon, 14 Dec 2026 12:00:00 +0000

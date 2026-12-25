@@ -1,0 +1,16 @@
+Source: benormal
+Section: sound
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/BeNormal
+
+Package: benormal
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: command line WAV volume normaliser
+ BeNormal reads a 16-bit 44.1 kHz stereo PCM WAV file named on the command
+ line, scales the samples so that the loudest point reaches full scale, and
+ writes the resulting WAV file to standard output.
