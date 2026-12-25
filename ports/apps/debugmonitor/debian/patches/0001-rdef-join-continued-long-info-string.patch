@@ -1,0 +1,28 @@
+Description: join the continued long_info string in the rdef
+ The rdef breaks long_info across two source lines with a backslash-newline
+ inside the string literal. rc has no line-continuation rule for STRDATA
+ (lexer.l: <STRDATA>\n is a hard error), so the second line ends the string
+ unterminated and rc aborts with "string not terminated". Haiku's rc lexer
+ is identical, so the rdef does not build there either; the DebugMonitor.rsrc
+ checked into the repository predates the break. Join the string into one
+ source line, keeping the text (the source indentation that followed the
+ continuation becomes a single space).
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: vendor
+Last-Update: 2026-11-29
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/DebugMonitor.rdef
++++ b/DebugMonitor.rdef
+@@ -9,8 +9,7 @@
+ 	internal = 0,
+ 
+ 	short_info = "Debug Monitor",
+-	long_info = "DebugMonitor by Alister Lee.\n(C) Copyright 1999. \n\
+-				 Free software\nhttp://www.pobox.com/~alister"
++	long_info = "DebugMonitor by Alister Lee.\n(C) Copyright 1999. \n Free software\nhttp://www.pobox.com/~alister"
+ };
+ 
+ resource app_flags B_SINGLE_LAUNCH;

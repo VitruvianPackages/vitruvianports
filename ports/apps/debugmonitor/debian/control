@@ -1,0 +1,19 @@
+Source: debugmonitor
+Section: devel
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/DebugMonitor
+
+Package: debugmonitor
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: trace and warning monitor for BeAPI applications
+ DebugMonitor is the server half of the DebugClient tracing library. It
+ receives the BMessage trace()/warn() records that client applications send
+ and shows them in one window per client, with per-group and per-level
+ filtering and a choice of which record attributes to display.
+ .
+ The client half (DebugClient.so) is not part of this package.
