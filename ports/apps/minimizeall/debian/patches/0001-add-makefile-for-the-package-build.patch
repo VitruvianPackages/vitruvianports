@@ -1,0 +1,129 @@
+Description: add a Makefile that drives the Generic Makefile-Engine
+ Upstream ships Pe project files only (MinimizeAll_app.proj,
+ MinimizeAll_deskbar.proj, MinimizeAll_inputfilter.proj) and no build
+ file usable by a Makefile-Engine based tree. This Makefile builds the
+ three components those projects describe: the application (the default
+ target), the Deskbar add-on and the input_server filter, embedding each
+ component's .rdef through rc/xres. The add-on and filter sources live in
+ directories whose names contain a space, so their recipes quote the paths
+ instead of going through the engine's VPATH pattern rules, and the
+ filter links -ltracker because on V\OS the BInputServerFilter kit class
+ is exported from libtracker, not libbe.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/MinimizeAll
+Last-Update: 2026-12-02
+---
+--- /dev/null
++++ b/Makefile
+@@ -0,0 +1,110 @@
++## Generic Makefile for MinimizeAll ##
++# Upstream ships Pe project files only (MinimizeAll_*.proj); this Makefile
++# was added for the V\OS package build. It drives the Generic
++# Makefile-Engine for the application and builds the Deskbar add-on and
++# the input_server filter as extra targets.
++
++# The name of the binary.
++NAME = MinimizeAll
++
++# The type of binary, must be one of: APP, SHARED, STATIC, DRIVER.
++TYPE = APP
++
++# The application's MIME signature (from app/Application.rdef).
++APP_MIME_SIG = application/x-vnd.pecora-minimizeall
++
++#	The source files, relative to this Makefile.
++SRCS = \
++	app/main.cpp \
++	minimize.cpp
++
++#	Resource definition files.
++RDEFS = \
++	app/Application.rdef
++
++#	Precompiled resource files.
++RSRCS =
++
++#	Specify libraries to link against. libroot and libm are exported by
++#	the dh-vos class as LINK_LIBS, so they are not listed here.
++LIBS = be $(STDCPPLIBS)
++
++#	Specify additional paths to directories following the standard libXXX.so
++#	or libXXX.a naming scheme.
++LIBPATHS =
++
++#	Additional paths to look for system headers.
++SYSTEM_INCLUDE_PATHS =
++
++#	Additional paths to look for local headers.
++LOCAL_INCLUDE_PATHS =
++
++#	Optimization level: NONE, SOME, FULL.
++OPTIMIZE = FULL
++
++#	Specify the languages you are going to support in this application.
++LOCALES =
++
++#	Preprocessor symbols.
++DEFINES =
++
++#	Warning level: NONE, ALL or blank.
++WARNINGS =
++
++#	Set to TRUE to create symbols.
++SYMBOLS =
++
++#	Set to TRUE to include debug information.
++DEBUGGER =
++
++#	Additional compiler flags.
++COMPILER_FLAGS =
++
++#	Additional linker flags.
++LINKER_FLAGS =
++
++#	(Only used when "TYPE" is "DRIVER").
++DRIVER_PATH =
++
++## Include the Makefile-Engine
++DEVEL_DIRECTORY := \
++	$(shell findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY)
++include $(DEVEL_DIRECTORY)/etc/makefile-engine
++
++# --- extra components ----------------------------------------------------
++# The Deskbar add-on and the input_server filter, built from the Pe
++# projects MinimizeAll_deskbar.proj and MinimizeAll_inputfilter.proj.
++# Their sources live in directories whose names contain a space, so they
++# are compiled from recipes with the paths quoted instead of through the
++# engine's VPATH pattern rules.
++
++.PHONY: all addon filter
++
++all: $(TARGET) addon filter
++
++.DEFAULT_GOAL := all
++
++ADDON = $(OBJ_DIR)/MinimizeAllDeskbarAddOn
++FILTER = $(OBJ_DIR)/MinimizeAllInputFilter
++
++addon:
++	@mkdir -p "$(OBJ_DIR)"
++	$(CXX) -c "deskbar add-on/DeskbarView.cpp" -o "$(OBJ_DIR)/addon_DeskbarView.o" \
++		$(INCLUDES) $(CFLAGS) -fPIC
++	$(CXX) -c minimize.cpp -o "$(OBJ_DIR)/addon_minimize.o" \
++		$(INCLUDES) $(CFLAGS) -fPIC
++	$(CXX) -o "$(ADDON)" "$(OBJ_DIR)/addon_DeskbarView.o" \
++		"$(OBJ_DIR)/addon_minimize.o" $(LDFLAGS)
++	rc "deskbar add-on/DeskbarAddOn.rdef" -o "$(OBJ_DIR)/DeskbarAddOn.rsrc"
++	xres -o "$(ADDON)" "$(OBJ_DIR)/DeskbarAddOn.rsrc"
++
++filter:
++	@mkdir -p "$(OBJ_DIR)"
++	$(CXX) -c filter/InputFilter.cpp -o "$(OBJ_DIR)/filter_InputFilter.o" \
++		$(INCLUDES) $(CFLAGS) -fPIC
++	$(CXX) -c minimize.cpp -o "$(OBJ_DIR)/filter_minimize.o" \
++		$(INCLUDES) $(CFLAGS) -fPIC
++	$(CXX) -shared -o "$(FILTER)" "$(OBJ_DIR)/filter_InputFilter.o" \
++		"$(OBJ_DIR)/filter_minimize.o" $(LINK_PATHS) $(LINK_LIBS) -ltracker
++	rc filter/InputFilter.rdef -o "$(OBJ_DIR)/InputFilter.rsrc"
++	xres -o "$(FILTER)" "$(OBJ_DIR)/InputFilter.rsrc"

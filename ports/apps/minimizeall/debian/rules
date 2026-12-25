@@ -1,0 +1,10 @@
+#!/usr/bin/make -f
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine
+
+override_dh_auto_install:
+	dh_auto_install
+	install -m 0755 -D obj/MinimizeAllDeskbarAddOn \
+		debian/minimizeall/system/apps/MinimizeAllDeskbarAddOn
+	install -m 0755 -D obj/MinimizeAllInputFilter \
+		debian/minimizeall/system/add-ons/input_server/filters/MinimizeAllInputFilter

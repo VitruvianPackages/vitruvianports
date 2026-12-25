@@ -1,0 +1,17 @@
+Source: minimizeall
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/MinimizeAll
+
+Package: minimizeall
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: minimize every window with one keystroke
+ MinimizeAll minimizes or restores the windows of all running
+ applications. The package ships the launcher application, a Deskbar
+ add-on that installs the Deskbar view, and an input_server filter that
+ toggles the windows from a hot key.
