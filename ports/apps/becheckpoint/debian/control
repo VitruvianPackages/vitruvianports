@@ -1,0 +1,19 @@
+Source: becheckpoint
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/BeCheckPoint
+
+Package: becheckpoint
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: password checkpoint that holds the desktop behind a prompt
+ BeCheckPoint is a login-type application: it asks for a password, stops
+ the Tracker, Deskbar and mail daemon while the prompt is showing, and
+ restarts them again once the correct password has been entered.
+ .
+ The password lives in the user settings directory and can be changed from
+ the change-password dialog.
