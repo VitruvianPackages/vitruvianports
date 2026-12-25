@@ -1,0 +1,16 @@
+Source: logger
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/Druware/Logger
+
+Package: logger
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: follow and filter the system log and other log files
+ Logger opens the system log or any log file passed on the command line,
+ follows it as it is written, and parses the lines into columns that can
+ be sorted, searched and filtered by severity, facility, source and more.

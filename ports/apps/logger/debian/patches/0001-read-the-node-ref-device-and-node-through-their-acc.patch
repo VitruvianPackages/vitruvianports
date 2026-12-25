@@ -1,0 +1,25 @@
+Description: read the node ref device and node through their accessors
+ V\OS node_ref exposes identity through device()/node() accessors; the
+ plain members are not part of the struct here, so the rotation check does
+ not compile. Calling the accessors is the intended API and returns the same
+ real dev_t/ino_t that stat() reports.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-11-28
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/src/LogTailer.cpp
++++ b/src/LogTailer.cpp
+@@ -64,8 +64,8 @@
+ 		if (!pathExists || _Open() != B_OK)
+ 			return 0;
+ 		changes |= kReplaced;
+-	} else if (pathExists && (st.st_dev != fNodeRef.device
+-			|| st.st_ino != fNodeRef.node)) {
++	} else if (pathExists && (st.st_dev != fNodeRef.device()
++			|| st.st_ino != fNodeRef.node())) {
+ 		// Another file took the path: finish the old one, then go on with
+ 		// the new one. While the path is missing, the old file is kept.
+ 		_ReadAvailable(lines);
