@@ -1,0 +1,78 @@
+From: VitruvianOS Packagers <maintainers@v-os.dev>
+Subject: build with the Generic Makefile engine
+Forwarded: not-needed
+Description:
+ The upstream build is jam driven by a configure script that probes the
+ legacy toolchain (jam, rc, xres, settype, mimeset, setversion, copyattr,
+ getarch) and writes generated/BuildConfig. None of that runs on V\OS,
+ where apps build through the Generic Makefile the makefile-engine
+ consumes. Add that Makefile with the same source list and link libraries
+ the jam build used, keeping Finance.rdef as the single resource input.
+Origin: other
+Last-Update: 2026-11-14
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+--- /dev/null
++++ b/Makefile
+@@ -0,0 +1,62 @@
++# Copyright 2026, Dario Casalinuovo. All rights reserved.
++## Generic Makefile v2.6 ##
++
++# The name of the binary.
++NAME = Finance
++
++# The type of binary: an application.
++TYPE = APP
++
++# No catalogs ship, so no signature is needed for them.
++APP_MIME_SIG =
++
++# The sources the jam build compiled, in the same order.
++SRCS = \
++	code/Acc.cpp \
++	code/AccChooseWindow.cpp \
++	code/AccListItem.cpp \
++	code/AccListView.cpp \
++	code/AccSettingsWindow.cpp \
++	code/BeFinancialApp.cpp \
++	code/Cat.cpp \
++	code/CatListItem.cpp \
++	code/CatManagerWindow.cpp \
++	code/CatSelectionWindow.cpp \
++	code/CheckView_A-L.cpp \
++	code/CheckView_M-R.cpp \
++	code/CheckView_S-Z.cpp \
++	code/ColorMaker.cpp \
++	code/LineGraph.cpp \
++	code/ListChooseWindow.cpp \
++	code/MainView.cpp \
++	code/MainWindow.cpp \
++	code/NameSorted.cpp \
++	code/PieGraph.cpp \
++	code/Prefs.cpp \
++	code/PrefsWindow.cpp \
++	code/Proxy.cpp \
++	code/PyeListItem.cpp \
++	code/PyeManagerWindow.cpp \
++	code/PyeSelectionWindow.cpp \
++	code/ReconcileView.cpp \
++	code/RegisterItem.cpp \
++	code/RegisterView.cpp \
++	code/SplCat.cpp \
++	code/SplitWindow.cpp \
++	code/StringInputWindow.cpp \
++	code/SyncUtil.cpp \
++	code/Tra.cpp \
++	code/TraMan.cpp
++
++# The resource definition the jam build fed to rc.
++RDEFS = \
++	code/Finance.rdef
++
++# Link libraries: the storage, tracker and translation kits with the C++
++# runtime; the engine adds the rest.
++LIBS = be tracker translation $(STDCPPLIBS)
++
++## Include the Makefile-Engine
++DEVEL_DIRECTORY := \
++	$(shell findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY)
++include $(DEVEL_DIRECTORY)/etc/makefile-engine

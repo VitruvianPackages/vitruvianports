@@ -1,0 +1,16 @@
+Source: finance
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/Finance
+
+Package: finance
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: personal finance manager for V\OS
+ Finance balances multiple accounts, imports Quicken or Money data,
+ reconciles statements, and shows spending categorization and net worth
+ trends with customizable categories and payees.
