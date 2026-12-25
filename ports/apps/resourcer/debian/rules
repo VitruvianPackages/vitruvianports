@@ -1,0 +1,21 @@
+#!/usr/bin/make -f
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine
+
+# The engine installs the single target it built. The editor add-ons are
+# extra targets of the top-level makefile, and the application loads them
+# from editors/<type code> next to the binary, so they are installed by
+# hand here (add-on images only, not their object files).
+override_dh_auto_install:
+	dh_auto_install
+	install -d debian/resourcer/system/apps/editors
+	set -e; for f in obj/editors/*; do \
+		case "$$f" in *.o) continue ;; esac; \
+		install -m 0755 "$$f" \
+			debian/resourcer/system/apps/editors/$$(basename "$$f"); \
+	done
+
+override_dh_installdocs:
+	dh_installdocs
+	install -D -m 0644 debian/PORTING-NOTES.md \
+		debian/resourcer/usr/share/doc/resourcer/PORTING-NOTES.md

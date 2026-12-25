@@ -1,0 +1,18 @@
+Description: WIND: link the C++ runtime under its current name
+ stdc++.r4 is the legacy Metrowerks library name; Debian and V\OS
+ ship libstdc++ and libsupc++.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Last-Update: 2026-12-02
+
+--- a/editors/WIND/makefile
++++ b/editors/WIND/makefile
+@@ -78,7 +78,7 @@
+ #		naming scheme you need to specify the path to the library
+ #		and it's name
+ #		library: my_lib.a entry: my_lib.a or path/my_lib.a
+-LIBS := be translation stdc++.r4
++LIBS := be translation stdc++ supc++
+ 
+ #	specify additional paths to directories following the standard
+ #	libXXX.so or libXXX.a naming scheme.  You can specify full paths

@@ -1,0 +1,20 @@
+Source: resourcer
+Section: devel
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/Resourcer
+
+Package: resourcer
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: resource editor for V\OS
+ Resourcer opens files carrying BeOS/V\OS resources and lets their
+ windows, cursors, images, icons, sounds, text and other resource types
+ be inspected and edited.
+ .
+ The application and its per-type editor add-ons ship under system/apps;
+ the movie (MOOV) and sound (nois) editors are not built, see
+ usr/share/doc/resourcer/PORTING-NOTES.md.

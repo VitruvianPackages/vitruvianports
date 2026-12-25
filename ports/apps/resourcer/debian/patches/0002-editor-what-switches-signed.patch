@@ -1,0 +1,197 @@
+Description: cast the editor add-ons BMessage::what switches to int32
+ The same uint32 BMessage::what as in the application: the private
+ negative message codes the add-ons dispatch (-100 ... -4007) narrow
+ from int to unsigned and stop the build with -Wnarrowing errors.
+ Four-character labels are all below 0x80000000, so casting the switch
+ expression leaves them unchanged.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Last-Update: 2026-12-02
+
+--- a/editors/bits.cp
++++ b/editors/bits.cp
+@@ -152,7 +152,7 @@
+ }
+ 
+ void messaging(BMessage *message,BView *bkgview) { //BMessages from window, to be passed here 'what' field must be a negative number
+-	switch (message->what) {
++	switch ((int32)message->what) {
+ 		case -200:
+ 			loadopenbox((BPView *)(bkgview->ChildAt(0)));
+ 			break;
+--- a/editors/unknown.cp
++++ b/editors/unknown.cp
+@@ -410,7 +410,7 @@
+ void messaging(BMessage *message,BView *bkgview) { //receives messages from window with negative 'what' members or B_REFS_RECEIVED messages
+ 	int32 newPage;
+ 	char hoober[35];
+-	switch(message->what) {
++	switch ((int32)message->what) {
+ 		case -100:
+ 			panel->Show();
+ 			break;
+--- a/editors/WIND/EditingPanel.cpp
++++ b/editors/WIND/EditingPanel.cpp
+@@ -98,7 +98,7 @@
+ 		}
+ 	}
+ 
+-	switch(msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		default:
+ 			BView::MessageReceived(msg);
+--- a/editors/WIND/EditingWindow.cpp
++++ b/editors/WIND/EditingWindow.cpp
+@@ -57,7 +57,7 @@
+ //------------------------------------------------------------------------------
+ void EditingWindow::MessageReceived(BMessage *msg)
+ {
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_WINDOW_SET_TITLE:
+ 		{
+--- a/editors/WIND/MenuEditor.cpp
++++ b/editors/WIND/MenuEditor.cpp
+@@ -127,7 +127,7 @@
+ void MenuEditor::MessageReceived(BMessage* msg)
+ {
+ 	BMenuItem* item;
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_MENU_NEW_ITEM:
+ 		{
+--- a/editors/WIND/WindowEditor.cpp
++++ b/editors/WIND/WindowEditor.cpp
+@@ -136,7 +136,7 @@
+ void WindowEditor::MessageReceived(BMessage *msg)
+ {
+ 	BMessage fwd;
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_WINDOW_SET_TITLE:
+ 			fwd.what = msg->what;
+--- a/editors/WIND/controls/BBoxEditor.cpp
++++ b/editors/WIND/controls/BBoxEditor.cpp
+@@ -59,7 +59,7 @@
+ //------------------------------------------------------------------------------
+ bool BBoxEditor::MessageReceived(BMessage *msg)
+ {
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_BOX_SET_LABEL:
+ 			Target()->SetLabel(fLabelText->Text());
+--- a/editors/WIND/controls/BCheckBoxEditor.cpp
++++ b/editors/WIND/controls/BCheckBoxEditor.cpp
+@@ -49,7 +49,7 @@
+ //------------------------------------------------------------------------------
+ bool BCheckBoxEditor::MessageReceived(BMessage* msg)
+ {
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_VIEW_SET_CHECKED:
+ 			Target()->SetValue(fChecked->Value());
+--- a/editors/WIND/controls/BColorControlEditor.cpp
++++ b/editors/WIND/controls/BColorControlEditor.cpp
+@@ -68,7 +68,7 @@
+ //------------------------------------------------------------------------------
+ bool BColorControlEditor::MessageReceived(BMessage* msg)
+ {
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_COLOR_CONTROL_SET_ALIGN:
+ 			SetLayout(Target());
+--- a/editors/WIND/controls/BControlEditor.cpp
++++ b/editors/WIND/controls/BControlEditor.cpp
+@@ -80,7 +80,7 @@
+ //------------------------------------------------------------------------------
+ bool BControlEditor::MessageReceived(BMessage* msg)
+ {
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_CONTROL_SET_LABEL:
+ 		{
+--- a/editors/WIND/controls/BMenuFieldEditor.cpp
++++ b/editors/WIND/controls/BMenuFieldEditor.cpp
+@@ -62,7 +62,7 @@
+ //------------------------------------------------------------------------------
+ bool BMenuFieldEditor::MessageReceived(BMessage *msg)
+ {
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_MENU_FIELD_SET_LABEL:
+ 			Target()->SetLabel(fLabelText->Text());
+--- a/editors/WIND/controls/BRadioButtonEditor.cpp
++++ b/editors/WIND/controls/BRadioButtonEditor.cpp
+@@ -50,7 +50,7 @@
+ //------------------------------------------------------------------------------
+ bool BRadioButtonEditor::MessageReceived(BMessage* msg)
+ {
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_VIEW_SET_CHECKED:
+ 			Target()->SetValue(fChecked->Value());
+--- a/editors/WIND/controls/BSliderEditor.cpp
++++ b/editors/WIND/controls/BSliderEditor.cpp
+@@ -228,7 +228,7 @@
+ //------------------------------------------------------------------------------
+ bool BSliderEditor::MessageReceived(BMessage* msg)
+ {
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_SLIDER_SET_BLOCK_THUMB:
+ 			Target()->SetStyle(B_BLOCK_THUMB);
+--- a/editors/WIND/controls/BStringViewEditor.cpp
++++ b/editors/WIND/controls/BStringViewEditor.cpp
+@@ -64,7 +64,7 @@
+ //------------------------------------------------------------------------------
+ bool BStringViewEditor::MessageReceived(BMessage* msg)
+ {
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_STRING_VIEW_SET_TEXT:
+ 			Target()->SetText(fLabelText->Text());
+--- a/editors/WIND/controls/BTextControlEditor.cpp
++++ b/editors/WIND/controls/BTextControlEditor.cpp
+@@ -107,7 +107,7 @@
+ //------------------------------------------------------------------------------
+ bool BTextControlEditor::MessageReceived(BMessage* msg)
+ {
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_TEXT_CTRL_SET_MOD_MSG:
+ 		{
+--- a/editors/WIND/controls/BTextViewEditor.cpp
++++ b/editors/WIND/controls/BTextViewEditor.cpp
+@@ -208,7 +208,7 @@
+ //------------------------------------------------------------------------------
+ bool BTextViewEditor::MessageReceived(BMessage* msg)
+ {
+-	switch (msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_TEXT_VIEW_AUTOINDENT:
+ 			Target()->SetAutoindent(fAutoindent->Value());
+--- a/editors/WIND/controls/BViewEditor.cpp
++++ b/editors/WIND/controls/BViewEditor.cpp
+@@ -80,7 +80,7 @@
+ //------------------------------------------------------------------------------
+ bool BViewEditor::MessageReceived(BMessage* msg)
+ {
+-	switch(msg->what)
++	switch ((int32)msg->what)
+ 	{
+ 		case MSG_VIEW_SET_NAME:
+ 		{

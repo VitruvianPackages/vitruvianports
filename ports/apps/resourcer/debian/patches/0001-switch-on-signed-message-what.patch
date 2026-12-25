@@ -1,0 +1,22 @@
+Description: dispatch BMessage::what as a signed value
+ V\OS (like Haiku) declares BMessage::what as uint32, so the seven
+ private negative message codes this window dispatches (-100 ... -900)
+ become narrowing conversions from int to unsigned and the build stops
+ with -Wnarrowing errors. Casting the switch expression to int32 keeps
+ every four-character label below 0x80000000 identical and still matches
+ the bit pattern BMessage(int32) stores for the negative codes.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Last-Update: 2026-12-02
+
+--- a/main/window.h
++++ b/main/window.h
+@@ -1259,7 +1259,7 @@
+ void reswindow::MessageReceived(BMessage *message) {
+ 	thread_id thread;
+ 	BMessage *msg;
+-	switch (message->what) {
++	switch ((int32)message->what) {
+ 		case B_ABOUT_REQUESTED:
+ 			#if __POWERPC__
+ 				(new BAlert("About...","Resourcer 3.0 for PowerPC\n"B_UTF8_COPYRIGHT"1999-2000 Nathan Whitehorn","OK"))->Go();

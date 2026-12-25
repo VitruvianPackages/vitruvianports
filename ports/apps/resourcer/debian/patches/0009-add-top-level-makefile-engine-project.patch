@@ -1,0 +1,60 @@
+Description: add a top-level Makefile-Engine project file
+ Upstream has no Makefile at the tree root: the application is
+ main/makefile and the per-type add-ons are driven one at a time by
+ editors/makefile (plus editors/WIND/makefile). The engine the
+ packaging uses builds one target from the tree root, where debian/
+ lives, so this file states the application there and adds the
+ add-on targets the engine does not cover. nois and MOOV are left
+ out of EDITOR_NAMES on purpose: both use the legacy Media Kit.
+ Copyright 2026, Dario Casalinuovo. All rights reserved.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Last-Update: 2026-12-02
+
+--- /dev/null
++++ b/Makefile
+@@ -0,0 +1,44 @@
++## Top-level Makefile-Engine project file for the V\OS packaging build.
++##
++## Upstream ships no Makefile at the tree root: the application is
++## main/makefile, the per-type editor add-ons are driven by
++## editors/makefile (and editors/WIND/makefile). This file states the
++## application for the engine from the tree root, where debian/ lives,
++## and adds the add-on targets the engine's single-target model does not
++## cover.
++##
++## Copyright 2026, Dario Casalinuovo. All rights reserved.
++
++NAME = Resourcer
++TYPE = APP
++APP_MIME_SIG =
++
++SRCS = main/main.cp
++RDEFS = main/Resource.rdef
++LIBS = translation tracker root be $(STDCPPLIBS)
++
++include $(BUILDHOME)/etc/makefile-engine
++
++# The application loads every editor as an add-on from editors/<type
++# code> next to the binary. nois and MOOV are missing here on purpose:
++# both are written against the legacy Media Kit (see PORTING-NOTES.md)
++# and the application falls back to the "unknown" hex editor for them.
++EDITOR_NAMES = APPF APPV BOOL BYTE CHAR CSTR CURS DBLE FLOT ICON LLNG LONG \
++	MICN MIME MIMS MSGG OFFT PATN RGBC SHRT SIZT SSZT TEXT TIME UBYT \
++	ULLG ULNG USHT bits unknown
++
++default: addons
++
++addons: $(TARGET)
++	@mkdir -p obj/editors
++	@set -e; for e in $(EDITOR_NAMES); do \
++		$(MAKE) -C editors -f makefile EDITOR_NAME=$$e \
++			DEVEL_DIRECTORY=/ MIMESET=true OBJ_DIR=../obj/editors \
++			../obj/editors/$$e; \
++	done
++	$(MAKE) -C editors -f makefile EDITOR_NAME=RECT SRCS=RECT.cpp \
++		DEVEL_DIRECTORY=/ MIMESET=true OBJ_DIR=../obj/editors \
++		../obj/editors/RECT
++	$(MAKE) -C editors/WIND -f makefile \
++		DEVEL_DIRECTORY=/ MIMESET=true OBJ_DIR=../../obj/editors \
++		../../obj/editors/WIND

@@ -1,0 +1,20 @@
+Description: WIND: declare flipcode on x86_64 too
+ __INTEL__ is a legacy Metrowerks macro; gcc defines __x86_64__
+ instead, so the declaration was skipped and every caller failed to
+ find it. The definition in WIND.cp is already unconditional off
+ PowerPC.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Last-Update: 2026-12-02
+
+--- a/editors/WIND/WIND.h
++++ b/editors/WIND/WIND.h
+@@ -66,7 +66,7 @@
+ #if __POWERPC__
+ 	#define flipcode(o) o
+ #endif
+-#if __INTEL__
++#if __INTEL__ || defined(__x86_64__)
+ 	int32 flipcode(int32 original);
+ #endif
+ 

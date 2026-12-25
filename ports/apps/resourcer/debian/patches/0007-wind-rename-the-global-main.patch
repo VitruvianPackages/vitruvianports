@@ -1,0 +1,63 @@
+Description: WIND: rename the global variable named main
+ C++ forbids a variable named main in the global namespace, so
+ WIND.cp does not compile at all. The window pointer is only read by
+ WindowEditor.cpp; rename it to mainwin.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Last-Update: 2026-12-02
+
+--- a/editors/WIND/WIND.cp
++++ b/editors/WIND/WIND.cp
+@@ -90,7 +90,7 @@
+ BMessage *current;
+ EditingWindow *editingwin;
+ WindowEditor *wineditor;
+-BWindow *main;
++BWindow *mainwin;
+ window_feel danger_feel = B_NORMAL_WINDOW_FEEL;
+ int32 track_over(void *view);
+ 
+@@ -153,7 +153,7 @@
+ {
+ 	resources = file;
+ 	startingup = false;
+-	main = bkgview->Window();
++	mainwin = bkgview->Window();
+ 
+ 	//-------------Init Focus View & Window Options------
+ 	bkgview->Window()->SetFlags(B_NOT_H_RESIZABLE | B_NOT_ZOOMABLE |
+@@ -169,12 +169,12 @@
+ 	if (length == 0)
+ 	{
+ 		wineditor = new WindowEditor(BRect(0, 0, 250, 330), "wineditpanel",
+-									 main, editpanel);
++									 mainwin, editpanel);
+ 	}
+ 	else
+ 	{
+ 		wineditor = new WindowEditor(BRect(0, 0, 250, 330), "wineditpanel",
+-									 main, editpanel, data);
++									 mainwin, editpanel, data);
+ 	}
+ 	tabs->AddTab(wineditor);
+ 	tabs->TabAt(1)->SetLabel("Window");
+@@ -238,7 +238,7 @@
+ 	{
+ 		detach = true;
+ 		WinEditor->Hide();
+-		main->AddChild(WinEditor);
++		mainwin->AddChild(WinEditor);
+ 	}
+ 	if (WinEditor->ArchiveWindow(archive) != B_OK)
+ 	{
+--- a/editors/WIND/WindowEditor.cpp
++++ b/editors/WIND/WindowEditor.cpp
+@@ -479,7 +479,7 @@
+ 
+ 	return bitmask;
+ #if 0
+-	BView *box = ((BTabView *)(main->FindView("tabs")))->TabAt(1)->View()->FindView("flags");
++	BView *box = ((BTabView *)(mainwin->FindView("tabs")))->TabAt(1)->View()->FindView("flags");
+ 	uint32 bitmask = 0;
+ 	if (((BCheckBox *)(box->ChildAt(0)))->Value() == B_CONTROL_OFF)
+ 		bitmask = bitmask | B_NOT_MOVABLE;

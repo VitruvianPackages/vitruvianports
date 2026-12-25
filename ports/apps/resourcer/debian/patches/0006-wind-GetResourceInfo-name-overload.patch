@@ -1,0 +1,19 @@
+Description: WIND: the GetResourceInfo(name) overload takes an int32 id
+ BResources::GetResourceInfo(type_code, const char*, int32*, size_t*)
+ is the matching overload; the long the legacy code declared does not
+ convert to int32* on LP64.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Last-Update: 2026-12-02
+
+--- a/editors/WIND/ResourceIO.cpp
++++ b/editors/WIND/ResourceIO.cpp
+@@ -137,7 +137,7 @@
+ }
+ //------------------------------------------------------------------------------
+ status_t get_app_resource(type_code type,const char *name,void** buffer/*<-- do not initialize*/,size_t *lengthFound) {
+-	long id;
++	int32 id;
+ 	if (be_app->AppResources()->GetResourceInfo(type,name,&id,lengthFound) == false)
+ 		return B_ERROR;
+ 	*buffer = new unsigned char[*lengthFound];

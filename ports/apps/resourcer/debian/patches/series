@@ -1,0 +1,9 @@
+0001-switch-on-signed-message-what.patch
+0002-editor-what-switches-signed.patch
+0003-ullg-use-_EXPORT.patch
+0004-wind-declare-flipcode-on-x86_64.patch
+0005-wind-no-default-argument-in-definition.patch
+0006-wind-GetResourceInfo-name-overload.patch
+0007-wind-rename-the-global-main.patch
+0008-wind-link-the-modern-c++-runtime.patch
+0009-add-top-level-makefile-engine-project.patch

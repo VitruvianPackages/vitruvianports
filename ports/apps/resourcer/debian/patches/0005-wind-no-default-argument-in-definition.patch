@@ -1,0 +1,18 @@
+Description: WIND: drop the default argument repeated in the definition
+ MenuListItem.h already gives drawEverything a default; repeating it
+ in the definition is an error in C++.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Last-Update: 2026-12-02
+
+--- a/editors/WIND/MenuListItem.cpp
++++ b/editors/WIND/MenuListItem.cpp
+@@ -53,7 +53,7 @@
+ 	owner->Invalidate(owner->ItemFrame(owner->IndexOf(this)));
+ }
+ //------------------------------------------------------------------------------
+-void MenuListItem::DrawItem(BView *owner, BRect itemRect, bool drawEverything = false) {
++void MenuListItem::DrawItem(BView *owner, BRect itemRect, bool drawEverything) {
+ 	if (asover)
+ 		owner->SetLowColor(51,152,255);
+ 	owner->FillRect(itemRect,B_SOLID_LOW);
