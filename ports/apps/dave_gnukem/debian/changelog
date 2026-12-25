@@ -1,0 +1,8 @@
+davegnukem (0.0+git20260625-1) unstable; urgency=medium
+
+  * Initial V\OS package. Upstream github.com/davidjoffe/dave_gnukem pinned
+    at commit fbda206 (2026-06-25); game data fetched from gnukem_data
+    v1.0, checksummed against the value in the haikuports recipe.
+    Package name is davegnukem: dpkg rejects underscores in package names.
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Tue, 22 Dec 2026 12:00:00 +0000

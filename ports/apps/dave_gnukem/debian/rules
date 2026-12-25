@@ -1,0 +1,52 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+
+# Upstream ships a plain GNU Makefile for SDL2, not a Makefile-Engine
+# makefile (no NAME, no obj/ output, install goes to /usr/local), so the
+# vos_makefile_engine buildsystem cannot drive it: steer make from here
+# instead, the way ports/apps/fontboy and ports/apps/hustler do.
+
+DATA_URL := https://github.com/davidjoffe/gnukem_data/archive/refs/tags/v1.0.tar.gz
+DATA_SHA := d90c893acb98c9192847a1feeb74d159e7f3fda0fecfe6b70fb72b1a18ac593c
+APPS_DIR := $(CURDIR)/debian/davegnukem/system/apps
+SYS_DATA := $(CURDIR)/debian/davegnukem/system/data/davegnukem
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_configure:
+	# nothing to configure; the Makefile is not a configure script
+
+# The game data lives in a separate repository (port.yaml pins one source
+# only), so fetch it here, pinned and checksummed against the value in the
+# haikuports dave_gnukem recipe. DATA_DIR is a command-line override: the
+# Makefile is never patched.
+override_dh_auto_build:
+	curl -fsSL --retry 3 -o gnukem_data.tar.gz $(DATA_URL)
+	echo "$(DATA_SHA)  gnukem_data.tar.gz" | sha256sum -c -
+	rm -rf data gnukem_data-1.0
+	tar -xzf gnukem_data.tar.gz
+	mv gnukem_data-1.0 data
+	rm -f gnukem_data.tar.gz
+	$(MAKE) -j$(shell nproc 2>/dev/null || echo 2) \
+		DATA_DIR=/system/data/davegnukem/ \
+		LDFLAGS='-Wl,--no-as-needed -lbe -lroot -lm'
+
+override_dh_auto_test:
+	# the tree has no test suite
+
+override_dh_auto_install:
+	install -m 0755 -D davegnukem $(APPS_DIR)/davegnukem
+	install -d $(SYS_DATA)
+	cp -a data/. $(SYS_DATA)/
+	install -D -m 0644 debian/copyright \
+		$(CURDIR)/debian/davegnukem/usr/share/doc/davegnukem/copyright
+	# dpkg forbids "_" in package names (davegnukem), but the port is
+	# dave_gnukem and its documented doc path is usr/share/doc/dave_gnukem/:
+	# ship the same copyright there as well.
+	install -D -m 0644 debian/copyright \
+		$(CURDIR)/debian/davegnukem/usr/share/doc/dave_gnukem/copyright
+	install -m 0644 README.md HISTORY.txt \
+		$(CURDIR)/debian/davegnukem/usr/share/doc/davegnukem/
+	# no catkeys upstream: keep the catalog count visible in the build log
+	@echo "dave_gnukem: catkeys files: $$(find . -name '*.catkeys' | wc -l)"

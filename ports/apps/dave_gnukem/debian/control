@@ -1,0 +1,20 @@
+Source: davegnukem
+Section: games
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libsdl2-dev, libsdl2-mixer-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://djoffe.com/gnukem/
+
+Package: davegnukem
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: retro-style 2D scrolling platform shooter for V\OS
+ Dave Gnukem is an open source 2D scrolling platform shooter in the style
+ of Duke Nukem 1. You must stop Dr Proetton from infecting the world's
+ computers with a virus: run, jump, shoot, find the floppy disk and save
+ the day.
+ .
+ This package ships the game engine (built against SDL2) together with the
+ game data from the separate gnukem_data repository.
