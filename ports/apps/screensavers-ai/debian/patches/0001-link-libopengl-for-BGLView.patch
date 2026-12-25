@@ -1,0 +1,122 @@
+Description: link libopengl.so, and libstdc++ for ZX LOAD, on V\OS
+ V\OS ships the OpenGL kit as its own library: libopengl.so exports BGLView,
+ libbe.so does not (v-os-skills/skills/opengl.md: "libopengl.so is a separate
+ kit (NOT part of libbe.so); apps using BGLView link explicitly against
+ opengl and GLU"). Every add-on in this tree subclasses BGLView, so without
+ -lopengl each one links with 4-30 unresolved BGLView symbols and ldd -r
+ reports them all. V\OS's own screen savers (src/add-ons/screen_savers/
+ flurry, gravity, glife) link "be localestub opengl GL GLU" the same way.
+ On Haiku BGLView is in libbe, so this is not for upstream as it stands.
+ .
+ ZX LOAD alone omits $(STDCPPLIBS), unlike its seven siblings: Haiku's ld
+ resolves libstdc++ transitively through libbe, Debian's does not, so
+ dpkg-shlibdeps reports an unresolvable __cxa_throw for that one file.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-11-28
+
+diff --git a/3d Gears/Makefile b/3d Gears/Makefile
+index 2e2849d..9f747df 100644
+--- a/3d Gears/Makefile	
++++ b/3d Gears/Makefile	
+@@ -2,7 +2,7 @@ NAME = 3D-Gears
+ TYPE = SHARED
+ APP_MIME_SIG = application/x-vnd.3DGearsScreensaver-AI
+ SRCS = 3d_gears.cpp
+-LIBS = $(STDCPPLIBS) be screensaver GL GLU
++LIBS = $(STDCPPLIBS) be screensaver opengl GL GLU
+ OPTIMIZE := FULL
+ 
+ DEVEL_DIRECTORY := \
+diff --git a/3d Pipes/Makefile b/3d Pipes/Makefile
+index 66b6e3c..412f504 100644
+--- a/3d Pipes/Makefile	
++++ b/3d Pipes/Makefile	
+@@ -2,7 +2,7 @@ NAME = 3D-Pipes
+ TYPE = SHARED
+ APP_MIME_SIG = application/x-vnd.3DPipesScreensaver-AI
+ SRCS = 3d_pipes.cpp
+-LIBS = $(STDCPPLIBS) be screensaver GL GLU
++LIBS = $(STDCPPLIBS) be screensaver opengl GL GLU
+ OPTIMIZE := FULL
+ 
+ DEVEL_DIRECTORY := \
+diff --git a/Cosmic Desktop/Makefile b/Cosmic Desktop/Makefile
+index 6f4b9c7..fac5e48 100644
+--- a/Cosmic Desktop/Makefile	
++++ b/Cosmic Desktop/Makefile	
+@@ -2,7 +2,7 @@ NAME = CosmicDesktop
+ TYPE = SHARED
+ APP_MIME_SIG = application/x-vnd.CosmicDesktopScreensaver-AI
+ SRCS = cosmic_desktop.cpp
+-LIBS = $(STDCPPLIBS) be screensaver GL GLU
++LIBS = $(STDCPPLIBS) be screensaver opengl GL GLU
+ OPTIMIZE := FULL
+ 
+ DEVEL_DIRECTORY := \
+diff --git a/Dark City/Makefile b/Dark City/Makefile
+index 64d6fcd..4a1b5a7 100644
+--- a/Dark City/Makefile	
++++ b/Dark City/Makefile	
+@@ -2,7 +2,7 @@ NAME = DarkCity
+ TYPE = SHARED
+ APP_MIME_SIG = application/x-vnd.DarkCityScreensaver-AI
+ SRCS = dark_city.cpp
+-LIBS = $(STDCPPLIBS) be screensaver GL GLU glut
++LIBS = $(STDCPPLIBS) be screensaver opengl GL GLU glut
+ OPTIMIZE := FULL
+ 
+ DEVEL_DIRECTORY := \
+diff --git a/Lava Lamp/Makefile b/Lava Lamp/Makefile
+index 8c41814..441ced6 100644
+--- a/Lava Lamp/Makefile	
++++ b/Lava Lamp/Makefile	
+@@ -2,7 +2,7 @@ NAME = LavaLamp
+ TYPE = SHARED
+ APP_MIME_SIG = application/x-vnd.LavaLampScreensaver-AI
+ SRCS = LavaLamp.cpp
+-LIBS = $(STDCPPLIBS) be screensaver GL GLU
++LIBS = $(STDCPPLIBS) be screensaver opengl GL GLU
+ OPTIMIZE := FULL
+ COMPILER_FLAGS = -msse -msse2 -mmmx
+ 
+diff --git a/SnowStorm/Makefile b/SnowStorm/Makefile
+index c8f5f27..c35cbb5 100644
+--- a/SnowStorm/Makefile
++++ b/SnowStorm/Makefile
+@@ -2,7 +2,7 @@ NAME = SnowStorm
+ TYPE = SHARED
+ APP_MIME_SIG = application/x-vnd.SnowStormScreensaver-AI
+ SRCS = snowstorm.cpp
+-LIBS = $(STDCPPLIBS) be screensaver GL GLU
++LIBS = $(STDCPPLIBS) be screensaver opengl GL GLU
+ OPTIMIZE := FULL
+ 
+ DEVEL_DIRECTORY := \
+diff --git a/Starfield/Makefile b/Starfield/Makefile
+index b068564..ba13bf5 100644
+--- a/Starfield/Makefile
++++ b/Starfield/Makefile
+@@ -2,7 +2,7 @@ NAME = Starfield
+ TYPE = SHARED
+ APP_MIME_SIG = application/x-vnd.StarfieldScreensaver-AI
+ SRCS = Starfield.cpp
+-LIBS = $(STDCPPLIBS) be screensaver GL GLU glut
++LIBS = $(STDCPPLIBS) be screensaver opengl GL GLU glut
+ OPTIMIZE := FULL
+ 
+ DEVEL_DIRECTORY := \
+diff --git a/ZX LOAD/Makefile b/ZX LOAD/Makefile
+index 54da521..1430832 100644
+--- a/ZX LOAD/Makefile	
++++ b/ZX LOAD/Makefile	
+@@ -1,7 +1,7 @@
+ NAME = ZX-LOAD
+ TYPE = SHARED
+ SRCS = ZXSpectrumScreenSaver.cpp ZXSpectrumConfigView.cpp ZXSpectrumGLView.cpp ZXArtLoader.cpp main.cpp
+-LIBS = be GL screensaver curl
++LIBS = $(STDCPPLIBS) be GL screensaver opengl curl
+ OPTIMIZE = FULL
+ WARNINGS = ALL
+ 

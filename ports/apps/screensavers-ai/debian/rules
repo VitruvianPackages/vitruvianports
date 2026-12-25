@@ -1,0 +1,30 @@
+#!/usr/bin/make -f
+
+# Eight sibling makefile-engine trees, each with its own Makefile and no
+# top-level one, so the engine is driven from here. "ZX LOAD/Makefile" is
+# CRLF, hence the tr when NAME is read back.
+DIRS := "3d Gears" "3d Pipes" "Cosmic Desktop" "Dark City" "Lava Lamp" \
+	SnowStorm Starfield "ZX LOAD"
+
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine
+
+override_dh_auto_build:
+	for d in $(DIRS); do \
+		LINK_LIBS=-lroot $(MAKE) -C "$$d" DEVEL_DIRECTORY=/ MIMESET=true \
+			OBJ_DIR=obj -j$(shell nproc 2>/dev/null || echo 2) || exit 1; \
+	done
+
+override_dh_auto_install:
+	for d in $(DIRS); do \
+		name=$$(sed -n 's/^NAME *= *//p' "$$d/Makefile" | tr -d '\r'); \
+		install -m 0755 -D "$$d/obj/$$name" \
+			"$(CURDIR)/debian/screensavers-ai/system/add-ons/Screen Savers/$$name" \
+			|| exit 1; \
+	done
+
+override_dh_auto_clean:
+	for d in $(DIRS); do \
+		$(MAKE) -C "$$d" DEVEL_DIRECTORY=/ MIMESET=true OBJ_DIR=obj \
+			clean || true; \
+	done

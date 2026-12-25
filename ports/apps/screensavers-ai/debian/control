@@ -1,0 +1,22 @@
+Source: screensavers-ai
+Section: games
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libgl-dev, libglu1-mesa-dev,
+ freeglut3-dev, libcurl4-openssl-dev, nlohmann-json3-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/threedeyes/screensavers.ai
+
+Package: screensavers-ai
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: screensavers written by neural networks for Haiku and V\OS
+ A set of eight screen saver add-ons for Haiku, written by neural networks
+ and containing no human-written code: 3D-Gears, 3D-Pipes, CosmicDesktop,
+ DarkCity, LavaLamp, SnowStorm, Starfield and ZX-LOAD.
+ .
+ Each is a shared BScreenSaver add-on; the Screensaver preferences panel
+ loads them from /system/add-ons/Screen Savers. The OpenGL ones need
+ hardware or software GL, ZX-LOAD additionally reads images from disk and
+ simulates a ZX Spectrum loading screen with CRT effects.
