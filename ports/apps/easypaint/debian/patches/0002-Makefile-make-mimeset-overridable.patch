@@ -1,0 +1,42 @@
+Description: Makefile: run mimeset through an overridable variable
+ Both recipes call mimeset through command -v, which is true on a V\OS
+ build root, and mimeset opens /dev/nexus -- it exits 255 "Can't open
+ Nexus IPC" there, which fails the build after the binary is already
+ linked. Route both calls through $(MIMESET), defaulting to mimeset so
+ Haiku and Cosmoe behave exactly as before; debian/rules exports
+ MIMESET := true, the same trick the vos_makefile_engine buildsystem
+ uses, and the attributes are applied on install by the vos package's
+ trigger from the list dh_vosattrs writes.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-11-28
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+--- a/Makefile
++++ b/Makefile
+@@ -17,6 +17,7 @@
+ NAME     := EasyPaint
+ RDEF     := EasyPaint.rdef
+ CXX      ?= g++
++MIMESET  ?= mimeset
+ CXXFLAGS ?= -O2 -g
+ override CXXFLAGS += -std=c++17 -Wall -Wno-multichar
+ UNAME    := $(shell uname -s)
+@@ -112,7 +113,7 @@
+ 	@mkdir -p obj
+ 	$(CXX) $(LDFLAGS) $(OBJS) $(EXTRA_OBJS) -o $@ $(LIBS)
+ 	$(RESOURCES)
+-	@if command -v mimeset >/dev/null 2>&1; then mimeset -f $@; fi
++	@$(MIMESET) -f $@
+ 
+ hpkg:
+ 	sh packaging/build-hpkg.sh
+@@ -130,7 +131,7 @@
+ install: all
+ 	mkdir -p "$(INSTALL_DIR)"
+ 	cp $(NAME) "$(INSTALL_DIR)/"
+-	@if command -v mimeset >/dev/null 2>&1; then mimeset -f "$(INSTALL_DIR)/$(NAME)"; fi
++	@$(MIMESET) -f "$(INSTALL_DIR)/$(NAME)"
+ 
+ clean:
+ 	rm -rf obj $(NAME)

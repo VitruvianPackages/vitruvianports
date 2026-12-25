@@ -1,0 +1,20 @@
+Source: easypaint
+Section: graphics
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/idumych/EasyPaint
+
+Package: easypaint
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: simple bitmap graphics editor for V\OS
+ EasyPaint is a bitmap editor in the spirit of MS Paint: pen, line,
+ spray, flood fill, rectangle, ellipse, Bezier curve and text tools,
+ selections that move and scale, undo and redo, zoom from 25% to 1600%,
+ and effects such as grayscale, negative, blur and sharpen.
+ .
+ Files are opened and saved through every format the translation kit
+ handles; the file type comes from the MIME type or the extension.

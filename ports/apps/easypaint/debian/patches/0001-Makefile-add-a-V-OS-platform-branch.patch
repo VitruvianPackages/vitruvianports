@@ -1,0 +1,38 @@
+Description: Makefile: add a V\OS platform branch
+ The template only knows Haiku, a Haiku arm64 cross build and Cosmoe.
+ On a V\OS build root uname -s is Linux and no Cosmoe is installed, so
+ PLATFORM falls through to "none" and check-platform refuses to build.
+ The new branch sits between Haiku and Cosmoe: same link line and same
+ rc/xres resource pipeline as Haiku, minus -lnetwork -- the app opens no
+ sockets (grep finds no socket()/BNetAddress/net include anywhere in
+ src/), and V\OS's libnetwork.so is shipped by vos-dev only, so a
+ DT_NEEDED on it would be a dependency on a development file. -lroot and
+ -lm are added here because debian/rules uses the plain "makefile"
+ buildsystem, which does not export LINK_LIBS the way vos_makefile_engine
+ does.
+ The branch deliberately sets no INSTALL_DIR and calls no finddir: both
+ need a running system, and the package installs the binary itself in
+ debian/rules.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-11-28
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+--- a/Makefile
++++ b/Makefile
+@@ -50,6 +50,15 @@
+   LIBS         := -lbe -ltracker -ltranslation -lnetwork $(APP_LIBS)
+   INSTALL_DIR  := $(shell finddir B_USER_NONPACKAGED_DIRECTORY)/apps
+   RESOURCES     = rc -o obj/$(NAME).rsrc $(RDEF) && xres -o $@ obj/$(NAME).rsrc
++else ifneq ($(wildcard /etc/vos.specs),)
++  # V\OS: the Be API as a library on Linux. The include paths and
++  # LinuxBuildCompatibility.h come from the packaging (debian/rules
++  # exports CXXFLAGS built from /etc/vos.specs); there is no install
++  # directory and no finddir/mimeset here, because both need a running
++  # system rather than a build chroot. The package installs the binary.
++  PLATFORM     := VOS
++  LIBS         := -lbe -ltracker -ltranslation $(APP_LIBS) -lroot -lm
++  RESOURCES     = rc -o obj/$(NAME).rsrc $(RDEF) && xres -o $@ obj/$(NAME).rsrc
+ else ifneq ($(wildcard $(COSMOE_ROOT)/include/os/app/Application.h),)
+   # Plain Linux with Cosmoe (the Haiku API as a library on X11/Wayland)
+   PLATFORM    := Cosmoe

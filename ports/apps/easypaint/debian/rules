@@ -1,0 +1,22 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+
+# Hand-written Makefile, not a Makefile-Engine one: the include paths and
+# LinuxBuildCompatibility.h come from here, the way ports/apps/melt does
+# it. The -I list is the one the Makefile-Engine cats from /etc/vos.specs.
+export CXXFLAGS := -O2 -g -include LinuxBuildCompatibility.h \
+	$(shell grep -oE '^-I.*' /etc/vos.specs | sed 's/^-I/-isystem /' | tr '\n' ' ')
+
+# mimeset opens /dev/nexus, so it cannot run in the build chroot; the vos
+# package's trigger turns the embedded resources into attributes on
+# install (dh_vosattrs collects them from the installed binary).
+export MIMESET := true
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_configure:
+	# plain Makefile; nothing to configure
+
+override_dh_auto_install:
+	install -m 0755 -D EasyPaint $(CURDIR)/debian/easypaint/system/apps/EasyPaint
