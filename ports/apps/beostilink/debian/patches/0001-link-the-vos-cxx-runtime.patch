@@ -1,0 +1,27 @@
+From: VitruvianOS Packagers <maintainers@v-os.dev>
+Subject: link the V\OS C++ runtime instead of stdc++.r4
+Description:
+ The upstream Makefile names the legacy gcc2 C++ runtime "stdc++.r4" in
+ LIBS. No such library exists on V\OS, so the link aborts with
+   /usr/bin/ld: cannot find -lstdc++.r4: No such file or directory
+ Replace it with the Makefile-Engine variable $(STDCPPLIBS), which the
+ engine defines for the compiler in use (stdc++ supc++ for any modern g++)
+ and which the engine's LIBS handling turns into -lstdc++ -lsupc++ before
+ the link. The other entries (be, translation, tracker, root) are all
+ shipped by V\OS and are left alone.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/BeOSTiLink
+Last-Update: 2026-12-14
+---
+--- a/Makefile
++++ b/Makefile
+@@ -15,7 +15,7 @@
+ #		naming scheme you need to specify the path to the library
+ #		and it's name
+ #		library: my_lib.a entry: my_lib.a or path/my_lib.a
+-LIBS=	be translation stdc++.r4 tracker root
++LIBS=	be translation $(STDCPPLIBS) tracker root
+ LIBPATHS=
+ SYSTEM_INCLUDE_PATHS = 
+ LOCAL_INCLUDE_PATHS = 

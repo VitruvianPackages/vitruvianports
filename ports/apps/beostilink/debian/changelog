@@ -1,0 +1,5 @@
+beostilink (0.0+git20171224-1) unstable; urgency=medium
+
+  * Initial package, pinned to upstream commit ffaf66d0490f567c6363a7a2d924172e71b690a1.
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Mon, 14 Dec 2026 12:00:00 +0000

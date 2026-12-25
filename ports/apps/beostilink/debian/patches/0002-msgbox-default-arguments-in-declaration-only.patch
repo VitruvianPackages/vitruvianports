@@ -1,0 +1,30 @@
+From: VitruvianOS Packagers <maintainers@v-os.dev>
+Subject: keep default arguments in the declaration only
+Description:
+ MsgBox.cpp repeats the default arguments that MsgBox.h already gives
+ for parameters 4 to 7 of MsgBox(). C++ forbids redefining a default
+ argument in the same scope, so every modern g++ rejects the file with
+   MsgBox.cpp:3:7: error: default argument given for parameter 4 of
+   'int32 MsgBox(...)' [-fpermissive]
+ The defaults stay in the declaration (MsgBox.h:14) where callers see
+ them; the definition keeps plain parameters. No call site changes.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/BeOSTiLink
+Last-Update: 2026-12-14
+---
+--- a/MsgBox.cpp
++++ b/MsgBox.cpp
+@@ -2,9 +2,9 @@
+ /*Generic definition of a message box*/
+ int32 MsgBox(
+ 	const char *title, const char *text, 
+-	const char *btn1, const char *btn2 = NULL, const char *btn3 = NULL,
+-	button_width widthStyle = B_WIDTH_AS_USUAL,
+-	alert_type type = B_INFO_ALERT
++	const char *btn1, const char *btn2, const char *btn3,
++	button_width widthStyle,
++	alert_type type
+ )
+ {
+ 	BAlert *alert = new BAlert(title, text, btn1, btn2, btn3, widthStyle, type);

@@ -1,0 +1,16 @@
+Source: beostilink
+Section: electronics
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/BeOSTiLink
+
+Package: beostilink
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: link Texas Instruments calculators (GTKTILink port)
+ BeOSTiLink is the BeAPI port of GTKTILink: a graphical front end for
+ talking to Texas Instruments graphing calculators, with cable type and
+ I/O port selection dialogs.
