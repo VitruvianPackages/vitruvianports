@@ -1,0 +1,20 @@
+Source: kanjisaver
+Section: graphics
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/KanjiSaver
+
+Package: kanjisaver
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: random kanji screen saver module for V\OS
+ KanjiSaver is a screen saver add-on that draws a random CJK unified
+ ideograph in a large font on a black background and picks a new glyph
+ every few seconds. The font list in its settings view only offers the
+ families that cover the CJK block, so pick one that has the glyphs.
+ .
+ The module is loaded by the screen blanker; it is not a launchable
+ application.

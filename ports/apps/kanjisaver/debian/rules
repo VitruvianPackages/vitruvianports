@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine
+
+# The screen blanker loads savers from <add-ons>/Screen Savers/, and
+# VOS_ADDON_SUBDIR rejects names with a space, so the module is moved
+# there after the buildsystem installed it under /system/apps.
+override_dh_install:
+	dh_install
+	install -d "debian/kanjisaver/system/add-ons/Screen Savers"
+	install -m 0755 debian/kanjisaver/system/apps/KanjiSaver \
+		"debian/kanjisaver/system/add-ons/Screen Savers/KanjiSaver"
+	rm -f debian/kanjisaver/system/apps/KanjiSaver
+	rmdir debian/kanjisaver/system/apps
