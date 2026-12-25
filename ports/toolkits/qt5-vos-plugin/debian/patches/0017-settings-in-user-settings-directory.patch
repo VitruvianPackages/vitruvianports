@@ -1,0 +1,38 @@
+From 96ac57f303eadd62a3311b50be06d5c5a530b359 Mon Sep 17 00:00:00 2001
+From: Numerio <b.vitruvio@gmail.com>
+Date: Fri, 25 Dec 2026 23:58:54 +0100
+Subject: [PATCH] Read the plugin settings from the user's settings directory
+
+---
+ platforms/qhaikuplatform/haiku/qhaikusettings.h | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/platforms/qhaikuplatform/haiku/qhaikusettings.h b/platforms/qhaikuplatform/haiku/qhaikusettings.h
+index 7705448..3239cc4 100644
+--- a/platforms/qhaikuplatform/haiku/qhaikusettings.h
++++ b/platforms/qhaikuplatform/haiku/qhaikusettings.h
+@@ -42,6 +42,20 @@
+ 
+ #include <QSettings>
+ 
+-#define QT_SETTINGS_FILENAME "/boot/home/config/settings/qt-plugins"
++#include <FindDirectory.h>
++#include <Path.h>
++#include <QString>
++
++// The user's settings directory, wherever the system keeps it.
++static inline QString qtSettingsFileName()
++{
++	BPath path;
++	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
++		return QString();
++	path.Append("qt-plugins");
++	return QString::fromUtf8(path.Path());
++}
++
++#define QT_SETTINGS_FILENAME qtSettingsFileName()
+ 
+ #endif
+-- 
+2.47.3
+

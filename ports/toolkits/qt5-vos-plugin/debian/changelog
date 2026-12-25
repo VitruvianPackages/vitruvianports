@@ -1,3 +1,9 @@
+qt5-vos-plugin (0.0+git20260815-6) unstable; urgency=medium
+
+  * Read the plugin settings from the user's settings directory.
+
+ -- The Vitruvian Project <packages@v-os.dev>  Fri, 25 Dec 2026 23:58:59 +0100
+
 qt5-vos-plugin (0.0+git20260815-5) unstable; urgency=medium
 
   * Icon themes from /usr/share/icons with breeze by default; live colour and font changes.
