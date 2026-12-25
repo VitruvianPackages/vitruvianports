@@ -1,0 +1,21 @@
+Source: kottan
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/cafeina-software/Kottan
+
+Package: kottan
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: viewer and editor for archived BMessage objects
+ Kottan opens BMessage archives and lets you browse, edit and re-save
+ them: a column list shows every field with its name, type and value, a
+ data window renders the payload of the selected field (text, numbers,
+ colours, bitmaps, points, rects, refs), and separate windows handle
+ message info, "what" codes and imports.
+ .
+ It reads and writes the on-disk message format directly, so a file can be
+ inspected without the application that produced it.

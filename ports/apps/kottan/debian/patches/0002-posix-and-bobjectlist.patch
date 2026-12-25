@@ -1,0 +1,61 @@
+Description: build against POSIX sockets and the V\OS BObjectList
+ * BObjectList's owning flag is a template parameter on V\OS, not a
+   constructor argument, so drop the second argument (false is the
+   default).
+ * sockaddr_storage has no ss_len outside the BSD family; show the
+   length of the stored address data instead, which is what the row
+   means.
+ * AF_LINK, AF_DLI and AF_NOTIFY do not exist on POSIX; guard the cases
+   so they fall through to the existing "Unknown" default.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: V\OS, https://github.com/vitruvianos/vos
+Last-Update: 2026-11-28
+
+--- a/src/app.cpp
++++ b/src/app.cpp
+@@ -41,7 +41,7 @@
+ 
+ {
+ 	fDataMessage = new BMessage();
+-	fMessageList = new BObjectList<IndexMessage>(20, false);
++	fMessageList = new BObjectList<IndexMessage>(20);
+ 	fMessageFile = new BFile();
+ 	fDataWindow = NULL;
+ 
+--- a/src/datawindow.cpp
++++ b/src/datawindow.cpp
+@@ -247,7 +247,7 @@
+ 				itemData << B_TRANSLATE("family: ")
+ 				         << NetAddressFamilyString(storage.ss_family) << ", "
+ 				         << B_TRANSLATE("length: ")
+-						 << storage.ss_len << ", "
++						 << length << ", "
+ 						 << B_TRANSLATE("address: ")
+ 						 << (addrString.Length() > 0 ? addrString.String() : B_TRANSLATE("(no resolvable address)"));
+ 				break;
+--- a/src/gettype.cpp
++++ b/src/gettype.cpp
+@@ -184,16 +184,22 @@
+ 			return B_TRANSLATE("AppleTalk");
+ 		case AF_ROUTE:
+ 			return B_TRANSLATE("Internal Routing Protocol");
++#ifdef AF_LINK
+ 		case AF_LINK:
+ 			return B_TRANSLATE("Link layer interface");
++#endif
+ 		case AF_INET6:
+ 			return B_TRANSLATE("Internet protocol (IPv6)");
++#ifdef AF_DLI
+ 		case AF_DLI:
+ 			return B_TRANSLATE("DEC Direct data link interface");
++#endif
+ 		case AF_IPX:
+ 			return B_TRANSLATE("Novell Internet Protocol");
++#ifdef AF_NOTIFY
+ 		case AF_NOTIFY: // Not documented anywhere
+ 			return B_TRANSLATE("AF_NOTIFY");
++#endif
+ 		case AF_LOCAL: // Alias: AF_UNIX
+ 			return B_TRANSLATE("Local to host (UNIX)");
+ 		case AF_BLUETOOTH:

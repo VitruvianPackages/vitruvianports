@@ -1,0 +1,96 @@
+Description: use the entry_ref/node_ref accessors V\OS provides
+ On V\OS entry_ref and node_ref keep their identity behind device(),
+ directory() and node() accessors instead of public fields; reading the
+ fields directly does not compile. This is the documented API change, so
+ rewrite the reads and leave entry_ref::name (still a public field) alone.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: V\OS, https://github.com/vitruvianos/vos
+Last-Update: 2026-11-28
+
+--- a/src/editview.cpp
++++ b/src/editview.cpp
+@@ -210,18 +210,18 @@
+ 			const entry_ref* ref = static_cast<const entry_ref*>(data);
+ 			node_ref nref;
+ 			BEntry(ref).GetNodeRef(&nref);
+-			BString dev_t_data = BString().SetToFormat("%" B_PRIdDEV, nref.device);
+-			BString ino_t_data = BString().SetToFormat("%" B_PRIdINO, nref.node);
++			BString dev_t_data = BString().SetToFormat("%" B_PRIdDEV, nref.device());
++			BString ino_t_data = BString().SetToFormat("%" B_PRIdINO, nref.node());
+ 
+ 			if(fIsCreating) { // Pre create the rows when in creation mode
+ 				BRow* deviceRow = new BRow();
+ 				deviceRow->SetField(new BStringField(B_TRANSLATE("Device")), 0);
+-				deviceRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdDEV, nref.device)), 1);
++				deviceRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdDEV, nref.device())), 1);
+ 				fDataViewer->AddRow(deviceRow);
+ 
+ 				BRow* nodeRow = new BRow();
+ 				nodeRow->SetField(new BStringField(B_TRANSLATE("Node")), 0);
+-				nodeRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdINO, nref.node)), 1);
++				nodeRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdINO, nref.node())), 1);
+ 				fDataViewer->AddRow(nodeRow);
+ 			}
+ 
+@@ -259,8 +259,8 @@
+ 		case B_REF_TYPE:
+ 		{
+ 			const entry_ref* ref = static_cast<const entry_ref*>(data);
+-			BString dev_t_data = BString().SetToFormat("%" B_PRIdDEV, ref->device);
+-			BString ino_t_data = BString().SetToFormat("%" B_PRIdINO, ref->directory);
++			BString dev_t_data = BString().SetToFormat("%" B_PRIdDEV, ref->device());
++			BString ino_t_data = BString().SetToFormat("%" B_PRIdINO, ref->directory());
+ 			BEntry entry(ref);
+ 			BPath path;
+ 			entry.GetPath(&path);
+@@ -1210,12 +1210,12 @@
+ 
+ 				BRow* deviceRow = new BRow();
+ 				deviceRow->SetField(new BStringField(B_TRANSLATE("Device")), 0);
+-				deviceRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdDEV, nref.device)), 1);
++				deviceRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdDEV, nref.device())), 1);
+ 				fDataViewer->AddRow(deviceRow);
+ 
+ 				BRow* nodeRow = new BRow();
+ 				nodeRow->SetField(new BStringField(B_TRANSLATE("Node")), 0);
+-				nodeRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdINO, nref.node)), 1);
++				nodeRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdINO, nref.node())), 1);
+ 				fDataViewer->AddRow(nodeRow);
+ 
+ 				fDataViewer->ResizeAllColumnsToPreferred();
+@@ -1263,12 +1263,12 @@
+ 
+ 				BRow* deviceRow = new BRow();
+ 				deviceRow->SetField(new BStringField(B_TRANSLATE("Device")), 0);
+-				deviceRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdDEV, ref.device)), 1);
++				deviceRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdDEV, ref.device())), 1);
+ 				fDataViewer->AddRow(deviceRow);
+ 
+ 				BRow* directoryRow = new BRow();
+ 				directoryRow->SetField(new BStringField(B_TRANSLATE("Directory")), 0);
+-				directoryRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdINO, ref.directory)), 1);
++				directoryRow->SetField(new BStringField(BString().SetToFormat("%" B_PRIdINO, ref.directory())), 1);
+ 				fDataViewer->AddRow(directoryRow);
+ 
+ 				BRow* nameRow = new BRow();
+--- a/src/datawindow.cpp
++++ b/src/datawindow.cpp
+@@ -295,7 +295,7 @@
+ 						BString data;
+ 						data.SetToFormat(B_TRANSLATE("device: %" B_PRIdDEV ", "
+ 							"directory: %" B_PRIdINO ", name: %s"),
+-							ref.device, ref.directory, ref.name);
++							ref.device(), ref.directory(), ref.name);
+ 						itemData << data.String();
+ 					}
+ 				}
+@@ -309,7 +309,7 @@
+ 				if(result == B_OK) {
+ 					BString data;
+ 					data.SetToFormat(B_TRANSLATE("device: %" B_PRIdDEV ", node: %"
+-						B_PRIdINO), nref.device, nref.node);
++						B_PRIdINO), nref.device(), nref.node());
+ 					itemData << data;
+ 				}
+ 				break;
