@@ -1,0 +1,38 @@
+Description: derived views declare their own _inherited typedef
+ AView declares its _inherited typedef private, and ACompressView and
+ ASettingsView never declare one of their own, so the _inherited name their
+ MessageReceived() implementations qualify is AView's private member; a
+ current C++ compiler rejects the access and the translation unit fails.
+ Give each derived view the typedef of its own base, the form the other
+ classes in this header already use. Upstream has not been pushed to since
+ 2017 and this build worker has no issue tracker access, so the fix lives
+ here.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-11-14
+
+diff --git a/Archiver.h b/Archiver.h
+index c822e97..2bbec09 100644
+--- a/Archiver.h
++++ b/Archiver.h
+@@ -148,6 +148,9 @@ class ACompressView : public AView
+ 
+ 		thread_id			aCompressThread;
+ 		thread_id			aCompressWatcherThread;
++
++	private:
++		typedef AView _inherited;
+ };
+ 
+ //---------------------------------------------------
+@@ -172,6 +175,9 @@ class ASettingsView : public AView
+ 
+ 		BBox				*aRulesBox;
+ 		BCheckBox			*aCheckBox;
++
++	private:
++		typedef AView _inherited;
+ };
+ 
+ //---------------------------------------------------

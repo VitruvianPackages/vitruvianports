@@ -1,0 +1,76 @@
+Description: stop the compressor cooperatively instead of kill/suspend thread
+ V\OS provides neither thread call this app leans on: suspend_thread()
+ returns B_NOT_SUPPORTED and kill_thread() terminates the whole team rather
+ than one thread, so DetachedFromWindow() would take the application down
+ with it and Stop() could never pause the compressor. Signal the compressor
+ with SIGTERM first - that ends the wait_for_thread() the watcher blocks in -
+ then join the watcher; Stop() puts the question to the user with the
+ compressor still running and signals it only when the user picks Stop. The
+ compressor is still started with load_image() and joined by the watcher's
+ wait_for_thread(), which is unchanged.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-11-14
+
+diff --git a/Archiver.cpp b/Archiver.cpp
+index feb68f6..e8e797c 100644
+--- a/Archiver.cpp
++++ b/Archiver.cpp
+@@ -273,9 +273,6 @@ ACompressView::DetachedFromWindow()
+ 	thread_id threadID = GetCompressThread();
+ 	if( threadID)
+ 	{
+-		// kill watcher
+-		kill_thread( aCompressWatcherThread);
+-
+ 		// quit zip gently, so it will delete temp file
+ 		send_signal( (pid_t)threadID, SIGTERM);
+ 
+@@ -284,6 +281,11 @@ ACompressView::DetachedFromWindow()
+ 		if( entry.Exists())
+ 			entry.Remove();
+ 	}
++
++	// join the watcher instead of kill_thread(): kill_thread() would take
++	// the whole team down, and the signal above ends the wait it blocks in
++	if( aCompressWatcherThread > 0)
++		wait_for_thread( aCompressWatcherThread, NULL);
+ }
+ 
+ //---------------------------------------------------
+@@ -413,17 +415,12 @@ ACompressView::Stop()
+ 	thread_id threadid = GetCompressThread();
+ 	if( threadid)
+ 	{
+-		// suspend CompressThread while asking question
+-		// if it can't be suspended (thread quit probably) give permission to Quit()
+-		if( suspend_thread( threadid) == B_BAD_THREAD_ID)
+-			return true;
+-
+-		// ask question
++		// ask question; there is no suspend_thread() to pause the
++		// compressor with, so it keeps running while the alert is up
+ 		if( ((new BAlert( "", "Are You sure You want to stop creating this archve?", "Stop", "Keep going", NULL, B_WIDTH_AS_USUAL, B_STOP_ALERT))->Go()) == 0)
+ 		{
+ 			// quit zip gently, so it will delete temp file
+ 			send_signal( (pid_t)threadid, SIGTERM);
+-			resume_thread( threadid);
+ 
+ 			// delete not finished file if it was left by compressing application
+ 			BEntry entry( aPath.Path());
+@@ -434,12 +431,8 @@ ACompressView::Stop()
+ 		}
+ 		else
+ 		{
+-			// user doesn't want to quit, resume Compress
+-			// if it can't be resumed (thread doesn't exist anymore probably) give permission to Quit()
+-			if( resume_thread( threadid) == B_BAD_THREAD_ID)
+-				return true;
+-			else
+-				return false;
++			// user doesn't want to quit
++			return false;
+ 		}
+ 	}
+ 	return true;

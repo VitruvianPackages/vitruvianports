@@ -1,0 +1,17 @@
+Source: archiver
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/Archiver
+
+Package: archiver
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: archive front end for V\OS
+ Archiver packs dropped files into an archive with a command line
+ compressor of the user's choosing. It works as a regular application and
+ as a Tracker add-on: drop files on it and it writes the archive next to
+ them, or open it without a selection to pick the compression format.

@@ -1,0 +1,25 @@
+Description: link: name the C++ runtime for the Makefile-Engine link
+ The app is C++, but the Makefile lists only libbe and the engine's link
+ line runs the C driver with no implicit libstdc++, so the link stops on
+ undefined operator delete with "DSO missing from command line". Add
+ $(STDCPPLIBS), the portable Makefile-Engine spelling for the C++ runtime
+ the other class-1 ports use; libm is appended by the engine itself, so
+ the ceil() calls need no entry of their own.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-11-14
+
+diff --git a/Makefile b/Makefile
+index ea86262..7e80658 100644
+--- a/Makefile
++++ b/Makefile
+@@ -56,7 +56,7 @@ RSRCS =
+ #	- 	if your library does not follow the standard library naming scheme,
+ #		you need to specify the path to the library and it's name.
+ #		(e.g. for mylib.a, specify "mylib.a" or "path/mylib.a")
+-LIBS = be
++LIBS = be $(STDCPPLIBS)
+ 
+ #	Specify additional paths to directories following the standard libXXX.so
+ #	or libXXX.a naming scheme. You can specify full paths or paths relative

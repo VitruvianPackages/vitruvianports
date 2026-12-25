@@ -1,0 +1,12 @@
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+[Desktop Entry]
+Type=Application
+Name=Archiver
+GenericName=Archive front end
+Comment=Pack files into an archive with a command line compressor
+Exec=/system/apps/Archiver
+Icon=Archiver
+Terminal=false
+StartupNotify=true
+Categories=Utility;Compression;
+MimeType=application/Archiver;
