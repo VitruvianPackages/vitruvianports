@@ -1,0 +1,19 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: TeXEdit
+Source: https://github.com/HaikuArchives/TeXEdit
+
+Files: *
+Copyright: 1998 Stanislas Nanchen <kaioshin@iname.com>
+License: TeXEdit-permission
+ Permission is granted to any individual or institution to use, copy, or
+ redistribute this software so long as all of the original files are
+ included, that it is not sold for profit, and that this copyright notice
+ is retained.
+
+Files: debian/*
+Copyright: 2026, Dario Casalinuovo. All rights reserved.
+License: TeXEdit-permission
+ Permission is granted to any individual or institution to use, copy, or
+ redistribute this software so long as all of the original files are
+ included, that it is not sold for profit, and that this copyright notice
+ is retained.

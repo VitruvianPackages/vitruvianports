@@ -1,0 +1,32 @@
+Description: Makefile: link with -l names instead of absolute /boot/system/lib paths
+ The upstream Makefile lists its libraries as absolute
+ /boot/system/lib/libbe.so and /boot/system/lib/libtracker.so paths.
+ V\OS does not provide a /boot tree; its libraries are found through the
+ compiler's default search path (see /etc/vos.specs) under the standard
+ libXXX.so names. Use the portable Makefile-Engine form the other class-1
+ ports use: bare library names, with $(STDCPPLIBS) for the C++ runtime so
+ the engine resolves the right stdc++/supc++ pair for the compiler in use.
+ .
+ -lroot is exported by the vos_makefile_engine buildsystem class; the
+ engine also appends -lm. SYSTEM_INCLUDE_PATHS keeps its legacy
+ /boot/system/develop/headers/* entries: gcc silently ignores include
+ directories that do not exist, and the kit headers resolve through
+ /etc/vos.specs anyway.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/TeXEdit
+Last-Update: 2026-12-02
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/Makefile
++++ b/Makefile
+@@ -64,8 +64,7 @@
+ #	- 	if your library does not follow the standard library naming scheme,
+ #		you need to specify the path to the library and it's name.
+ #		(e.g. for mylib.a, specify "mylib.a" or "path/mylib.a")
+-LIBS =  /boot/system/lib/libbe.so \
+- /boot/system/lib/libtracker.so
++LIBS =  be tracker $(STDCPPLIBS)
+ 
+ #	Specify additional paths to directories following the standard libXXX.so
+ #	or libXXX.a naming scheme. You can specify full paths or paths relative

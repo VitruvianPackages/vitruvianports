@@ -1,0 +1,17 @@
+Source: texedit
+Section: editors
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/TeXEdit
+
+Package: texedit
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: LaTeX syntax-colouring text editor
+ TexEdit is a small native text editor with syntax colouring for LaTeX
+ documents: comments, control sequences and math delimiters are coloured
+ as you type, files open from the Tracker and save back through the
+ standard file panels.
