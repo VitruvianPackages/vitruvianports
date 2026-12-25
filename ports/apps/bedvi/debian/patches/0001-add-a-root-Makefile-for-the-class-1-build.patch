@@ -1,0 +1,121 @@
+Description: The upstream tree has no Makefile-Engine makefile; add a root one so the
+ vos_makefile_engine debhelper buildsystem can drive it.  Two targets are
+ produced: the BeDVI application and the DVIHandler translator add-on,
+ plus the menu definition merged in as a CSTR resource.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/BeDVI
+Last-Update: 2026-12-04
+--- /dev/null
++++ b/Makefile	2026-12-04 12:17:26.913272746 +0000
+@@ -0,0 +1,110 @@
++## V\OS class-1 build entry for BeDVI.
++#
++# The debhelper class builds and installs from the source root (it
++# enforces in-source building) and installs obj/$(NAME); upstream ships a
++# hand written 1999 Makefile under src/ that knows nothing about the
++# Makefile-Engine.  This root Makefile is in the Makefile-Engine format so
++# the vos_makefile_engine buildsystem class can drive it; src/Makefile is
++# left untouched for upstream's own "cd src && make" flow.
++
++# specify the name of the binary
++NAME = BeDVI
++
++# specify the type of binary
++TYPE = APP
++
++# specify the application MIME signature (from the BEOS:APP_SIG resource)
++APP_MIME_SIG = x-vnd.blume-BeDVI
++
++#	specify the source files to use
++SRCS = \
++	src/BeDVI.cc \
++	src/DVI-Window.cc \
++	src/DVI-View.cc \
++	src/DVI.cc \
++	src/DVI-DrawPage.cc \
++	src/DVI-Special.cc \
++	src/GhostScript.cc \
++	src/MeasureWin.cc \
++	src/SearchWin.cc \
++	src/FontList.cc \
++	src/TeXFont.cc \
++	src/PK.cc \
++	src/GF.cc \
++	src/VF.cc \
++	src/Support.cc \
++	src/DocView.cc \
++	src/log.cc
++
++#	specify the resource definition files to use
++RDEFS =
++
++#	specify the resource files to use
++RSRCS =
++
++#	specify additional libraries to link against
++LIBS = be tracker translation prefs kpathsea $(STDCPPLIBS)
++
++#	specify additional paths to directories following the libXXX scheme
++LIBPATHS =
++
++#	additional paths to look for system headers
++SYSTEM_INCLUDE_PATHS =
++
++#	additional paths to look for local headers
++LOCAL_INCLUDE_PATHS =
++
++#	specify the level of optimization
++OPTIMIZE = SOME
++
++#	specify the codes for languages you are going to support
++LOCALES =
++
++#	specify any preprocessor symbols to be defined
++DEFINES = NO_GHOSTSCRIPT
++
++#	specify the warning level
++WARNINGS =
++
++#	specify whether image symbols will be created
++SYMBOLS :=
++
++#	specify debug settings
++DEBUGGER :=
++
++#	specify additional compiler flags
++COMPILER_FLAGS = -std=gnu++14 -fno-strict-aliasing
++
++#	specify additional linker flags
++LINKER_FLAGS =
++
++#	specify the version of this particular item
++APP_VERSION =
++
++#	(only for TYPE == DRIVER)
++DRIVER_PATH =
++
++## Include the Makefile-Engine
++DEVEL_DIRECTORY := \
++	$(shell findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY)
++include $(DEVEL_DIRECTORY)/etc/makefile-engine
++
++# The DVIHandler translator add-on.  Upstream's `all' links it next to the
++# viewer from a subset of the viewer's objects; the engine only knows how
++# to link one target, so link it here from the objects it already builds.
++DVIHANDLER_OBJS = $(addprefix $(OBJ_DIR)/, \
++	DVIHandler.o DVI.o DVI-DrawPage.o DVI-Special.o GhostScript.o \
++	FontList.o TeXFont.o PK.o GF.o VF.o Support.o log.o)
++
++$(OBJ_DIR)/DVIHandler: $(DVIHANDLER_OBJS)
++	$(LD) -o "$@" $(DVIHANDLER_OBJS) $(LDFLAGS)
++
++# Resources.  The engine only merges resource files; upstream additionally
++# merges the menu definition as a CSTR resource with mwbres, a BeIDE tool
++# that does not exist here, so feed xres both inputs in one go.
++.PHONY: bedvi-resources
++bedvi-resources: $(TARGET)
++	$(XRES) -o $(TARGET) src/BeDVI.rsrc \
++		-a CSTR:1:BeDVI:MenuData src/Menu.data
++
++default: $(OBJ_DIR)/DVIHandler bedvi-resources

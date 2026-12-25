@@ -1,0 +1,123 @@
+Description: The 1999 sources were written against the pre-standard libstdc++: the
+ container headers lived in <list.h>/<deque.h>/<stack.h>, std names were
+ in the global namespace, and defines.h only recognised __INTEL__, so an
+ x86_64 build took the m68k byte-order branch.  Use the standard headers,
+ qualify the container types, bring the std names into scope where
+ upstream relied on them, and accept __i386__/__x86_64.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/BeDVI
+Last-Update: 2026-12-04
+--- a/src/BeDVI.h	2026-12-04 11:23:32.835157233 +0000
++++ b/src/BeDVI.h	2026-12-04 12:06:15.240586908 +0000
+@@ -15,7 +15,7 @@
+ 
+ #include <Application.h>
+ #include <libprefs.h>
+-#include <list.h>
++#include <list>
+ #ifndef DEFINES_H
+ #include "defines.h"
+ #endif
+@@ -66,7 +66,7 @@
+   private:
+     typedef BApplication inherited;
+ 
+-    typedef list<BWindow *, allocator<BWindow *> > WindowList;
++    typedef std::list<BWindow *> WindowList;
+ 
+ 
+   public:
+--- a/src/DVI-DrawPage.h	2026-12-04 11:23:32.835157233 +0000
++++ b/src/DVI-DrawPage.h	2026-12-04 12:06:15.244586712 +0000
+@@ -14,8 +14,8 @@
+ #define DVI_DRAWPAGE_H
+ 
+ #include <InterfaceKit.h>
+-#include <deque.h>
+-#include <stack.h>
++#include <deque>
++#include <stack>
+ 
+ #ifndef DVI_H
+ #include "DVI.h"
+@@ -74,7 +74,7 @@
+       int  PixelV;
+     };
+ 
+-    typedef stack<FrameData, deque<FrameData, allocator<FrameData> > > FrameStack;
++    typedef std::stack<FrameData, std::deque<FrameData> > FrameStack;
+ 
+   public:
+     DVI          *Document;
+--- a/src/FontList.h	2026-12-04 11:23:32.835157233 +0000
++++ b/src/FontList.h	2026-12-04 12:06:15.240586908 +0000
+@@ -14,7 +14,7 @@
+ #define FONTLIST_H
+ 
+ #include <KernelKit.h>
+-#include <list.h>
++#include <list>
+ 
+ #ifndef DEFINES_H
+ #include "defines.h"
+@@ -28,7 +28,7 @@
+ class FontList
+ {
+   private:
+-    typedef list<Font *, allocator<Font *> > FontList_t;
++    typedef std::list<Font *> FontList_t;
+ 
+     sem_id     ListLock;
+     FontList_t Fonts;
+--- a/src/TeXFont.h	2026-12-04 11:23:32.839157100 +0000
++++ b/src/TeXFont.h	2026-12-04 12:14:35.139487304 +0000
+@@ -20,7 +20,7 @@
+ #include "defines.h"
+ #endif
+ #ifndef LIST_H
+-#include "list.h"
++#include <list>
+ #endif
+ #ifndef DVI_DRAWPAGE_H
+ #include "DVI-DrawPage.h"
+@@ -103,7 +103,7 @@
+     };
+ 
+     BPositionIO  *File;
+-    long         UseCount;
++    int32        UseCount;
+     char         *Name;      // name of the font
+     float        Size;       // size in dpi
+     long         ChkSum;     // checksum
+--- a/src/defines.h	2026-12-04 11:23:32.839157100 +0000
++++ b/src/defines.h	2026-12-04 12:09:07.616623551 +0000
+@@ -18,6 +18,8 @@
+ #endif
+ #include <exception>
+ #include <stdexcept>
++#include <string>
++#include <memory>
+ 
+ #ifndef NULL
+ #include <null.h>
+@@ -43,6 +45,10 @@
+   #undef string
+ }
+ 
++// Upstream was written against the pre-standard libstdc++, which put
++// std::string, std::runtime_error and friends in the global namespace.
++using namespace std;
++
+ #if defined (__INTEL__)
+ #include <memory>
+ #endif
+@@ -56,7 +62,7 @@
+   #define BITS_PER_UNIT 32   // 8 * sizeof(BitmapUnit)
+   #define MSB_FIRST
+ 
+-#elif defined (__INTEL__)
++#elif defined (__INTEL__) || defined (__i386__) || defined (__x86_64__)
+ 
+   typedef uint8 BitmapUnit;
+ 

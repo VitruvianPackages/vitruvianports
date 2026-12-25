@@ -1,0 +1,218 @@
+Description: V\OS no longer re-exports BPropertyInfo, BMessageQueue and BRoster from
+ the umbrella headers, openlog_team()/log_team() are gone,
+ BMessage::FindString() yields const char *, kpathsea yields const names,
+ and DrawPage is const-correct.  Adjust the includes and the affected
+ signatures; also define PI before defines.h, which used to pick it up
+ from the legacy toolchain.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/BeDVI
+Last-Update: 2026-12-04
+--- a/src/BeDVI.cc	2026-12-04 11:23:32.835157233 +0000
++++ b/src/BeDVI.cc	2026-12-04 12:14:35.139487304 +0000
+@@ -12,6 +12,7 @@
+ 
+ #include <InterfaceKit.h>
+ #include <StorageKit.h>
++#include <Roster.h>
+ #include <NodeInfo.h>
+ #include <Path.h>
+ #include <unistd.h>
+@@ -526,9 +527,9 @@
+ //                                                                                                                //
+ ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+ 
+-static bool ParseLine(const char *line, const char *end, const char **Fields, int NumFields)
++static bool ParseLine(char *line, char *end, char **Fields, int NumFields)
+ {
+-  const char *p;
++  char *p;
+   int        i;
+ 
+   for (i = NumFields - 1; end >= line && i >= 0; i--)
+@@ -643,7 +644,7 @@
+ bool ViewApplication::ReadMenuDef(char *def, size_t len)
+ {
+   MenuDef *NewMenuDef = NULL;
+-  char    **ModeName  = NULL;
++  const char **ModeName = NULL;
+   uint    *ModeDPI    = NULL;
+ 
+   try
+@@ -667,7 +668,7 @@
+     MagMenuIndex = ResMenuIndex + NumSubMenus[NumMenus - 2] + 1;
+ 
+     NewMenuDef = new MenuDef[num];
+-    ModeName   = new char * [NumSubMenus[NumMenus - 2]];
++    ModeName   = new const char * [NumSubMenus[NumMenus - 2]];
+     ModeDPI    = new uint   [NumSubMenus[NumMenus - 2]];
+ 
+     memcpy(NewMenuDef, DefaultMenu, num * sizeof(*DefaultMenu));
+--- a/src/DVI-Special.cc	2026-12-04 11:23:32.835157233 +0000
++++ b/src/DVI-Special.cc	2026-12-04 12:14:35.139487304 +0000
+@@ -39,6 +39,10 @@
+ #include <string.h>
+ #include <Debug.h>
+ #include <math.h>
++#ifndef PI
++#define PI 3.14159265358979323846
++#endif
++
+ #include "defines.h"
+ 
+ extern "C"
+--- a/src/DVI-View.cc	2026-12-04 11:23:32.835157233 +0000
++++ b/src/DVI-View.cc	2026-12-04 12:14:35.043490879 +0000
+@@ -11,6 +11,7 @@
+ ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+ 
+ #include <InterfaceKit.h>
++#include <MessageQueue.h>
+ #include <TranslationKit.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -185,7 +186,7 @@
+       case MsgSearchForwards:
+       case MsgSearchBackwards:
+       {
+-        char *str;
++        const char *str;
+ 
+         if (msg->FindString("Search Text", &str) != B_OK)
+         {
+--- a/src/DVI-View.h	2026-12-04 11:23:32.835157233 +0000
++++ b/src/DVI-View.h	2026-12-04 12:15:30.493445876 +0000
+@@ -15,6 +15,8 @@
+ 
+ #include <View.h>
+ 
++#include <PropertyInfo.h>
++
+ #ifndef DEFINES_H
+ #include "defines.h"
+ #endif
+--- a/src/DVI-Window.cc	2026-12-04 11:23:32.835157233 +0000
++++ b/src/DVI-Window.cc	2026-12-04 12:14:35.043490879 +0000
+@@ -140,7 +140,7 @@
+       case MsgSavePage:
+       {
+         entry_ref Directory;
+-        char      *FileName;
++        const char *FileName;
+         uint32    Translator;
+         uint32    Type;
+ 
+--- a/src/DVIHandler.cc	2026-12-04 11:23:32.835157233 +0000
++++ b/src/DVIHandler.cc	2026-12-04 12:14:35.139487304 +0000
+@@ -56,7 +56,7 @@
+ static HandlerSettings settings;
+ 
+ char translatorName[]  = "BeDVI";
+-long translatorVersion = 210;
++int32 translatorVersion = 210;
+ char translatorInfo[]  = "BeDVI " VERSION " (" __DATE__ ")";
+ 
+ translation_format inputFormats[] =
+@@ -84,7 +84,7 @@
+   PREFData   PrefData;
+   ssize_t    Size;
+   uint32     Type;
+-  void       *p;
++  const void *p;
+ 
+   if ((Lock = create_sem(0, "settings lock")) < B_OK)
+     return;
+@@ -298,7 +298,7 @@
+   BBitmap          *BufferBitMap = NULL;
+   BRect            DocumentBounds;
+   status_t         err;
+-  char             *s_value;
++  const char       *s_value;
+   int32            i_value;
+   bool             b_value;
+ 
+@@ -668,7 +668,7 @@
+ 
+     if (ioExtension)
+     {
+-      char *str;
++      const char *str;
+       int32 x;
+       bool  b;
+ 
+--- a/src/GhostScript.cc	2026-12-04 11:23:32.835157233 +0000
++++ b/src/GhostScript.cc	2026-12-04 12:15:41.425047386 +0000
+@@ -62,7 +62,7 @@
+   public:
+     virtual void DrawBegin(const DrawPage *dp, int, int, const char *)
+     {
+-      DrawBBox(dp);
++      DrawBBox(const_cast<DrawPage *>(dp));
+     }
+ 
+     virtual void DrawRaw(const char *)  {}
+--- a/src/TeXFont.cc	2026-12-04 11:23:32.839157100 +0000
++++ b/src/TeXFont.cc	2026-12-04 12:14:35.139487304 +0000
+@@ -149,7 +149,7 @@
+     if (name)
+     {
+       if (FileResult.source == kpse_glyph_source_fallback)
+-        FontFound = FileResult.name;
++        FontFound = const_cast<char *>(FileResult.name);
+       else
+         FontFound = NULL;
+ 
+--- a/src/log.cc	2026-12-04 11:23:32.839157100 +0000
++++ b/src/log.cc	2026-12-04 12:14:35.143487155 +0000
+@@ -19,7 +19,7 @@
+ 
+ void log_open(char *name, int level)
+ {
+-  openlog_team(name, LOG_THID, LOG_USER);
++  openlog(name, LOG_PID, LOG_USER);
+ 
+   log_level = level;
+ }
+@@ -36,7 +36,7 @@
+ 
+   vsprintf(buffer, format, args);
+ 
+-  log_team(LOG_THID|LOG_USER|LOG_PERROR|LOG_CRIT, "fatal: %s", buffer);
++  syslog(LOG_USER|LOG_PERROR|LOG_CRIT, "fatal: %s", buffer);
+ }
+ 
+ void log_error(char *format,...)
+@@ -51,7 +51,7 @@
+ 
+   vsprintf(buffer, format, args);
+ 
+-  log_team(LOG_THID|LOG_USER|LOG_PERROR|LOG_ERR, "error: %s", buffer);
++  syslog(LOG_USER|LOG_PERROR|LOG_ERR, "error: %s", buffer);
+ }
+ 
+ void log_warn(char *format,...)
+@@ -66,7 +66,7 @@
+ 
+   vsprintf(buffer, format, args);
+ 
+-  log_team(LOG_THID|LOG_USER|LOG_WARNING, "warning: %s", buffer);
++  syslog(LOG_USER|LOG_WARNING, "warning: %s", buffer);
+ }
+ 
+ void log_info(char *format,...)
+@@ -81,7 +81,7 @@
+ 
+   vsprintf(buffer, format, args);
+ 
+-  log_team(LOG_THID|LOG_USER|LOG_INFO, "info: %s", buffer);
++  syslog(LOG_USER|LOG_INFO, "info: %s", buffer);
+ }
+ 
+ void log_debug(char *format,...)
+@@ -96,5 +96,5 @@
+ 
+   vsprintf(buffer, format, args);
+ 
+-  log_team(LOG_THID|LOG_USER|LOG_DEBUG, "debug: %s", buffer);
++  syslog(LOG_USER|LOG_DEBUG, "debug: %s", buffer);
+ }

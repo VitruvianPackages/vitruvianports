@@ -1,0 +1,18 @@
+Source: bedvi
+Section: graphics
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libkpathsea-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/BeDVI
+
+Package: bedvi
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: DVI document viewer for V\OS
+ BeDVI is a graphical viewer for TeX DVI documents, based on xdvi. It
+ reads the DVI file, resolves fonts through kpathsea and renders pages
+ in a window that can be scrolled, searched and saved through the
+ Translation Kit. A companion DVIHandler translator add-on ships in the
+ same package so other applications can open DVI files directly.

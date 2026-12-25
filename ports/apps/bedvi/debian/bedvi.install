@@ -1,0 +1,4 @@
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+# The translator add-on; the viewer itself is installed by the
+# vos_makefile_engine buildsystem to system/apps/.
+obj/DVIHandler system/add-ons/Translators/
