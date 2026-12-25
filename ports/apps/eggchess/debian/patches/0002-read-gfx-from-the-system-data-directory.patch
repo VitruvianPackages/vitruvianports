@@ -1,0 +1,103 @@
+Description: read the bitmaps from /system/data/EggChess/gfx
+ The load paths were gfx/ relative to the working directory, which
+ never matches how V\OS launches a packaged application. Ask the
+ storage kit for B_SYSTEM_DATA_DIRECTORY through its C interface
+ (libroot, which every V\OS application links) and fall back to the
+ old relative gfx/ path when the system directory does not resolve.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-11-14
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/src/eggchess.cpp
++++ b/src/eggchess.cpp
+@@ -2,7 +2,7 @@
+                                  Egg Chess!
+                              -------------------
+     begin                : Thu Apr 20 16:38:30 CEST 2000
+-    copyright            : (C) 2000-2001 by Anders Lindström
++    copyright            : (C) 2000-2001 by Anders Lindstrï¿½m
+     email                : cal@swipnet.se
+  ***************************************************************************/
+ 
+@@ -32,6 +32,8 @@
+ #include "sge.h"
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <FindDirectory.h>
++#include <string.h>
+ 
+ const Sint32 side=100;
+ const Sint32 xcoords[]={0,side,2*side,3*side+5};
+@@ -125,26 +127,47 @@
+ //==================================================================================
+ // Load gfx
+ //==================================================================================
++// The package installs the bitmaps in /system/data/EggChess/gfx; fall
++// back to a gfx/ directory in the working directory when the system
++// directory does not resolve.
++static char *gfx_file(const char *name)
++{
++	static char dir[B_PATH_NAME_LENGTH];
++	static char file[B_PATH_NAME_LENGTH];
++
++	if(dir[0]=='\0'){
++		char base[B_PATH_NAME_LENGTH];
++		if(find_directory(B_SYSTEM_DATA_DIRECTORY, 0, false, base,
++				sizeof(base))==B_OK
++			&& strlen(base)+strlen("/EggChess/gfx")<sizeof(dir))
++			snprintf(dir, sizeof(dir), "%s/EggChess/gfx", base);
++		else
++			snprintf(dir, sizeof(dir), "%s", "gfx");
++	}
++	snprintf(file, sizeof(file), "%s/%s", dir, name);
++	return file;
++}
++
+ int load_gfx(void)
+ {
+ 	SDL_Surface *tmp;
+ 
+-	tmp=SDL_LoadBMP("gfx/empty.bmp");
++	tmp=SDL_LoadBMP(gfx_file("empty.bmp"));
+ 	if(!tmp){SDL_SetError("Couldn't load gfx/empty.bmp"); return -1;}
+ 	img_empty=SDL_DisplayFormat(tmp);
+ 	SDL_FreeSurface(tmp);
+ 	
+-	tmp=SDL_LoadBMP("gfx/shell.bmp");
++	tmp=SDL_LoadBMP(gfx_file("shell.bmp"));
+ 	if(!tmp){SDL_SetError("Couldn't load gfx/shell.bmp"); return -1;}
+ 	img_shell=SDL_DisplayFormat(tmp);
+ 	SDL_FreeSurface(tmp);
+ 	
+-	tmp=SDL_LoadBMP("gfx/half.bmp");
++	tmp=SDL_LoadBMP(gfx_file("half.bmp"));
+ 	if(!tmp){SDL_SetError("Couldn't load gfx/half.bmp"); return -1;}
+ 	img_half=SDL_DisplayFormat(tmp);
+ 	SDL_FreeSurface(tmp);
+ 	
+-	tmp=SDL_LoadBMP("gfx/full.bmp");
++	tmp=SDL_LoadBMP(gfx_file("full.bmp"));
+ 	if(!tmp){SDL_SetError("Couldn't load gfx/full.bmp"); return -1;}
+ 	img_full=SDL_DisplayFormat(tmp);
+ 	SDL_FreeSurface(tmp);
+@@ -428,7 +451,7 @@
+ {
+ 	/* Open font */
+ 	if(!font){
+-		if( !(font=sge_BF_OpenFont("gfx/font.bmp", SGE_BFTRANSP)) ){
++		if( !(font=sge_BF_OpenFont(gfx_file("font.bmp"), SGE_BFTRANSP)) ){
+ 			fprintf(stderr, "Error: %s\n", SDL_GetError());
+ 			byebye(1);
+ 		}
+@@ -484,7 +507,7 @@
+ 	Sint32 y=5;
+ 	SDL_Surface *buffer=SDL_DisplayFormat(screen),*tmp,*egg=NULL;
+ 	
+-	tmp=SDL_LoadBMP("gfx/big.bmp");
++	tmp=SDL_LoadBMP(gfx_file("big.bmp"));
+ 	if(tmp){
+ 		egg=SDL_DisplayFormat(tmp);
+ 		SDL_FreeSurface(tmp);

@@ -1,0 +1,19 @@
+Source: eggchess
+Section: games
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libsdl1.2-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/EggChess
+
+Package: eggchess
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: egg-placing board game for V\OS
+ EggChess is a two-player board game. A player puts an egg - whole, half
+ eaten or empty - into one of the nine nests, eats a part of an egg that
+ is already there, or takes a whole egg; whoever lines up three eggs of a
+ kind first wins.
+ .
+ The board, the chooser and the pieces are drawn with SDL.

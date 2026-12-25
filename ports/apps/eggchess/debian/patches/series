@@ -1,0 +1,3 @@
+0001-Makefile-build-under-the-V-OS-makefile-engine-class.patch
+0002-read-gfx-from-the-system-data-directory.patch
+0003-qualify-nothrow-as-std-nothrow.patch

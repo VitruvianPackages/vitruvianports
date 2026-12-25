@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+
+# Makefile is in src/; steer the engine from here.
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine --sourcedirectory=src
+
+override_dh_auto_install:
+	dh_auto_install
+	# the game opens its bitmaps as <system data>/EggChess/gfx/<name>
+	install -d debian/eggchess/system/data/EggChess/gfx
+	install -m 0644 gfx/*.bmp debian/eggchess/system/data/EggChess/gfx/

@@ -1,0 +1,48 @@
+Description: qualify nothrow as std::nothrow
+ The SGE sources spell the allocation marker plain nothrow, which a
+ legacy libstdc++ made visible in the global namespace; modern
+ libstdc++ only declares std::nothrow, so the build stopped with
+ "'nothrow' was not declared in this scope".
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: upstream
+Last-Update: 2026-11-14
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/src/sge_bm_text.cpp
++++ b/src/sge_bm_text.cpp
+@@ -47,7 +47,7 @@
+ {
+ 	sge_bmpFont	*font;
+ 
+-	font = new(nothrow) sge_bmpFont; if(font==NULL){SDL_SetError("SGE - Out of memory");return NULL;}
++	font = new(std::nothrow) sge_bmpFont; if(font==NULL){SDL_SetError("SGE - Out of memory");return NULL;}
+ 	
+ 	if(!(flags&SGE_BFNOCONVERT) && !(flags&SGE_BFSFONT)){    /* Get a converted copy */
+ 		font->FontSurface = SDL_DisplayFormat(surface);
+@@ -118,7 +118,7 @@
+ 	else{                    /* Karl Bartel's sfont */
+ 		Sint16 x=0;
+ 		int i=0;
+-		font->CharPos = new(nothrow) Sint16[256];
++		font->CharPos = new(std::nothrow) Sint16[256];
+ 		if(!font->CharPos){SDL_SetError("SGE - Out of memory");sge_BF_CloseFont(font);return NULL;}
+ 		Uint32 color = sge_GetPixel(fnt,0,0);
+ 
+--- a/src/sge_collision.cpp
++++ b/src/sge_collision.cpp
+@@ -42,11 +42,11 @@
+ 	Sint32 offs;
+ 	int i;
+ 	
+-	cdata=new(nothrow) sge_cdata;
++	cdata=new(std::nothrow) sge_cdata;
+ 	if(!cdata){SDL_SetError("SGE - Out of memory");return NULL;}
+ 	cdata->w=img->w; cdata->h=img->h;
+ 	offs=(img->w*img->h)/8;
+-	cdata->map=new(nothrow) Uint8[offs+2];
++	cdata->map=new(std::nothrow) Uint8[offs+2];
+ 	if(!cdata->map){SDL_SetError("SGE - Out of memory");return NULL;}
+ 	memset(cdata->map,0x00,offs+2);
+ 	
