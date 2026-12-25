@@ -1,0 +1,20 @@
+Description: point the desktop entry at the V\OS application path
+ The game is installed in /system/apps (the V\OS application directory),
+ not in /usr/bin, so Exec=etr would resolve to a file that does not exist
+ and the Deskbar menu link generated from this entry would dangle.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: other
+Last-Update: 2026-11-29
+
+--- a/resources/net.sourceforge.extremetuxracer.desktop
++++ b/resources/net.sourceforge.extremetuxracer.desktop
+@@ -10,7 +10,7 @@
+ Comment[ro_RO]=Curse cu un pinguin pe munte, la vale
+ Icon=etr
+ 
+-Exec=etr
++Exec=/system/apps/ExtremeTuxRacer
+ Terminal=false
+ StartupNotify=false
+ 

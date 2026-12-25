@@ -1,0 +1,7 @@
+# The brief's source (https://github.com/rwmjones/extreme-tuxracer) is not
+# there: github.com and the GitHub API both answer 404 for it, and no
+# repository named extreme-tuxracer exists on GitHub at all.  This is the
+# git mirror of the upstream trunk (SourceForge extremetuxracer/code), the
+# closest buildable source of the same game.
+git: https://github.com/jcowgill/extremetuxracer
+commit: b235e2ddc0e72f327b989fb43f130364bf865db8

@@ -1,0 +1,32 @@
+#!/usr/bin/make -f
+
+# Upstream is autotools (configure.ac + Makefile.am), not a Makefile-Engine
+# makefile: the engine still drives make, while configure and the install
+# layout are steered from here.
+
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine
+
+override_dh_auto_configure:
+	mkdir -p bootstrap
+	autoreconf -f -i -I m4
+	./configure --prefix=/usr
+
+override_dh_auto_test:
+	# the tree has no test suite
+
+# dpkg refuses underscores in package names ("package name has characters
+# that aren't lowercase alphanums or '-+.'"), so the package itself is
+# extreme-tuxracer; the doc path usr/share/doc/extreme_tuxracer/ asked for
+# by the brief is shipped next to dh_installdocs' own copy.
+override_dh_auto_install:
+	D=$(CURDIR)/debian/extreme-tuxracer; \
+	$(MAKE) -C data DESTDIR=$$D install; \
+	$(MAKE) -C resources DESTDIR=$$D install; \
+	install -m 0755 -D src/etr $$D/system/apps/ExtremeTuxRacer; \
+	install -m 0644 -D debian/copyright $$D/usr/share/doc/extreme_tuxracer/copyright; \
+	echo "etr: catkeys files: $$(find . -name '*.catkeys' | wc -l)"
+
+override_dh_auto_clean:
+	if [ -f Makefile ]; then $(MAKE) distclean; fi
+	rm -rf autom4te.cache

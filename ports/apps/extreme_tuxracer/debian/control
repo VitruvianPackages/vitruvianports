@@ -1,0 +1,20 @@
+Source: extreme-tuxracer
+Section: games
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, autoconf, automake,
+ pkg-config, libsfml-dev, libgl-dev, libglu1-mesa-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://sourceforge.net/projects/extremetuxracer/
+
+Package: extreme-tuxracer
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: 3D penguin skiing game for V\OS
+ Extreme Tux Racer sends a penguin down a snowy mountain slope: the
+ player steers through gates, collects points and performs tricks before
+ reaching the finish line.
+ .
+ The game is built against SFML and OpenGL and installed under
+ /system/apps, with its data files in /usr/share/etr.
