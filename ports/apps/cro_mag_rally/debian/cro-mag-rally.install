@@ -1,0 +1,4 @@
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+Data/* system/data/CroMagRally/
+packaging/io.jor.cromagrally.png usr/share/icons/hicolor/256x256/apps/
+debian/share/cro-mag-rally.desktop usr/share/applications/

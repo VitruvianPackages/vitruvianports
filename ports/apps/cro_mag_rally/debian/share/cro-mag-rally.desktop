@@ -1,0 +1,10 @@
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Cro-Mag Rally
+Comment=The wildest racing game since man invented the wheel!
+Icon=io.jor.cromagrally
+Exec=/system/apps/CroMagRally
+Terminal=false
+Categories=Game;ActionGame;

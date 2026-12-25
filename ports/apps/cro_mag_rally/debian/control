@@ -1,0 +1,19 @@
+Source: cro-mag-rally
+Section: games
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, cmake, libsdl3-dev, libgl-dev, git
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/jorio/CroMagRally
+
+Package: cro-mag-rally
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: 3D kart racing game (Cro-Mag Rally)
+ Cro-Mag Rally is a kart racing game originally published by Pangea Software
+ in 2000, ported to modern systems by Iliyas Jorio. Race prehistoric karts
+ through the Stone, Bronze and Iron Ages, fire primitive weapons at the
+ opponents and race up to four players in split-screen.
+ .
+ This build uses SDL3 for video, input and audio, and OpenGL for rendering.

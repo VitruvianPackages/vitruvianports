@@ -1,0 +1,22 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+%:
+	dh $@ --with vos --buildsystem=cmake
+
+# extern/Pomme is a git submodule. The orig tarball is a plain git archive,
+# which carries only the empty directory, so fetch the pinned commit before
+# cmake runs. Pinned to the gitlink in the upstream tree.
+POMME_COMMIT = 69ee58bd06d4e9ab76b472c15ca5b6e06672be73
+
+override_dh_auto_configure:
+	if [ ! -f extern/Pomme/CMakeLists.txt ]; then \
+		git clone -q https://github.com/jorio/Pomme extern/Pomme && \
+		git -C extern/Pomme checkout -q $(POMME_COMMIT); \
+	fi
+	dh_auto_configure -- -DCMAKE_BUILD_TYPE=RelWithDebInfo
+
+# Upstream has no install() rules; put the game where V\OS keeps applications.
+override_dh_auto_install:
+	dh_auto_install
+	install -D -m 0755 $$(find . -maxdepth 2 -type f -name CroMagRally -print -quit) \
+		debian/cro-mag-rally/system/apps/CroMagRally

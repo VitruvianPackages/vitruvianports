@@ -1,0 +1,39 @@
+Description: read the game data from /system/data/CroMagRally
+ The packaged data files land in /system/data/CroMagRally, not next to the
+ executable, so try that directory first. The upstream fallbacks are kept for
+ running from a source tree.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: other
+Last-Update: 2026-11-29
+
+--- a/Source/Boot.cpp
++++ b/Source/Boot.cpp
+@@ -30,7 +30,7 @@
+ #endif
+ 
+ 	if (!executablePath)
+-		attemptNum = 2;
++		attemptNum = 3;
+ 
+ tryAgain:
+ 	switch (attemptNum)
+@@ -40,12 +40,16 @@
+ 			dataPath = dataPath.parent_path().parent_path() / "Resources";
+ 			break;
+ 
+-		case 1:
++		case 1:			// V\OS package: data lives in /system/data/CroMagRally
++			dataPath = "/system/data/CroMagRally";
++			break;
++
++		case 2:
+ 			dataPath = executablePath;
+ 			dataPath = dataPath.parent_path() / "Data";
+ 			break;
+ 
+-		case 2:
++		case 3:
+ 			dataPath = "Data";
+ 			break;
+ 
