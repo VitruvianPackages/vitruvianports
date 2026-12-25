@@ -1,0 +1,16 @@
+Source: wordclock
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/Janus2/WordClock
+
+Package: wordclock
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: clock that shows the time in words
+ WordClock is an imprecise clock that displays the time in words instead
+ of digits. The font family, style and size can be picked from the Font
+ menu, and the view can be embedded on the Desktop as a Replicant.
