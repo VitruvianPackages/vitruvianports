@@ -1,0 +1,4 @@
+0001-include-cfloat-for-FLT_MAX.patch
+0002-use-the-public-BToolBar-class-name.patch
+0003-Makefile-link-libopengl-for-BGLView.patch
+0004-snprintf-use-a-literal-format-string.patch

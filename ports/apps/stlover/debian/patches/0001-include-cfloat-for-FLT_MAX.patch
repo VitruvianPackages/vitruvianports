@@ -1,0 +1,22 @@
+Description: include <cfloat> for FLT_MAX
+ STLInputWindow.h uses FLT_MAX as a default argument but includes neither
+ <cfloat> nor <float.h>; it only compiles where a Haiku header happens to
+ pull them in transitively. V\OS's Support Kit does not, so the header fails
+ with "'FLT_MAX' was not declared in this scope". A genuinely missing include,
+ not an API difference.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-11-28
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/STLInputWindow.h
++++ b/STLInputWindow.h
+@@ -36,6 +36,7 @@
+ #include <GraphicsDefs.h>
+ #include <Spinner.h>
+ 
++#include <cfloat>
+ #include <iostream>
+ #include <sstream>
+ #include <vector>

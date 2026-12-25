@@ -1,0 +1,28 @@
+Description: Makefile: link libopengl for BGLView
+ Upstream lists "be shared tracker localestub GL GLU glut admesh" in LIBS.
+ On V\OS BGLView lives in libopengl.so (src/kits/opengl/GLView.cpp is built
+ as the SHARED add-on "opengl"), not in libbe and not in libGL: nm -D shows
+ 49 BGLView symbols in /usr/lib/libopengl.so and none in libbe.so or
+ libGL.so. Without -lopengl the link dies on BGLView::BGLView, LockGL,
+ SwapBuffers, UnlockGL, ~BGLView and the BView vtable. Everything else in
+ the list resolves as upstream wrote it -- libshared.a and liblocalestub.a
+ ship with vos-dev -- so opengl is the only addition. -lroot is exported by
+ the vos_makefile_engine buildsystem class; STDCPPLIBS was already listed by
+ upstream.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-11-28
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/Makefile
++++ b/Makefile
+@@ -3,7 +3,7 @@
+ APP_MIME_SIG = application/x-vnd.stlover
+ SRCS = STLApp.cpp STLInputWindow.cpp STLWindow.cpp STLToolBar.cpp STLStatView.cpp STLRepairWindow.cpp STLLogoView.cpp STLView.cpp main.cpp
+ RDEFS = Resources.rdef
+-LIBS = be shared tracker localestub GL GLU glut admesh $(STDCPPLIBS)
++LIBS = be shared tracker localestub opengl GL GLU glut admesh $(STDCPPLIBS)
+ SYSTEM_INCLUDE_PATHS = /system/develop/headers/private/interface
+ LOCALES = ca de en en_AU en_GB es es_419 fr fur it nb nl pt ro ru sv tr uk
+ OPTIMIZE := FULL

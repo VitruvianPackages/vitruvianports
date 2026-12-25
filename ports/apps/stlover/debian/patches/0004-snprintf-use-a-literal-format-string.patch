@@ -1,0 +1,24 @@
+Description: snprintf: use a literal format string
+ The title the user typed is passed straight to snprintf as the format
+ argument: a title containing '%' reads past the end of the argument list,
+ and Debian's hardening flags reject it outright
+ (-Werror=format-security: "format not a string literal and no format
+ arguments", STLWindow.cpp:937). Passing it as a %s argument is what the
+ call always meant.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-11-28
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/STLWindow.cpp
++++ b/STLWindow.cpp
+@@ -934,7 +934,7 @@
+ 		{
+ 			const char *value = message->FindString("title");
+ 			if (value != NULL && IsLoaded()) {
+-				snprintf(fStlObject->stats.header, 80, value);
++				snprintf(fStlObject->stats.header, 80, "%s", value);
+ 				fStlModified = true;
+ 				UpdateUI();
+ 			}

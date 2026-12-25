@@ -1,0 +1,27 @@
+Description: use the public BToolBar class name
+ Upstream derives STLToolBar from BPrivate::BToolBar, the name the class has
+ in Haiku's private/shared/ToolBar.h. V\OS promoted BToolBar to the public
+ Interface Kit: headers/os/interface/ToolBar.h declares a global class
+ BToolBar, and the compat header it keeps at private/shared/ToolBar.h only
+ does #include "../../os/interface/ToolBar.h" (that file says so itself:
+ "BToolBar was promoted to the public Interface Kit API"). Nothing defines
+ BPrivate::BToolBar, so the base class is unknown and every member inherited
+ from it fails with it. V\OS's own callers (src/kits/tracker/Navigator.h,
+ src/apps/showimage/ShowImageWindow.h) use the global name.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-11-28
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+--- a/STLToolBar.h
++++ b/STLToolBar.h
+@@ -22,7 +22,7 @@
+ #include <Rect.h>
+ #include <private/shared/ToolBar.h>
+ 
+-class STLToolBar : public BPrivate::BToolBar {
++class STLToolBar : public BToolBar {
+ public:
+ 	STLToolBar(BRect rect, orientation orient = B_HORIZONTAL);
+ 	virtual void Draw(BRect rect);
