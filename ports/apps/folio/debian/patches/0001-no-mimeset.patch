@@ -1,0 +1,30 @@
+Description: leave MIME types to the V\OS attributes trigger
+ mimeset stamps the BEOS:* file attributes and needs a running V\OS
+ session (it opens /dev/nexus), so it cannot run while the package is
+ built in a Debian build container and its failure fails the build.
+ The embedded resources are unaffected: dh_vosattrs lists the binary in
+ /usr/share/vos/attrs/folio.list and the vos trigger applies resattr and
+ mimeset to it on install.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-11-28
+
+--- a/Makefile
++++ b/Makefile
+@@ -108,7 +108,6 @@
+ $(NAME): $(OBJS) $(EXTRA_OBJS) Folio.rdef
+ 	$(CXX) $(LDFLAGS) $(OBJS) $(EXTRA_OBJS) -o $@ $(LIBS)
+ 	$(RESOURCES)
+-	@if command -v mimeset >/dev/null 2>&1; then mimeset -f $@; fi
+ 
+ # Debian package for VitruvianOS (see packaging/build-deb.sh)
+ deb: all
+@@ -127,7 +126,6 @@
+ install: all
+ 	mkdir -p "$(INSTALL_DIR)"
+ 	cp $(NAME) "$(INSTALL_DIR)/"
+-	@if command -v mimeset >/dev/null 2>&1; then mimeset -f "$(INSTALL_DIR)/$(NAME)"; fi
+ 
+ clean:
+ 	rm -rf obj $(NAME)

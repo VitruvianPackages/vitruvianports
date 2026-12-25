@@ -1,0 +1,6 @@
+folio (0.0+git20261023-1) unstable; urgency=medium
+
+  * Initial package of Folio, pinned to upstream commit
+    f6716b78ba258192ffdea4eecf3f2180f950ac53 (2026-10-23).
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Sat, 28 Nov 2026 18:45:00 +0000

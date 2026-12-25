@@ -1,0 +1,12 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+
+# Upstream ships a plain GNU makefile (no Makefile-Engine), so the simple
+# makefile buildsystem is the one that matches it.
+%:
+	dh $@ --with vos --buildsystem=makefile
+
+# Upstream's `make install` ignores DESTDIR and copies into $HOME; the
+# binary goes to /system/apps like every other V\OS application.
+override_dh_auto_install:
+	install -m 0755 -D Folio $(CURDIR)/debian/folio/system/apps/Folio
