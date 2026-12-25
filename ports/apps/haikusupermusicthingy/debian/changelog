@@ -1,3 +1,13 @@
+haikusupermusicthingy (1.0.21.1+git20261221-1) unstable; urgency=medium
+
+  * New upstream snapshot, 1.0.21.1-18.
+  * Fix the desktop mini player not loading (shown as a zombie replicant).
+  * Stations is a list of servers the user can add to, with a News server.
+  * Compact mode keeps the tabs; fix the window growing on the About tab.
+  * The desktop mini player keeps playing after the window is closed.
+
+ -- The Vitruvian Project <packages@v-os.dev>  Fri, 25 Dec 2026 12:00:00 +0000
+
 haikusupermusicthingy (1.0.21+git20261217-1) unstable; urgency=medium
 
   * Initial package.

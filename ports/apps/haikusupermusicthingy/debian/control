@@ -11,7 +11,7 @@ Package: haikusupermusicthingy
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, libgl1-mesa-dri
 Description: internet radio player for SomaFM's stations, for V\OS
- SuperMusicThingy plays the internet radio stations of SomaFM, with shuffle,
- favourites, song notifications, a 15-band equalizer with limiter, spectrum
- displays and projectM visuals that follow the music. It is an independent
- program and is not made by SomaFM.
+ SuperMusicThingy plays the internet radio stations of SomaFM and of servers
+ you add, with shuffle, favourites, song notifications, a 15-band equalizer
+ with limiter, spectrum displays and projectM visuals that follow the music.
+ It is an independent program and is not made by SomaFM.
