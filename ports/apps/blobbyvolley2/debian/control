@@ -1,0 +1,17 @@
+Source: blobbyvolley2
+Section: games
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, cmake, libsdl2-dev, libphysfs-dev, libboost-dev, libgl-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/danielknobe/blobbyvolley2
+
+Package: blobbyvolley2
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: head-to-head arcade volleyball game with blobs
+ Blobby Volley 2 is a two-player arcade volleyball game in which two
+ alien blobs bounce a ball over a net. It ships single-player and
+ networked matches, a dedicated server, replays, a bot API and
+ configurable rules and graphics.

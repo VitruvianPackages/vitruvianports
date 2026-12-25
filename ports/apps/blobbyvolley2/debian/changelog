@@ -1,0 +1,5 @@
+blobbyvolley2 (0.0+git20260706-1) unstable; urgency=medium
+
+  * Initial package, pinned to upstream c28c5fa87872b7592f34f5f86196e93d127b6cf9.
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Sun, 29 Nov 2026 01:25:00 +0000

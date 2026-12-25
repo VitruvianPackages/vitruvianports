@@ -1,0 +1,6 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+# Upstream builds with CMake (CMakeLists.txt at the source root), so the
+# Makefile-Engine buildsystem does not apply here.
+%:
+	dh $@ --with vos --buildsystem=cmake
