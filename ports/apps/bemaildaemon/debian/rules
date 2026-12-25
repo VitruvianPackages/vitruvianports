@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine
+
+override_dh_install:
+	dh_install
+	# libmail.so is built by the recursive make in the root Makefile and
+	# lives outside obj/, so the engine's install step does not see it.
+	install -D -m 0755 lib/obj/libmail.so \
+		debian/bemaildaemon/usr/lib/libmail.so

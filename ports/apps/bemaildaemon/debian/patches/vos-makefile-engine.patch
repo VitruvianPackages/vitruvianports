@@ -1,0 +1,243 @@
+Description: drive the build with the V\OS Makefile-Engine
+ The upstream top-level makefile copies the project's own
+ makefile-engine.MailD into $(BUILDHOME)/etc and shells out to sysinfo and
+ mimeset; none of that exists inside a package build. Rewrite the entry point
+ in the Generic Makefile v2.6 dialect the V\OS engine understands, drop the
+ Metrowerks libmslcpp_4_0.a and the bogus "-w iserr" option from lib/makefile,
+ and reset LINK_LIBS for the recursive libmail.so make. GNU make re-exports an
+ environment variable carrying whatever the engine appended to it, so without
+ the reset the sub-make would inherit "-lbe -ltracker -lmail ..." and link
+ libmail.so against itself.
+Origin: V\OS port
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Last-Update: 2026-12-04
+---
+diff --git a/lib/makefile b/lib/makefile
+index e468a3a..12abf00 100755
+--- a/lib/makefile
++++ b/lib/makefile
+@@ -57,7 +57,7 @@ RSRCS=
+ #		naming scheme you need to specify the path to the library
+ #		and it's name
+ #		library: my_lib.a entry: my_lib.a or path/my_lib.a
+-LIBS= be textencoding tracker
++LIBS= be textencoding tracker $(STDCPPLIBS)
+ 
+ #	specify additional paths to directories following the standard
+ #	libXXX.so or libXXX.a naming scheme.  You can specify full paths
+@@ -70,7 +70,11 @@ LIBPATHS=
+ #	additional paths to look for system headers
+ #	thes use the form: #include <header>
+ #	source file directories are NOT auto-included here
+-SYSTEM_INCLUDE_PATHS = ../include ../include/numail ../include/support ../include/public
++# The engine turns SYSTEM_INCLUDE_PATHS into -isystem, and GCC drops a -I
++# for any directory that is also named by -isystem, which would let the
++# V\OS kit headers shadow this project's own StringList.h/MailMessage.h.
++# The project include paths are -I'd after the engine include instead.
++SYSTEM_INCLUDE_PATHS =
+ 
+ #	additional paths to look for local headers
+ #	thes use the form: #include "header"
+@@ -127,8 +131,9 @@ MACHINE=$(shell uname -m)
+ ifneq ($(MACHINE),BePC)
+ 	SRCS += regex.c
+ 	DEFINES += STDC_HEADERS=1
+-	COMPILER_FLAGS += -w iserr
+-	LIBS += libmslcpp_4_0.a
++	# "iserr" was never a compiler option; gcc treats it as an input file
++	COMPILER_FLAGS += -w
++	# libmslcpp_4_0.a is the Metrowerks C++ runtime; V\OS links libstdc++
+ else
+ 	COMPILER_FLAGS += -Werror
+ 	LIBS += stdc++.r4
+@@ -166,13 +171,13 @@ ifeq ($(shell ls 2>/dev/null -1 /boot/develop/headers/be/bone/bone_api.h), /boot
+ 		LIBS += zeta
+ 		DEFINES += _ZETA_USING_DEPRECATED_API_
+ 	endif
+-else
+-	LIBS += net
+ endif
+ 
+ ## include the makefile-engine
+-include $(BUILDHOME)/etc/makefile-engine.MailD
+-
+-clean :: rmapp
++include $(DEVEL_DIRECTORY)/etc/makefile-engine
+ 
+-#	rm -rf $(TARGET_DIR)/$(NAME)
++# The engine puts /etc/vos.specs' -I ahead of every -isystem it adds, so the
++# project's own headers (StringList.h, mail_encoding.h, MailMessage.h, ...)
++# have to be -I'd in front of them or the V\OS kit headers shadow them.
++INCLUDES := -I../include -I../include/numail -I../include/support \
++	-I../include/public $(INCLUDES)
+diff --git a/makefile b/makefile
+index 681201b..029322c 100755
+--- a/makefile
++++ b/makefile
+@@ -1,65 +1,100 @@
+-# makefile for all sample code
+-
+-VERSION=2.3.2
+-
+-SUBDIRS = \
+-	lib \
+-	daemon \
+-	config \
+-	inbound_protocols \
+-	outbound_protocols \
+-	inbound_filters \
+-	outbound_filters \
+-	system_filters \
+-	bemail \
+-	AGMSBayesianSpamServer
+-
+-ifeq ($(shell uname -m), BePC)
+-	CPU = x86
+-else
+-	CPU = ppc
+-endif
+-
+-MDR_PATH = $(shell pwd)
+-
+-ifeq ($(shell ls 2>/dev/null -1 /boot/develop/headers/be/bone/bone_api.h), /boot/develop/headers/be/bone/bone_api.h)
+-	CPU = bone
+-endif
+-
+-default .DEFAULT :
+-	-cp makefile-engine.MailD $(BUILDHOME)/etc/makefile-engine.MailD
+-
+-	# must install lib to make the rest.
+-	$(MAKE) -j $(shell sysinfo -cpu | head -c 2) -C lib install
+-
+-	-@for f in $(SUBDIRS) ; do \
+-		$(MAKE) -j $(shell sysinfo -cpu | head -c 2) -C $$f -f makefile $@ || exit -1; \
+-	done
+-
+-#	SETTING: set the language for the installer.  Use
+-#	"make LANGUAGE=ENGLISHUSA" or "make LANGUAGE=JAPANESE".  Default is
+-#	ENGLISHUSA.  The name of the file will be stored in
+-#	build_utils/LanguageSpecificInstallFileName and later used by
+-#	build_utils/build_package.sh when it copies the appropriate file.
+-ifeq ($(LANGUAGE)x, JAPANESEx)
+-	@echo "install.japanese.sh" >build_utils/LanguageSpecificInstallFileName
+-else
+-	@echo "install.sh" >build_utils/LanguageSpecificInstallFileName
+-endif
+-	@echo "Build_package now set to use `cat build_utils/LanguageSpecificInstallFileName` for the language dependent installer script."
+-
+-package :: default
+-	./build_utils/build_package.sh $(shell pwd) v$(VERSION)
+-	zip -rym mail_daemon_v$(VERSION)_$(CPU).zip mail_daemon_v$(VERSION)_$(CPU)
+-
+-srcpackage:
+-	mimeset *
+-	rm -f /tmp/mail_daemon_v$(VERSION)_src
+-	ln -s $(shell pwd) /tmp/mail_daemon_v$(VERSION)_src
+-	sh -c "cd /tmp; zip -r $(MDR_PATH)/mail_daemon_v$(VERSION)_src.zip mail_daemon_v$(VERSION)_src -x mail_daemon_v$(VERSION)_src/CVS/ mail_daemon_v$(VERSION)_src/CVSROOT/ mail_daemon_v$(VERSION)_src/CVS/* mail_daemon_v$(VERSION)_src/CVSROOT/* mail_daemon_v$(VERSION)_src/*/obj.*/*  mail_daemon_v$(VERSION)_src/*/obj.*/  mail_daemon_v$(VERSION)_src/*/*/obj.*/*  mail_daemon_v$(VERSION)_src/*/*/obj.*/ mail_daemon_v$(VERSION)_src/*/CVS/* mail_daemon_v$(VERSION)_src/*/CVS/ mail_daemon_v$(VERSION)_src/*/*/CVS/* mail_daemon_v$(VERSION)_src/*/*/CVS/ */.cvsignore mail_daemon_v$(VERSION)_src/*/*/.cvsignore mail_daemon_v$(VERSION)_src/lib/libmail.so mail_daemon_v$(VERSION)_src/build_utils/LanguageSpecificInstallFileName"
+-	rm /tmp/mail_daemon_v$(VERSION)_src
+-
+-clean:
+-	-@for f in $(SUBDIRS) ; do \
+-		$(MAKE) -C $$f -f makefile clean || exit -1; \
+-	done
++## V\OS class-1 build entry for bemaildaemon (the mail_daemon server).
++##
++## Upstream keeps BeOS Generic Makefile v2.2 project files in lib/ and
++## daemon/ and drives them from the top-level `makefile`, which copies the
++## project's own makefile-engine.MailD into $(BUILDHOME)/etc and shells out
++## to sysinfo/mimeset. Neither is available in a package build, and the
++## debhelper class builds from the source root, so this file speaks the
++## Generic Makefile v2.6 dialect the V\OS engine understands. libmail.so is
++## built by a recursive make into lib/ first: the daemon links -lmail.
++
++# specify the name of the binary
++NAME = mail_daemon
++
++# specify the type of binary
++TYPE = APP
++
++# specify the application MIME signature (upstream leaves it empty)
++APP_MIME_SIG =
++
++#	specify the source files to use
++SRCS = \
++	daemon/main.cp \
++	daemon/deskbarview.cp \
++	daemon/LEDAnimation.cpp
++
++#	specify the resource definition files to use
++RDEFS =
++
++#	specify the resource files to use
++RSRCS = daemon/mail_daemon.rsrc
++
++#	specify additional libraries to link against
++LIBS = be tracker mail $(STDCPPLIBS)
++
++#	specify additional paths to directories following the libXXX scheme
++LIBPATHS = lib/obj
++
++#	additional paths to look for system headers
++SYSTEM_INCLUDE_PATHS =
++
++#	additional paths to look for local headers
++LOCAL_INCLUDE_PATHS = include include/numail include/support include/public
++
++#	specify the level of optimization
++OPTIMIZE = SOME
++
++#	specify the codes for languages you are going to support
++LOCALES =
++
++#	specify any preprocessor symbols to be defined
++# V\OS's LinuxBuildCompatibility.h defines _IMPEXP_BE but not _IMPEXP_TRACKER,
++# which daemon/NavMenu.h and friends decorate their declarations with.
++DEFINES = _IMPEXP_TRACKER=
++
++#	specify the warning level
++WARNINGS = ALL
++
++#	specify whether image symbols will be created
++SYMBOLS :=
++
++#	specify debug settings
++DEBUGGER :=
++
++#	specify additional compiler flags
++COMPILER_FLAGS =
++
++#	specify additional linker flags
++LINKER_FLAGS =
++
++#	specify the version of this particular item
++APP_VERSION =
++
++#	(only for TYPE == DRIVER)
++DRIVER_PATH =
++
++## Include the Makefile-Engine
++# Save dh-vos's link/flags environment before the engine appends to it.
++LINK_LIBS_ORIG := $(LINK_LIBS)
++LDFLAGS_ORIG := $(LDFLAGS)
++DEVEL_DIRECTORY := \
++	$(shell findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY)
++include $(DEVEL_DIRECTORY)/etc/makefile-engine
++
++# The engine puts /etc/vos.specs' -I ahead of every -isystem it adds, so the
++# project's own headers (StringList.h, mail_encoding.h, MailMessage.h, ...)
++# have to be -I'd in front of them or the V\OS kit headers shadow them.
++INCLUDES := $(addprefix -I,$(LOCAL_INCLUDE_PATHS)) $(INCLUDES)
++
++# libmail.so must exist before the daemon links -lmail.
++$(TARGET): lib/libmail.so
++
++# dh-vos exports LINK_LIBS=-lroot -lm and dpkg-buildflags exports LDFLAGS
++# for the top-level make. GNU make re-exports an environment variable with
++# whatever this makefile's engine appended to it, so the sub-make would
++# inherit the daemon's "-Ldaemon/ ... -lmail ..." link line and then try to
++# link libmail.so against itself. Reset both for the child.
++lib/libmail.so:
++	LDFLAGS="$(LDFLAGS_ORIG)" LINK_LIBS="$(LINK_LIBS_ORIG)" \
++		$(MAKE) -C lib OBJ_DIR=obj MIMESET=true \
++		DEVEL_DIRECTORY=$(DEVEL_DIRECTORY)

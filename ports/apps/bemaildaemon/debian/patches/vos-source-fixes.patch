@@ -1,0 +1,569 @@
+Description: portability fixes for V\OS and a modern C++ compiler
+ The sources were written for 32-bit BeOS and GCC 2.95. On V\OS they fail to
+ compile for a handful of related reasons, all fixed here:
+ .
+  * three files open an anonymous namespace and never close it before the
+    BMailProtocol / BMailProtocolConfigView / BMailRemoteStorageProtocol member
+    definitions, which GCC 14 rejects because those classes live at global
+    scope; close the namespaces around the file-local helpers only.
+  * node_ref is a class on V\OS, not a struct: assignments become set_to() and
+    reads become node()/device().
+  * int32 and ssize_t/ino_t/time_t were interchangeable on the 32-bit target
+    and are not here (mail_convert_to_utf8, localtime_r, BMessage::FindInt64,
+    BList::RemoveItem(0L)).
+  * pointer bits were narrowed to int32 to build MIME boundaries; use int64.
+  * missing includes (Locker.h, File.h), unqualified std::map, vector::iterator
+    passed where a void* is wanted, and a GCC2 base64 ABI shim that #errors on
+    any compiler newer than GCC 2.
+  * the project's own StringList.h and regex.h were shadowed by the V\OS kit
+    headers: SYSTEM_INCLUDE_PATHS becomes -isystem, and GCC drops a -I for any
+    directory also named by -isystem.
+  * BNavMenu is constructed with a BStringList types list in libtracker, not
+    the legacy BObjectList<BString>, so the mangled constructor name matches.
+Origin: V\OS port
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Last-Update: 2026-12-04
+---
+diff --git a/daemon/NavMenu.h b/daemon/NavMenu.h
+index d9aeb2f..bc3e356 100644
+--- a/daemon/NavMenu.h
++++ b/daemon/NavMenu.h
+@@ -46,6 +46,10 @@ All rights reserved.
+ #include "SlowMenu.h"
+ 
+ template<class T> class BObjectList;
++/* V\OS's libtracker constructs BNavMenu with a BStringList types list, not
++   the legacy BObjectList<BString>; the two mangle differently, so the
++   declaration has to match the exported symbol. */
++class BStringList;
+ class BMenuItem;
+ 
+ namespace BPrivate {
+@@ -73,9 +77,9 @@ class BNavMenu : public BSlowMenu {
+ 
+ public:
+ 	BNavMenu(const char* title, uint32 message, const BHandler *,
+-		BWindow *parentWindow = NULL, const BObjectList<BString> *list = NULL);
++		BWindow *parentWindow = NULL, const BStringList *list = NULL);
+ 	BNavMenu(const char* title, uint32 message, const BMessenger &,
+-		BWindow *parentWindow = NULL, const BObjectList<BString> *list = NULL);
++		BWindow *parentWindow = NULL, const BStringList *list = NULL);
+ 		// parentWindow, if specified, will be closed if nav menu item invoked
+ 		// with option held down
+ 						
+diff --git a/daemon/main.cp b/daemon/main.cp
+index 7480321..abd7177 100644
+--- a/daemon/main.cp
++++ b/daemon/main.cp
+@@ -279,7 +279,7 @@ MailDaemonApp::MessageReceived(BMessage *msg)
+ 			BMessage *msg, reply('mnuc');
+ 			reply.AddInt32("num_new_messages",new_messages);
+ 			
+-			while(msg = (BMessage *)fetch_done_respondents.RemoveItem(0L)) {
++			while(msg = (BMessage *)fetch_done_respondents.RemoveItem((int32)0)) {
+ 				msg->SendReply(&reply);
+ 				delete msg;
+ 			}
+@@ -493,7 +493,7 @@ MailDaemonApp::SendPendingMessages(BMessage *msg)
+ 
+ 		if (!msg->HasString("message_path")) {
+ 			if (chain_id == -1) {
+-				map <int32, snuzzwut *> messages;
++				std::map <int32, snuzzwut *> messages;
+ 
+ 				query.Fetch();
+ 				BEntry entry;
+@@ -517,8 +517,8 @@ MailDaemonApp::SendPendingMessages(BMessage *msg)
+ 					messages[chain]->bytes += size;
+ 				}
+ 
+-				map<int32,snuzzwut *>::iterator iter = messages.begin();
+-				map<int32,snuzzwut *>::iterator end = messages.end();
++				std::map<int32,snuzzwut *>::iterator iter = messages.begin();
++				std::map<int32,snuzzwut *>::iterator end = messages.end();
+ 				while (iter != end) {
+ 					if ((iter->first > 0) && (BMailChain(iter->first).ChainDirection() == outbound)) {
+ 						BMailChainRunner *runner = GetMailChainRunner(iter->first,status);
+diff --git a/include/public/MailAttachment.h b/include/public/MailAttachment.h
+index c970ebe..f683901 100644
+--- a/include/public/MailAttachment.h
++++ b/include/public/MailAttachment.h
+@@ -7,6 +7,7 @@
+ 
+ 
+ #include <Node.h>
++#include <File.h>
+ 
+ #include <MailContainer.h>
+ #include <MailComponent.h>
+diff --git a/include/public/mail_encoding.h b/include/public/mail_encoding.h
+index eac4575..c512757 100644
+--- a/include/public/mail_encoding.h
++++ b/include/public/mail_encoding.h
+@@ -6,7 +6,7 @@
+ */
+ 
+ 
+-#include <size_t.h>
++/* V\OS: no <size_t.h> on the target -- <stddef.h> already declares size_t. */
+ #include <sys/types.h>
+ 
+ 
+diff --git a/include/support/NodeMessage.h b/include/support/NodeMessage.h
+index 50a4011..b4a9b4d 100644
+--- a/include/support/NodeMessage.h
++++ b/include/support/NodeMessage.h
+@@ -26,6 +26,11 @@
+ #ifdef B_BEOS_VERSION_DANO
+ #define _IMPEXP_MAIL
+ #endif
++#ifndef _IMPEXP_MAIL
++/* V\OS never sets B_BEOS_VERSION_DANO; these are ordinary C++ symbols in
++   libmail.so, so no import/export decoration is required. */
++#define _IMPEXP_MAIL
++#endif
+ 
+ _IMPEXP_MAIL BNode& operator<<(BNode& n, const BMessage& m);
+ _IMPEXP_MAIL BNode& operator>>(BNode& n, BMessage& m);
+diff --git a/include/support/regex.h b/include/support/regex.h
+index 73ed1f1..4bb4b6f 100644
+--- a/include/support/regex.h
++++ b/include/support/regex.h
+@@ -20,8 +20,13 @@
+    write to the Free Software Foundation, Inc., 59 Temple Place - Suite 330,
+    Boston, MA 02111-1307, USA.  */
+ 
+-/* BeOS PPC has no regex in libroot */
+-#if !__POWERPC__
++/* V\OS: there is no <posix/regex.h> on the target, and glibc's own
++   <regex.h> cannot be included from here -- this file is itself found as
++   <regex.h> via -Iinclude/support, so a #include <regex.h> would recurse.
++   lib/regex.c bundles the GNU regex 0.12 implementation, so take the
++   self-contained declarations below, the branch that previously ran only
++   on BeOS PPC. */
++#if 0
+ #	include <posix/regex.h>
+ #else
+ 
+diff --git a/lib/MailAttachment.cpp b/lib/MailAttachment.cpp
+index 42b6b0e..12ec156 100644
+--- a/lib/MailAttachment.cpp
++++ b/lib/MailAttachment.cpp
+@@ -459,7 +459,9 @@ status_t BAttributedMailAttachment::SetTo(BFile *file, bool delete_file_when_don
+ 	//---Also, we have the make up the boundary out of whole cloth
+ 	//------This is likely to give a completely random string---
+ 	BString boundary;
+-	boundary << "BFile--" << (int32(file) ^ time(NULL)) << "-" << ~((int32)file ^ (int32)&fStatus ^ (int32)&_attributes) << "--";
++	/* V\OS is 64-bit: narrowing these pointer bits to int32 truncates them
++	   (and no longer even compiles). int64 keeps the boundary unique. */
++	boundary << "BFile--" << (int64(file) ^ time(NULL)) << "-" << ~((int64)file ^ (int64)&fStatus ^ (int64)&_attributes) << "--";
+ 	fContainer->SetBoundary(boundary.String());
+ 
+ 	return fStatus = B_OK;
+@@ -496,7 +498,7 @@ status_t BAttributedMailAttachment::SetTo(entry_ref *ref)
+ 			buffer[i] = '_';
+ 	}
+ 	buffer[32] = '\0';
+-	boundary << "BFile-" << buffer << "--" << ((int32)_data ^ time(NULL)) << "-" << ~((int32)_data ^ (int32)&buffer ^ (int32)&_attributes) << "--";
++	boundary << "BFile-" << buffer << "--" << ((int64)_data ^ time(NULL)) << "-" << ~((int64)_data ^ (int64)&buffer ^ (int64)&_attributes) << "--";
+ 	fContainer->SetBoundary(boundary.String());
+ 
+ 	return fStatus = B_OK;
+diff --git a/lib/MailComponent.cpp b/lib/MailComponent.cpp
+index 36cb4e7..5dd998b 100644
+--- a/lib/MailComponent.cpp
++++ b/lib/MailComponent.cpp
+@@ -538,9 +538,12 @@ BTextMailComponent::ParseRaw()
+ 	}
+ 
+ 	int32 state = 0;
++	/* mail_convert_to_utf8() takes int32 lengths; on the legacy 32-bit OS
++	   ssize_t and int32 were interchangeable, on V\OS they are not. */
++	int32 srcLength = bytes;
+ 	int32 destLength = bytes * 3 /* in case it grows */ + 1 /* +1 so it isn't zero which crashes */;
+ 	string = text.LockBuffer(destLength);
+-	mail_convert_to_utf8(charset, decoded.String(), &bytes, string, &destLength, &state);
++	mail_convert_to_utf8(charset, decoded.String(), &srcLength, string, &destLength, &state);
+ 	if (destLength > 0)
+ 		text.UnlockBuffer(destLength);
+ 	else {
+diff --git a/lib/MailMessage.cpp b/lib/MailMessage.cpp
+index bf42ff1..9688a63 100644
+--- a/lib/MailMessage.cpp
++++ b/lib/MailMessage.cpp
+@@ -125,7 +125,7 @@ BEmailMessage::ReplyMessage(mail_reply_to_mode replyTo, bool accountFromMail, co
+ 		BString cc;
+ 
+ 		for (int32 i = list.CountItems(); i-- > 0;) {
+-			char *address = (char *)list.RemoveItem(0L);
++			char *address = (char *)list.RemoveItem((int32)0);
+ 
+ 			// add everything which is not the sender and not already in the list
+ 			if (sender.ICompare(address) && cc.FindFirst(address) < 0) {
+@@ -412,7 +412,7 @@ BEmailMessage::SendViaAccount(const char *account_name)
+ 	}
+ 
+ 	while (chains.CountItems() > 0)
+-		delete (BMailChain *)chains.RemoveItem(0L);
++		delete (BMailChain *)chains.RemoveItem((int32)0);
+ }
+ 
+ 
+@@ -697,7 +697,7 @@ BEmailMessage::RenderToRFC822(BPositionIO *file)
+ 
+ 	BString recipients;
+ 	for (int32 i = recipientList.CountItems(); i-- > 0;) {
+-		char *address = (char *)recipientList.RemoveItem(0L);
++		char *address = (char *)recipientList.RemoveItem((int32)0);
+ 
+ 		recipients << '<' << address << '>';
+ 		if (i)
+@@ -711,7 +711,10 @@ BEmailMessage::RenderToRFC822(BPositionIO *file)
+ 	{
+ 		char date[128];
+ 		struct tm tm;
+-		localtime_r(&creationTime, &tm);
++		/* creationTime is stored as a 32-bit mail attribute; localtime_r()
++		   wants a time_t. */
++		time_t when = creationTime;
++		localtime_r(&when, &tm);
+ 
+ 		strftime(date, 128, "%a, %d %b %Y %H:%M:%S",&tm);
+ 
+diff --git a/lib/MailProtocol.cpp b/lib/MailProtocol.cpp
+index 5fd5aeb..fee46b4 100644
+--- a/lib/MailProtocol.cpp
++++ b/lib/MailProtocol.cpp
+@@ -59,20 +59,6 @@ class MessageDeletion : public BMailChainCallback {
+ };
+ 
+ 
+-inline void
+-BMailProtocol::error_alert(const char *process, status_t error)
+-{
+-	BString string;
+-	MDR_DIALECT_CHOICE (
+-		string << "Error while " << process << ": " << strerror(error);
+-		runner->ShowError(string.String());
+-	,
+-		string << process << "中にエラーが発生しました: " << strerror(error);
+-		runner->ShowError(string.String());
+-	)
+-}
+-
+-
+ class DeleteHandler : public BHandler {
+ 	public:
+ 		DeleteHandler(BMailProtocol *a)
+@@ -117,8 +103,7 @@ class TrashMonitor : public BHandler {
+ 					int64 node(msg->FindInt64("to directory"));
+ 					dev_t device(msg->FindInt32("device"));
+ 					node_ref item_ref;
+-					item_ref.node = node;
+-					item_ref.device = device;
++					item_ref.set_to(device, node);
+ 					
+ 					BDirectory moved_to(&item_ref);
+ 					
+@@ -150,6 +135,46 @@ class TrashMonitor : public BHandler {
+ 		int32 id;
+ };
+ 
++
++MessageDeletion::MessageDeletion(BMailProtocol *home, const char *uid,
++	BEntry *io_entry, bool delete_anyway)
++	:
++	us(home),
++	always(delete_anyway),
++	message_id(uid), entry(io_entry)
++{
++}
++
++
++void
++MessageDeletion::Callback(status_t result)
++{
++	#if DEBUG
++	 printf("Deleting %s\n", message_id);
++	#endif
++	BNode node(entry);
++	BNodeInfo info(&node);
++	char type[255];
++	info.GetType(type);
++	if ((always && strcmp(B_MAIL_TYPE,type) == 0) || result == B_MAIL_DISCARD)
++		us->DeleteMessage(message_id);
++}
++
++}
++inline void
++BMailProtocol::error_alert(const char *process, status_t error)
++{
++	BString string;
++	MDR_DIALECT_CHOICE (
++		string << "Error while " << process << ": " << strerror(error);
++		runner->ShowError(string.String());
++	,
++		string << process << "中にエラーが発生しました: " << strerror(error);
++		runner->ShowError(string.String());
++	)
++}
++
++
+ BMailProtocol::BMailProtocol(BMessage *settings, BMailChainRunner *run)
+ 	: BMailFilter(settings),
+ 	runner(run), trash_monitor(NULL), uids_on_disk(NULL)
+@@ -338,33 +363,3 @@ void BMailProtocol::_ReservedProtocol2() {}
+ void BMailProtocol::_ReservedProtocol3() {}
+ void BMailProtocol::_ReservedProtocol4() {}
+ void BMailProtocol::_ReservedProtocol5() {}
+-
+-
+-//	#pragma mark -
+-
+-
+-MessageDeletion::MessageDeletion(BMailProtocol *home, const char *uid,
+-	BEntry *io_entry, bool delete_anyway)
+-	:
+-	us(home),
+-	always(delete_anyway),
+-	message_id(uid), entry(io_entry)
+-{
+-}
+-
+-
+-void
+-MessageDeletion::Callback(status_t result)
+-{
+-	#if DEBUG
+-	 printf("Deleting %s\n", message_id);
+-	#endif
+-	BNode node(entry);
+-	BNodeInfo info(&node);
+-	char type[255];
+-	info.GetType(type);
+-	if ((always && strcmp(B_MAIL_TYPE,type) == 0) || result == B_MAIL_DISCARD)
+-		us->DeleteMessage(message_id);
+-}
+-
+-}
+diff --git a/lib/NodeMessage.cpp b/lib/NodeMessage.cpp
+index 4501846..a1dd6e9 100644
+--- a/lib/NodeMessage.cpp
++++ b/lib/NodeMessage.cpp
+@@ -1,7 +1,7 @@
+ #include "NodeMessage.h"
+ #include <StorageKit.h> 
+ #include <fs_attr.h>
+-#include <vector.h>
++#include <vector>
+ /*
+    These functions gives a nice BMessage interface to node attributes,
+    by letting you transfer attributes to and from BMessages.  It makes
+@@ -41,16 +41,17 @@ _EXPORT BNode& operator>>(BNode& n, BMessage& m)
+ {
+ 	char        name[B_ATTR_NAME_LENGTH];
+ 	attr_info	info;
+-	vector<char> buf(4);
++	std::vector<char> buf(4);
+ 	
+ 	n.RewindAttrs();
+ 	while (n.GetNextAttrName(name)==B_OK)
+ 	{
+ 		n.GetAttrInfo(name,&info);
+ 		buf.resize(info.size);
+-		info.size=n.ReadAttr(name,info.type,0,buf.begin(),info.size);
++		/* V\OS/libstdc++: vector::iterator is not a raw pointer. */
++		info.size=n.ReadAttr(name,info.type,0,buf.data(),info.size);
+ 		if (info.size >= 0)
+-			m.AddData(name,info.type,buf.begin(),info.size);
++			m.AddData(name,info.type,buf.data(),info.size);
+ 	}
+ 	n.RewindAttrs();
+ 	
+diff --git a/lib/ProtocolConfigView.cpp b/lib/ProtocolConfigView.cpp
+index e2962fc..dcd2169 100644
+--- a/lib/ProtocolConfigView.cpp
++++ b/lib/ProtocolConfigView.cpp
+@@ -84,8 +84,12 @@ float FindWidestLabel(BView *view)
+ 	return width;
+ }
+ 
++}	// namespace: the support helpers above have to be file-local, but the
++	// BMailProtocolConfigView member definitions below belong in the same
++	// namespace as the class declaration, which is the global one.
+ 
+-//----------------Real code----------------------
++
++//----------------------------Real code----------------------
+ BMailProtocolConfigView::BMailProtocolConfigView(uint32 options_mask) : BView (BRect(0,0,100,20), "protocol_config_view", B_FOLLOW_LEFT | B_FOLLOW_TOP, B_WILL_DRAW) {
+ 	BRect rect(5,5,245,25);
+ 	SetViewColor(ui_color(B_PANEL_BACKGROUND_COLOR));
+@@ -326,5 +330,3 @@ void BMailProtocolConfigView::GetPreferredSize(float *width, float *height) {
+ 	*width = minWidth + 10;
+ 	*height = (CountChildren() * gItemHeight) + 5;
+ }
+-
+-}	// namespace
+diff --git a/lib/RemoteStorageProtocol.cpp b/lib/RemoteStorageProtocol.cpp
+index e499072..a8d8576 100644
+--- a/lib/RemoteStorageProtocol.cpp
++++ b/lib/RemoteStorageProtocol.cpp
+@@ -22,7 +22,7 @@ class UpdateHandler : public BHandler {
+ 		UpdateHandler(BMailRemoteStorageProtocol *prot, const char *dest) : _prot(prot), _dest(dest) {
+ 			node_ref ref;
+ 			_dest.GetNodeRef(&ref);
+-			dest_node = ref.node;
++			dest_node = ref.node();
+ 		}
+ 		virtual ~UpdateHandler() {
+ 			stop_watching(this);
+@@ -74,7 +74,7 @@ class UpdateHandler : public BHandler {
+ 						work_path.Append(_prot->mailboxes[i]);
+ 						node.SetTo(work_path.Path());
+ 						node.GetNodeRef(&watcher);
+-						nodes[watcher.node] = strdup(_prot->mailboxes[i]);
++						nodes[watcher.node()] = strdup(_prot->mailboxes[i]);
+ 						if (_prot->mailboxes[i][0] == 0)
+ 							continue; //--- We've covered this in the parent monitor
+ 						watch_node(&watcher,B_WATCH_DIRECTORY,this);
+@@ -95,14 +95,15 @@ class UpdateHandler : public BHandler {
+ 				bool is_dir;
+ 				{
+ 					node_ref item_ref;
+-					item_ref.node = node;
+-					item_ref.device = device;
++					item_ref.set_to(device, node);
+ 					BDirectory dir(&item_ref);
+ 					is_dir = (dir.InitCheck() == B_OK);
+ 				}
+ 				
+ 				if (opcode == B_ENTRY_MOVED) {
+-					ino_t from, to;
++					/* BMessage::FindInt64 needs an int64*, not an ino_t* --
++					   on the legacy 32-bit OS those were interchangeable. */
++					int64 from, to;
+ 					msg->FindInt64("from directory",&from);
+ 					msg->FindInt64("to directory",&to);
+ 					const char *from_mb(nodes[from]), *to_mb(nodes[to]);
+@@ -121,8 +122,7 @@ class UpdateHandler : public BHandler {
+ 						if (!is_dir) {
+ 							{
+ 								node_ref item_ref;
+-								item_ref.node = to;
+-								item_ref.device = device;
++								item_ref.set_to(device, to);
+ 								BDirectory dir(&item_ref);
+ 								BNode node(&dir,msg->FindString("name"));
+ 								//--- Why in HELL can't you make a BNode from a node_ref?
+@@ -179,8 +179,7 @@ class UpdateHandler : public BHandler {
+ 							
+ 							{
+ 								node_ref item_ref;
+-								item_ref.node = directory;
+-								item_ref.device = device;
++								item_ref.set_to(device, directory);
+ 								BDirectory dir(&item_ref);
+ 								BNode node(&dir,msg->FindString("name"));
+ 								//--- Why in HELL can't you make a BNode from a node_ref?
+@@ -204,8 +203,7 @@ class UpdateHandler : public BHandler {
+ 							_prot->mailboxes += mb.String();
+ 							_prot->SyncMailbox(mb.String());
+ 							node_ref ref;
+-							ref.device = device;
+-							ref.node = node;
++							ref.set_to(device, node);
+ 							watch_node(&ref,B_WATCH_DIRECTORY,this);
+ 						}
+ 						break;
+@@ -217,8 +215,7 @@ class UpdateHandler : public BHandler {
+ 							free((void *)nodes[node]);
+ 							nodes[node] = NULL;
+ 							node_ref ref;
+-							ref.device = device;
+-							ref.node = node;
++							ref.set_to(device, node);
+ 							watch_node(&ref,B_STOP_WATCHING,this);
+ 						}
+ 						break;
+@@ -234,7 +231,7 @@ class UpdateHandler : public BHandler {
+ 		BMailRemoteStorageProtocol *_prot;
+ 		BDirectory _dest;
+ 		
+-		map<int64, const char *> nodes;
++		std::map<int64, const char *> nodes;
+ 		ino_t dest_node;
+ };
+ 
+@@ -258,6 +255,10 @@ void GetSubFolders(BDirectory *of, BStringList *folders, const char *prepend) {
+ 	}
+ }
+ 
++}	// namespace: UpdateHandler and GetSubFolders are file-local, but the
++	// BMailRemoteStorageProtocol definitions below belong in the same
++	// namespace as the class declaration, which is the global one.
++
+ BMailRemoteStorageProtocol::BMailRemoteStorageProtocol(BMessage *settings, BMailChainRunner *runner) : BMailProtocol(settings,runner) {
+ 	handler = new UpdateHandler(this,runner->Chain()->MetaData()->FindString("path"));
+ 	runner->AddHandler(handler);
+@@ -267,7 +268,6 @@ BMailRemoteStorageProtocol::BMailRemoteStorageProtocol(BMessage *settings, BMail
+ BMailRemoteStorageProtocol::~BMailRemoteStorageProtocol() {
+ 	delete handler;
+ }
+-}
+ 
+ //----BMailProtocol stuff
+ status_t BMailRemoteStorageProtocol::GetMessage(
+diff --git a/lib/cpp_abi_base64.c b/lib/cpp_abi_base64.c
+index b7e31e6..fe4c191 100644
+--- a/lib/cpp_abi_base64.c
++++ b/lib/cpp_abi_base64.c
+@@ -7,7 +7,13 @@
+ 	#define encode_base64__local_abi encode_base64__FPcT0x
+ 	#define decode_base64__local_abi decode_base64__FPcT0xb
+ #else
+-	#error "We don't seem to have a C++ ABI hack for your compiler. Please add one."
++	/* V\OS builds with GCC 14, whose mangling is nothing like the GCC2
++	   names below. mail_encoding.h declares encode_base64() and
++	   decode_base64() extern "C", so the C++ sources already link straight
++	   to libmail's own definitions and this GCC2 shim has no callers.
++	   Give the stubs a private name so the file still compiles. */
++	#define encode_base64__local_abi encode_base64__gnu_abi_shim
++	#define decode_base64__local_abi decode_base64__gnu_abi_shim
+ #endif
+ 
+ 
+diff --git a/lib/mail_util.cpp b/lib/mail_util.cpp
+index c3fec1a..70be32f 100644
+--- a/lib/mail_util.cpp
++++ b/lib/mail_util.cpp
+@@ -609,7 +609,7 @@ _EXPORT ssize_t utf8_to_rfc2047 (char **bufp, ssize_t length, uint32 charset, ch
+ 		}
+ 	}
+ 
+-	while ((currentWord = (struct word *)words.RemoveItem(0L)) != NULL) {
++	while ((currentWord = (struct word *)words.RemoveItem((int32)0)) != NULL) {
+ 		if ((encoding != quoted_printable && encoding != base64) ||
+ 		!currentWord->needsEncoding) {
+ 			rfc2047.Append (currentWord->convertedWord);
+diff --git a/lib/status.cp b/lib/status.cp
+index f600c2b..b100d1d 100644
+--- a/lib/status.cp
++++ b/lib/status.cp
+@@ -7,6 +7,7 @@
+ #include <Application.h>
+ #include <Box.h>
+ #include <Button.h>
++#include <Locker.h>
+ #include <StringView.h>
+ #include <Screen.h>
+ #include <String.h>
+@@ -123,7 +124,7 @@ BMailStatusWindow::BMailStatusWindow(BRect rect, const char *name, uint32 s)
+ BMailStatusWindow::~BMailStatusWindow()
+ {
+ 	// remove all status_views, so we don't accidentally delete them
+-	while (BMailStatusView *status_view = (BMailStatusView *)fStatusViews.RemoveItem(0L))
++	while (BMailStatusView *status_view = (BMailStatusView *)fStatusViews.RemoveItem((int32)0))
+ 		RemoveView(status_view);
+ 
+ 	BMailSettings general;

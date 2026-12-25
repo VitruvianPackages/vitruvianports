@@ -1,0 +1,18 @@
+Source: bemaildaemon
+Section: mail
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/bemaildaemon
+
+Package: bemaildaemon
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: drop-in replacement mail daemon for V\OS
+ The Mail Daemon Replacement: a daemon that stands in for the system mail
+ daemon, talks to the mail kit on behalf of the mail clients, and runs the
+ mail chains (retrieval, filtering and delivery) as add-ons. This package
+ ships the mail_daemon server together with libmail.so, the shared library
+ the daemon, the clients and the chain add-ons are built against.
