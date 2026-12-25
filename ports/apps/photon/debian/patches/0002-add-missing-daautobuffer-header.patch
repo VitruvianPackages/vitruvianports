@@ -1,0 +1,68 @@
+Description: add the DAutoBuffer helper DThumbnail.cpp includes
+ DThumbnail.cpp includes "DAutoBuffer.h", which the repository does not
+ ship (it came with the separate libThumbnail.so sources). Add the
+ minimal owning buffer the file uses: Get()/GetVoid() for the archive
+ and attribute calls, operator[] for the pixel accumulation loops.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: upstream
+Last-Update: 2026-12-02
+diff --git a/src/sources/DAutoBuffer.h b/src/sources/DAutoBuffer.h
+new file mode 100644
+index 0000000..d7a3675
+--- /dev/null
++++ b/src/sources/DAutoBuffer.h
+@@ -0,0 +1,53 @@
++/*
++ *  DAutoBuffer.h
++ *
++ *  Minimal stand-in for the helper DThumbnail.cpp includes but the
++ *  repository does not ship: a simple owning buffer of count elements,
++ *  exposing Get()/GetVoid() for the archive and attribute calls and
++ *  operator[] for the pixel accumulation loops.
++ *
++ *  Copyright 2026, Dario Casalinuovo. All rights reserved.
++ */
++
++#ifndef D_AUTO_BUFFER_H
++#define D_AUTO_BUFFER_H
++
++#include <stddef.h>
++
++template <class T>
++class DAutoBuffer
++{
++public:
++	DAutoBuffer(size_t count)
++		: fData(count ? new T[count] : 0)
++	{
++	}
++
++	~DAutoBuffer()
++	{
++		delete[] fData;
++	}
++
++	T *Get() const
++	{
++		return fData;
++	}
++
++	void *GetVoid() const
++	{
++		return fData;
++	}
++
++	T &operator[](size_t index)
++	{
++		return fData[index];
++	}
++
++private:
++	DAutoBuffer(const DAutoBuffer &);
++	DAutoBuffer &operator=(const DAutoBuffer &);
++
++	T *fData;
++};
++
++#endif // D_AUTO_BUFFER_H

@@ -1,0 +1,130 @@
+Description: stub the libimagemanip entry points
+ Photon calls Image_Init/Image_Shutdown/Image_GetManipulators/
+ Image_GetConverters/Image_GetAddonInfo/Image_Manipulate/Image_Convert,
+ which live in lib/libimagemanip.so. Upstream ships only the prebuilt
+ 32-bit i386 binary of that library and not its source, so it cannot be
+ linked or loaded on V\OS. The stub keeps the link closed and reports
+ the state the real library reports with no add-on installed: init and
+ shutdown succeed, both add-on lists come back empty so
+ share::SetManipMenus() disables the menus exactly as it does for an
+ empty list, and the calls that would run an add-on fail.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: upstream
+Last-Update: 2026-12-02
+diff --git a/src/sources/ImageManipStub.cpp b/src/sources/ImageManipStub.cpp
+new file mode 100644
+index 0000000..c855982
+--- /dev/null
++++ b/src/sources/ImageManipStub.cpp
+@@ -0,0 +1,110 @@
++/*
++ *  ImageManipStub.cpp
++ *
++ *  Stand-in for libimagemanip.so, the image manipulation library Photon
++ *  links against on the legacy system. Upstream ships only the prebuilt
++ *  32-bit i386 binaries (lib/libimagemanip.so, lib/libThumbnail.so), which
++ *  cannot be linked or loaded on V\OS, and the library's own source is
++ *  not part of this repository.
++ *
++ *  These entry points keep the link closed while reporting the state the
++ *  real library reports when no add-on is installed: Image_Init and
++ *  Image_Shutdown succeed, the manipulator and converter lists come back
++ *  empty (so share::SetManipMenus() disables both menus, as it does for an
++ *  empty list), and every call that would run an add-on fails. Photon's
++ *  own DThumbnail.cpp is compiled from source instead of libThumbnail.so.
++ *
++ *  Copyright 2026, Dario Casalinuovo. All rights reserved.
++ */
++
++#include "ImageManip.h"
++
++extern "C" {
++
++const char *
++Image_Version(int32 *curVersion, int32 *minVersion)
++{
++	if (curVersion)
++		*curVersion = IMAGE_LIB_CUR_VERSION;
++	if (minVersion)
++		*minVersion = IMAGE_LIB_MIN_VERSION;
++	return "Photon image manipulation (no add-ons on V\\OS)";
++}
++
++status_t
++Image_Init(const char *)
++{
++	return B_OK;
++}
++
++status_t
++Image_Shutdown()
++{
++	return B_OK;
++}
++
++status_t
++Image_GetManipulators(BitmapAccessor *, BMessage *,
++	image_addon_id **outList, int32 *outCount)
++{
++	if (outList)
++		*outList = NULL;
++	if (outCount)
++		*outCount = 0;
++	return B_OK;
++}
++
++status_t
++Image_GetConverters(BitmapAccessor *, BMessage *,
++	image_addon_id **outList, int32 *outCount)
++{
++	if (outList)
++		*outList = NULL;
++	if (outCount)
++		*outCount = 0;
++	return B_OK;
++}
++
++status_t
++Image_GetAddonInfo(image_addon_id, const char **addonName,
++	const char **addonInfo, const char **addonCategory, int32 *addonVersion)
++{
++	if (addonName)
++		*addonName = NULL;
++	if (addonInfo)
++		*addonInfo = NULL;
++	if (addonCategory)
++		*addonCategory = NULL;
++	if (addonVersion)
++		*addonVersion = 0;
++	return B_ERROR;
++}
++
++status_t
++Image_Manipulate(image_addon_id, BitmapAccessor *, BMessage *, bool)
++{
++	return B_ERROR;
++}
++
++status_t
++Image_Convert(image_addon_id, BitmapAccessor *, BitmapAccessor *,
++	BMessage *, bool)
++{
++	return B_ERROR;
++}
++
++status_t
++Image_MakeConfigurationView(image_addon_id, BMessage *, BView **configView)
++{
++	if (configView)
++		*configView = NULL;
++	return B_ERROR;
++}
++
++status_t
++Image_GetConfigurationMessage(image_addon_id, BMessage *, BMessage *)
++{
++	return B_ERROR;
++}
++
++} // extern "C"

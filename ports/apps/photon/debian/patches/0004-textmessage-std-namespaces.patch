@@ -1,0 +1,38 @@
+Description: use the std:: spellings TextMessage relies on
+ TextMessage.hh and TextMessage.cc name string, ofstream, ifstream,
+ endl and strstream without a namespace, which GCC 2 accepted because
+ it put them in the global namespace. Bring them into scope explicitly:
+ using std::string in the header (its own declarations use it) and
+ using namespace std in the implementation file.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: upstream
+Last-Update: 2026-12-02
+diff --git a/src/sources/TextMessage.cc b/src/sources/TextMessage.cc
+index 18a8cd3..e3ba08d 100755
+--- a/src/sources/TextMessage.cc
++++ b/src/sources/TextMessage.cc
+@@ -7,6 +7,9 @@
+ #include <strstream>
+ #endif
+ 
++// ofstream/ifstream/endl/strstream are spelled without std:: here.
++using namespace std;
++
+ TextMessage::TextMessage(uint32 command) : BMessage(command)
+ {
+ }
+diff --git a/src/sources/TextMessage.hh b/src/sources/TextMessage.hh
+index 3cc5fd2..750e2c9 100755
+--- a/src/sources/TextMessage.hh
++++ b/src/sources/TextMessage.hh
+@@ -61,6 +61,9 @@ here).
+ 
+ #include <stdio.h>
+ 
++// The header spells std::string as plain string, as GCC 2 did.
++using std::string;
++
+ class TextMessage : public BMessage
+ {
+ public:

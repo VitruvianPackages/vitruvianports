@@ -1,0 +1,84 @@
+Description: qualify auto_ptr and use the min_c/max_c macros
+ DThumbnail spells std::auto_ptr as plain auto_ptr, which no longer
+ resolves, and calls min()/max(). The min_c/max_c half is TEMPORARY and
+ works around a V\OS bug: SupportDefs.h:230 tells C++ that "min() and
+ max() are functions", but the min/max macros sit inside
+ "#ifndef __cplusplus" (:221) and no C++ min()/max() is declared
+ anywhere, so upstream's min()/max() is correct against the documented
+ API and still fails to compile. When SupportDefs.h declares them for
+ C++, drop the min_c/max_c half of this patch; the auto_ptr half stays.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: upstream
+Last-Update: 2026-12-02
+diff --git a/src/sources/DThumbnail.cpp b/src/sources/DThumbnail.cpp
+index 3251957..e10cbf2 100755
+--- a/src/sources/DThumbnail.cpp
++++ b/src/sources/DThumbnail.cpp
+@@ -251,18 +251,18 @@ DThumbnail::MakeThumbnail(
+ 	
+ 	if (width > height && width <= 3.0 * height)
+ 	{
+-		tWidth = min(fSize, width);
+-		tHeight = max((float)1.0, height * tWidth / width);
++		tWidth = min_c(fSize, width);
++		tHeight = max_c((float)1.0, height * tWidth / width);
+ 	}
+ 	else if (height >= width && height <= 3.0 * width)
+ 	{
+-		tHeight = min(fSize, height);
+-		tWidth = max((float)1.0, width * tHeight / height);
++		tHeight = min_c(fSize, height);
++		tWidth = max_c((float)1.0, width * tHeight / height);
+ 	}
+ 	else // aspect more extreme than 1:3 or 3:1 = scale & crop
+ 	{
+-		tWidth = min(fSize, width);
+-		tHeight = min(fSize, height);
++		tWidth = min_c(fSize, width);
++		tHeight = min_c(fSize, height);
+ 		if (width < height)
+ 		{
+ 			vertically_cropped = true;
+@@ -440,10 +440,10 @@ DThumbnail::MakeThumbnail(
+ 				else tx = itx;
+ 				
+ 				area = xcount[tx] * ycount;
+-				b = min((uint32)255, (blue[tx] / area));
+-				g = min((uint32)255, (green[tx] / area));
+-				r = min((uint32)255, (red[tx] / area));
+-				a = min((uint32)255, (alpha[tx] / area));
++				b = min_c((uint32)255, (blue[tx] / area));
++				g = min_c((uint32)255, (green[tx] / area));
++				r = min_c((uint32)255, (red[tx] / area));
++				a = min_c((uint32)255, (alpha[tx] / area));
+ 				
+ 				if (dither)
+ 				{
+@@ -453,9 +453,9 @@ DThumbnail::MakeThumbnail(
+ 					gd = g + g_error + ge[tx];
+ 					bd = b + b_error + be[tx];
+ 					
+-					rd = min((uint32)255, (uint32)max((int32)0, rd));
+-					gd = min((uint32)255, (uint32)max((int32)0, gd));
+-					bd = min((uint32)255, (uint32)max((int32)0, bd));
++					rd = min_c((uint32)255, (uint32)max_c((int32)0, rd));
++					gd = min_c((uint32)255, (uint32)max_c((int32)0, gd));
++					bd = min_c((uint32)255, (uint32)max_c((int32)0, bd));
+ 					
+ 					rgb15 = ((rd & 0xf8) << 7)
+ 							| ((gd & 0xf8) << 2)
+diff --git a/src/sources/DThumbnail.h b/src/sources/DThumbnail.h
+index c6de99e..c775cff 100755
+--- a/src/sources/DThumbnail.h
++++ b/src/sources/DThumbnail.h
+@@ -18,6 +18,9 @@
+ #include <support/Debug.h>
+ #include <support/Locker.h>
+ 
++// The class and its .cpp use the pre-C++11 spelling unqualified.
++using std::auto_ptr;
++
+ class BBitmap;
+ 
+ 

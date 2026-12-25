@@ -1,0 +1,10 @@
+0001-add-top-level-makefile.patch
+0002-add-missing-daautobuffer-header.patch
+0003-add-imagemanip-stub.patch
+0004-textmessage-std-namespaces.patch
+0005-dthumbnail-std-auto-ptr-and-min-c-macros.patch
+0006-bubblehelper-lp64-and-cooperative-thread-stop.patch
+0007-photonwindow-clipboard-and-case-scope.patch
+0008-ref-filter-stat-beos-and-popupmenu-includes.patch
+0009-languageclass-utf8-ellipsis-cast.patch
+0010-sprintf-literal-format.patch

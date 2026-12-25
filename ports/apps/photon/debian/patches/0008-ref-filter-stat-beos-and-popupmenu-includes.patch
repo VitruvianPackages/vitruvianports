@@ -1,0 +1,73 @@
+Description: BRefFilter stat_beos signature and PopUpMenu includes
+ V\OS declares BRefFilter::Filter with struct stat_beos*, the
+ legacy-layout stat the file panel fills in, so ImgRefFilter must
+ override that signature (it never reads the argument). SaveAsPanel.h,
+ LayerWindow.h and InfoWindow.h name BPopUpMenu without including
+ PopUpMenu.h and only compiled because some other header pulled it in
+ first.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: upstream
+Last-Update: 2026-12-02
+diff --git a/src/sources/InfoWindow.h b/src/sources/InfoWindow.h
+index 7bbcea6..f1c02d8 100755
+--- a/src/sources/InfoWindow.h
++++ b/src/sources/InfoWindow.h
+@@ -2,6 +2,7 @@
+ #define INFO_WINDOW_H
+ 
+ #include "share.h"
++#include <PopUpMenu.h>
+ 
+ 
+ #define DISPLAY_UNITS_CHANGED 	 'duch'
+diff --git a/src/sources/LayerWindow.h b/src/sources/LayerWindow.h
+index c8f0566..4f3bef5 100755
+--- a/src/sources/LayerWindow.h
++++ b/src/sources/LayerWindow.h
+@@ -2,6 +2,7 @@
+ #define LAYER_WINDOW_H
+ 
+ #include "share.h"
++#include <PopUpMenu.h>
+ 
+ #define LAYER_VIEW_HEIGHT 24
+ #define LAYER_TOP_HEIGHT 48
+diff --git a/src/sources/LoadSavePanels.cpp b/src/sources/LoadSavePanels.cpp
+index f1bae2b..1dbf04f 100755
+--- a/src/sources/LoadSavePanels.cpp
++++ b/src/sources/LoadSavePanels.cpp
+@@ -606,7 +606,7 @@ ImgRefFilter::ImgRefFilter(share *sh)  :  BRefFilter()
+ 	shared = sh ;	
+ } 
+ 
+-bool ImgRefFilter::Filter(const entry_ref *ref, BNode *node, struct stat *st, const char *filetype)
++bool ImgRefFilter::Filter(const entry_ref *ref, BNode *node, struct stat_beos *st, const char *filetype)
+ {
+ 
+ BString s(filetype);
+diff --git a/src/sources/LoadSavePanels.h b/src/sources/LoadSavePanels.h
+index 8364365..b68d1a2 100755
+--- a/src/sources/LoadSavePanels.h
++++ b/src/sources/LoadSavePanels.h
+@@ -93,7 +93,7 @@ public:
+ ImgRefFilter(share *sh);
+ virtual bool Filter(const entry_ref *ref, 
+          BNode *node, 
+-         struct stat *st, 
++         struct stat_beos *st, 
+          const char *filetype);
+          
+          share *shared;
+diff --git a/src/sources/SaveAsPanel.h b/src/sources/SaveAsPanel.h
+index d8f1e13..8871b1b 100755
+--- a/src/sources/SaveAsPanel.h
++++ b/src/sources/SaveAsPanel.h
+@@ -2,6 +2,7 @@
+ #define SAVE_AS_PANEL_H
+ 
+ #include <Handler.h>
++#include <PopUpMenu.h>
+ 
+ #include "LoadSavePanels.h"
+ 

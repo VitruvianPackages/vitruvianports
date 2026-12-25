@@ -1,0 +1,20 @@
+Source: photon
+Section: graphics
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/Photon
+
+Package: photon
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: layered painting program for V\OS
+ Photon is a raster painting program in the tradition of Painter,
+ Photoshop and Deluxe Paint: layers, masks, brushes and papers, a
+ navigation window, an undo history and pressure-sensitive tablet
+ support.
+ .
+ This package builds the abandoned BeUnited.org Photon 0.5 alpha
+ codebase from source for V\OS.

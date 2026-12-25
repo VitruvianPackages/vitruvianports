@@ -1,0 +1,533 @@
+Description: give sprintf a literal format string
+ Every sprintf() in this tree copies a string with the destination buffer
+ as the format argument: sprintf(dst, path), sprintf(dst,
+ Language.get(...)) and so on, on 54 call sites in 18 files. Debian's
+ dpkg-buildflags puts -Werror=format-security in CXXFLAGS, which rejects
+ a non-literal format outright, and a '%' in a file name or in a
+ translated string would have been read as a conversion. Pass "%s" as the
+ format so the copied string becomes an ordinary argument; behaviour is
+ unchanged for every string without a '%'.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: upstream
+Last-Update: 2026-12-02
+diff --git a/src/sources/AboutWindow.cpp b/src/sources/AboutWindow.cpp
+index fe59189..69e2c5a 100755
+--- a/src/sources/AboutWindow.cpp
++++ b/src/sources/AboutWindow.cpp
+@@ -167,7 +167,7 @@ SlideTextView::SlideTextView(BRect rec, long flags):
+ 
+ text = (char *) malloc(512);
+ 
+-sprintf(text,Language.get("MAKES_USE_OF"));
++sprintf(text, "%s", Language.get("MAKES_USE_OF"));
+ strcat(text," ");
+ strcat(text,"ProgressiveBitmap class (Edmund Vermeulen)");
+ strcat(text," - Image Manip Library (Edmund Vermeulen)");
+diff --git a/src/sources/BrushWindow.cpp b/src/sources/BrushWindow.cpp
+index d692133..2ae9ae9 100755
+--- a/src/sources/BrushWindow.cpp
++++ b/src/sources/BrushWindow.cpp
+@@ -154,7 +154,7 @@ while (ChildAt(0) !=NULL) ChildAt(0)->RemoveSelf();
+ 	char name[NAME_SIZE];
+ 	char tmp[255];
+ 	
+-	sprintf(name,util.dossier_app);
++	sprintf(name, "%s", util.dossier_app);
+ 	strcat(name,"/brushes/");
+ 	
+ 	//trouver nb de brushes dans le dossier
+@@ -180,7 +180,7 @@ while (ChildAt(0) !=NULL) ChildAt(0)->RemoveSelf();
+ 	
+ 	
+ 	//Faut le refaire
+-	sprintf(name,util.dossier_app);
++	sprintf(name, "%s", util.dossier_app);
+ 	strcat(name,"/brushes/");
+ 	strcat (name,tmp);
+ 
+@@ -190,7 +190,7 @@ while (ChildAt(0) !=NULL) ChildAt(0)->RemoveSelf();
+ 
+ 	tab_brush_views[i]= new OneBrushView(str, rect, util.load_bmp(name), shared,i);
+ 	
+-	sprintf(tab_brush_views[i]->name,tmp); //set name
++	sprintf(tab_brush_views[i]->name, "%s", tmp); //set name
+ 	
+ 	col++; rect.OffsetBy(ThePrefs.perso_brush_size,0); //horizontale
+ 	if (col==3) { col=0; rect.OffsetBy(-3*ThePrefs.perso_brush_size,ThePrefs.perso_brush_size); }
+@@ -252,7 +252,7 @@ char str[255];
+ 		break;
+ 		
+ 		case BRUSH_TITLE:
+-		sprintf(str, Language.get("BRUSHES"));
++		sprintf(str, "%s", Language.get("BRUSHES"));
+ 
+ 		
+ 		if (shared->brush_is_perso==true)
+diff --git a/src/sources/CreateWindow.cpp b/src/sources/CreateWindow.cpp
+index 39db5d7..e3ed2d2 100755
+--- a/src/sources/CreateWindow.cpp
++++ b/src/sources/CreateWindow.cpp
+@@ -216,7 +216,7 @@ void CreateWindow::UpdatePixSize()
+ 		
+ 		char str[255];
+ 		char st_base[255];
+-		sprintf(st_base, Language.get("WEIGHT"));
++		sprintf(st_base, "%s", Language.get("WEIGHT"));
+ 		strcat(st_base,": ");
+ 		if (sz > 32768) 	{	sz /= 1024;	sprintf(str,"%G Kb",sz); strcat(st_base,str);}
+ 		else { sprintf(str,"(%G bytes)",sz); strcat(st_base,str);}
+@@ -230,7 +230,7 @@ void CreateWindow::UpdatePixSize()
+ PaperFormat::PaperFormat(char the_name[64], int32 the_res_type, float the_res, int32 the_units, float the_x,float the_y)
+ {
+ 
+-			sprintf(name,the_name);
++			sprintf(name, "%s", the_name);
+ 			what_res_type = the_res_type;
+ 			res = the_res;
+ 			units = the_units;
+@@ -256,7 +256,7 @@ AddChild(taille);
+ 
+ char str[255]; 
+ char str2[255];
+-sprintf(str,Language.get("UNTITLED"));
++sprintf(str, "%s", Language.get("UNTITLED"));
+ sprintf(str2," %d",shared->image_amount+1); 
+ strcat(str,str2);
+ 
+diff --git a/src/sources/LayerWindow.cpp b/src/sources/LayerWindow.cpp
+index 6c051d0..5c6ebe2 100755
+--- a/src/sources/LayerWindow.cpp
++++ b/src/sources/LayerWindow.cpp
+@@ -271,7 +271,7 @@ AddChild(the_nom);
+ 
+ char str[200];
+ if (ly->layer_type == LAYER_TYPE_BITMAP) sprintf(str,"%ld x %ld pixels", int32(the_layer->img->Bounds().Width()+1), int32 ( the_layer->img->Bounds().Height()+1));
+-else sprintf(str,ly->name);
++else sprintf(str, "%s", ly->name);
+ bb_help.SetHelp(this, str);
+ 
+ 
+@@ -619,7 +619,7 @@ BAlert *alert;
+ 		case TRANSP_CHANGED:
+ 		if (shared->act_img!=NULL)
+ 		{
+-		sprintf(str,Language.get("OPACITY"));
++		sprintf(str, "%s", Language.get("OPACITY"));
+ 		sprintf(str2," %ld%%",int32(options_view->opacity->Value()));
+ 		strcat(str,str2);
+ 		options_view->opacity->SetLabel(str);
+diff --git a/src/sources/LoadSavePanels.cpp b/src/sources/LoadSavePanels.cpp
+index 1dbf04f..3df0d4b 100755
+--- a/src/sources/LoadSavePanels.cpp
++++ b/src/sources/LoadSavePanels.cpp
+@@ -203,7 +203,7 @@ id = le_id;
+ active=false;
+ previous_active=true; //pour forcer l'update la première fois...
+ ref = the_ref;
+-sprintf(the_name,n);
++sprintf(the_name, "%s", n);
+ bb_help.SetHelp(this,the_name);
+ }
+ 
+@@ -325,7 +325,7 @@ void PhotonOpenPanel::CreateThumbs()
+ 	the_entry.GetName(tmp);
+ 	the_entry.GetPath(&path);
+ 	
+-	sprintf(name,path.Path());
++	sprintf(name, "%s", path.Path());
+ 	
+ 	BBitmap *img;
+ 	DThumbnail *t;
+@@ -453,7 +453,7 @@ if (ThePrefs.show_thumbs==B_CONTROL_ON)
+ 	the_dir.GetNextEntry(&the_entry,false);
+ 	the_entry.GetName(tmp);
+ 	the_entry.GetRef(&temp_ref);
+-	sprintf(name,tmp);
++	sprintf(name, "%s", tmp);
+ //	printf("\n"); 	printf(name);
+ 	
+ 	BNode node(&the_entry);
+diff --git a/src/sources/OptionWindow.cpp b/src/sources/OptionWindow.cpp
+index 9326c2c..7c8a7cc 100755
+--- a/src/sources/OptionWindow.cpp
++++ b/src/sources/OptionWindow.cpp
+@@ -146,7 +146,7 @@ void OptionWindow::UpdateTitle()
+ char the_name[255];
+ char the_name2[255];
+ 
+-sprintf(the_name,Language.get("OPTIONS"));
++sprintf(the_name, "%s", Language.get("OPTIONS"));
+ strcat(the_name,": ");
+ switch (shared->active_tool)
+ 		{		
+@@ -254,7 +254,7 @@ int32 number;
+ 		case TRANSP_CHANGED: //value of paint_transparency changed
+ 		val_a = uint8(100-shared->paint_transparency); //because opacity
+ 		
+-				sprintf(str,Language.get("OPACITY"));
++				sprintf(str, "%s", Language.get("OPACITY"));
+ 				sprintf(str2," %.0f%%",val_a);
+ 				strcat(str,str2);
+ 				sprintf (str2," (-> %.1f%%)", shared->pressure*100);
+diff --git a/src/sources/PaperWindow.cpp b/src/sources/PaperWindow.cpp
+index d862ba1..32ba2fe 100755
+--- a/src/sources/PaperWindow.cpp
++++ b/src/sources/PaperWindow.cpp
+@@ -209,7 +209,7 @@ while (ChildAt(0) !=NULL) ChildAt(0)->RemoveSelf();
+ 	char name[NAME_SIZE];
+ 	char tmp[255];
+ 	
+-	sprintf(name,util.dossier_app);
++	sprintf(name, "%s", util.dossier_app);
+ 	strcat(name,"/papers/");
+ 	
+ 	//trouver nb de Paper dans le dossier
+@@ -236,7 +236,7 @@ while (ChildAt(0) !=NULL) ChildAt(0)->RemoveSelf();
+ 	
+ 	
+ 	//Faut le refaire
+-	sprintf(name,util.dossier_app);
++	sprintf(name, "%s", util.dossier_app);
+ 	strcat(name,"/papers/");
+ 	strcat (name,tmp);
+ 
+@@ -250,7 +250,7 @@ while (ChildAt(0) !=NULL) ChildAt(0)->RemoveSelf();
+ 	
+ 	tab_paper_views[i]->parent_scroller=tab_paper_scroll_views[i];
+ 
+-	sprintf(tab_paper_views[i]->name,tmp); //set name
++	sprintf(tab_paper_views[i]->name, "%s", tmp); //set name
+ 	
+ 
+ //B_H_SCROLL_BAR_HEIGHT
+@@ -330,7 +330,7 @@ char str[255];
+ 		break;
+ 		
+ 		case PAPER_TITLE:
+-		sprintf(str, Language.get("PAPERS"));
++		sprintf(str, "%s", Language.get("PAPERS"));
+ 		
+ 			strcat(str," – ");
+ 			strcat(str,	paper_view->tab_paper_views[shared->current_paper]->name);
+diff --git a/src/sources/PhotonImage.cpp b/src/sources/PhotonImage.cpp
+index b0fbf6d..715445a 100755
+--- a/src/sources/PhotonImage.cpp
++++ b/src/sources/PhotonImage.cpp
+@@ -5,7 +5,7 @@
+ 
+ Layer::Layer(const char *nm, BBitmap *pic, int32 le_id, int32 the_type)
+ {
+-	sprintf(name,nm);
++	sprintf(name, "%s", nm);
+ 	img = pic;
+     id = le_id;
+ 	
+@@ -66,8 +66,8 @@ PhotonImage::PhotonImage(const char *nm, int16 width, int16 height)
+ 	layer_amount=-1; //0 c'est 1
+ 	id_counter =-1;
+ 	
+-	if (nm!=NULL) sprintf(name, nm); //layer minimum donc.
+-	else sprintf(name,Language.get("UNTITLED")); 
++	if (nm!=NULL) sprintf(name, "%s", nm); //layer minimum donc.
++	else sprintf(name, "%s", Language.get("UNTITLED")); 
+ 	
+ 	
+ 	active_layer = layer_amount;
+@@ -168,7 +168,7 @@ status_t PhotonImage::LoadLayer(const char* nam_file)
+    	BFile fich;
+   	if (fich.SetTo(nam_file,B_READ_ONLY) != B_NO_ERROR)
+   		{ 
+-  			sprintf(str,Language.get("COULD_NOT_LOAD"));
++  			sprintf(str, "%s", Language.get("COULD_NOT_LOAD"));
+ 			strcat(str,nam_file);
+ 		    alert = new BAlert("",str,"Sodomy!"); 
+     		alert->Go();
+@@ -186,15 +186,15 @@ status_t PhotonImage::LoadLayer(const char* nam_file)
+ 				pix_per_line = (uint16) tmp->Bounds().Width();
+ 				pix_per_row =  (uint16) tmp->Bounds().Height();
+ 				
+-				sprintf(full_path,nam_file);
++				sprintf(full_path, "%s", nam_file);
+ 				BPath pth; pth.SetTo(nam_file);		
+-				sprintf(name,pth.Leaf());  //just the name not the path
++				sprintf(name, "%s", pth.Leaf());  //just the name not the path
+ 				}
+ 									
+ 			}
+ 			else				
+   				{ 
+-  					sprintf(str,Language.get("NOT_RECOGNIZED"));
++  					sprintf(str, "%s", Language.get("NOT_RECOGNIZED"));
+ 					strcat(str,nam_file);
+ 		    		alert = new BAlert("",str,"Fuck!"); 
+     				alert->Go();
+@@ -234,7 +234,7 @@ const char* PhotonImage::ComputeLayerName(const char **nm, int32 type)
+ 	else
+ 	{
+      	if (*nm==NULL) use_new_one = true;
+-	    else sprintf(layer_name,*nm);
++	    else sprintf(layer_name, "%s", *nm);
+ 	}
+ 	
+ 
+@@ -245,10 +245,10 @@ const char* PhotonImage::ComputeLayerName(const char **nm, int32 type)
+ 		switch(type)
+ 			{	
+ 				
+-				case LAYER_TYPE_BITMAP:	sprintf(layer_name,Language.get("LAYER")); break;		
++				case LAYER_TYPE_BITMAP:	sprintf(layer_name, "%s", Language.get("LAYER")); break;		
+ 				case LAYER_TYPE_TEXT:	sprintf(layer_name,"text"); break; //en fait ce sera le début du texte	
+ 				case LAYER_TYPE_EFFECT:	sprintf(layer_name,"effect"); break; //et ça le nom de l'effet d'ou pas besoin de traduc	
+-				case LAYER_TYPE_GUIDE:	sprintf(layer_name,Language.get("LAYER_GUIDE")); break;	
++				case LAYER_TYPE_GUIDE:	sprintf(layer_name, "%s", Language.get("LAYER_GUIDE")); break;	
+ 				default: beep(); beep(); printf("Wrong type parameter sent to ComputeLayerName"); break;				
+ 			}
+ 			
+diff --git a/src/sources/PhotonMain.cpp b/src/sources/PhotonMain.cpp
+index fd7a2a0..ecacebd 100755
+--- a/src/sources/PhotonMain.cpp
++++ b/src/sources/PhotonMain.cpp
+@@ -92,7 +92,7 @@ char nm[NAME_SIZE];
+ 	  	 
+ 	 do
+ 	 {
+-	  sprintf(nm,*argv);
++	  sprintf(nm, "%s", *argv);
+ //	  printf("\n\n**** ");  printf(*argv);
+ 	  shared->LoadNewImage(nm);	
+ 	  argv++;
+@@ -131,7 +131,7 @@ void PhotonApplication::RefsReceived(BMessage *le_message)
+ 			BPath the_path; 
+ 			char txt[NAME_SIZE];
+ 			entry.GetPath(&the_path);
+-			sprintf(txt,the_path.Path());
++			sprintf(txt, "%s", the_path.Path());
+ 			
+ 			//on vérifie si l'image est pas déjà chargée somewhere
+ 			int16 ii=-2; //si on commence à zero et que le num de la pic est zéro la boucle se termine jamais alors on fait deux tours dans le vide
+@@ -245,18 +245,18 @@ if (msg != NULL) //si msg est pas null c'est qu'on a reçu un nouvel emplacement
+ 		BPath the_path; 
+ 		entry.GetPath(&the_path);
+ 		
+-		sprintf(txt,the_path.Path());
++		sprintf(txt, "%s", the_path.Path());
+ 		strcat(txt,"/");
+ 		strcat(txt,Filename);
+ 		
+ 		//si on choisi un titre (nouveau fichier faut updater)
+-		sprintf(shared->act_img->full_path,txt);
++		sprintf(shared->act_img->full_path, "%s", txt);
+ 		mainWindow->PostMessage(new BMessage(UPDATE_TITLE)); 
+ 		}
+ 		
+ else //sinon c'est qu'on update le fichier existant
+ 		{
+-		sprintf(shared->act_img->full_path,txt);
++		sprintf(shared->act_img->full_path, "%s", txt);
+ 		}	
+ 
+ 	
+@@ -268,8 +268,8 @@ else //sinon c'est qu'on update le fichier existant
+ 		
+ 		BPath pth(txt);
+ 
+-		sprintf(shared->act_img->full_path,txt);
+-		sprintf(shared->act_img->name,pth.Leaf());
++		sprintf(shared->act_img->full_path, "%s", txt);
++		sprintf(shared->act_img->name, "%s", pth.Leaf());
+ 
+ 
+ 	//ON SAUVE	
+diff --git a/src/sources/PhotonView.cpp b/src/sources/PhotonView.cpp
+index 9408292..beebb83 100755
+--- a/src/sources/PhotonView.cpp
++++ b/src/sources/PhotonView.cpp
+@@ -798,7 +798,7 @@ void  PicView::CropSelected()
+ 
+ 		
+ 		char str[NAME_SIZE];
+-		sprintf(str,shared->act_img->name);
++		sprintf(str, "%s", shared->act_img->name);
+ 		strcat(str," (");
+ 		strcat(str,Language.get("CROPPED"));
+ 		strcat(str,")");
+diff --git a/src/sources/PhotonWindow.cpp b/src/sources/PhotonWindow.cpp
+index cd1a908..4f97e6e 100755
+--- a/src/sources/PhotonWindow.cpp
++++ b/src/sources/PhotonWindow.cpp
+@@ -1121,7 +1121,7 @@ void PhotonWindow::UpdateTitle()
+ 		char str[4096]; //il en faut assez car au chargement de plusieurs pics des fois ça merde...
+ 		char str2[4096]; //et pis bon c'est que 4 k...
+ 
+-		sprintf(str,util.version_txt);
++		sprintf(str, "%s", util.version_txt);
+ 
+ 		if (ThePrefs.no_pictures_left==OFF)
+ 			{
+diff --git a/src/sources/PrefData.cpp b/src/sources/PrefData.cpp
+index 750869d..b9ccec6 100755
+--- a/src/sources/PrefData.cpp
++++ b/src/sources/PrefData.cpp
+@@ -223,7 +223,7 @@ void PrefData::Load()
+ 	const char *ptr = (char*) malloc (256);
+ 	if (my_prefs->FindString("language", &ptr)!=B_OK) 
+ 			 printf("\Error... language not found. Using English.");
+-	else sprintf(lang_name,ptr);
++	else sprintf(lang_name, "%s", ptr);
+ 	
+ 	//si je fais ça ça plante.... bon tant pis pour 256 bytes..
+ 	//free(ptr); 
+diff --git a/src/sources/PrefWindow.cpp b/src/sources/PrefWindow.cpp
+index 0b22b80..51582a3 100755
+--- a/src/sources/PrefWindow.cpp
++++ b/src/sources/PrefWindow.cpp
+@@ -46,7 +46,7 @@ void LangView::AddLanguages()
+ 	char name[NAME_SIZE];
+ 	char tmp[255];
+ 	
+-	sprintf(name,util.dossier_app);
++	sprintf(name, "%s", util.dossier_app);
+ 	strcat(name,"/languages/");
+ 	
+ 	//trouver nb de filez dans le dossier
+@@ -218,7 +218,7 @@ alert->Go(NULL);
+ 
+ 	//we need a cast...
+ 	BStringItem *ptr =	(BStringItem*)(ls->ItemAt(ls->CurrentSelection()));
+-	if (ptr!=NULL)	sprintf(ThePrefs.lang_name, ptr->Text());
++	if (ptr!=NULL)	sprintf(ThePrefs.lang_name, "%s", ptr->Text());
+ 	else beep();
+ 	
+ 	//----------------------------------------------------------------
+diff --git a/src/sources/SaveAsPanel.cpp b/src/sources/SaveAsPanel.cpp
+index e9db246..b3c1d1e 100755
+--- a/src/sources/SaveAsPanel.cpp
++++ b/src/sources/SaveAsPanel.cpp
+@@ -157,7 +157,7 @@ char str[512];
+ 				
+ 				ProgressiveBitmapStream inStream( toBeSaved  ); // init with contents of bitmap 
+       					
+-				sprintf(str, Language.get("SAVING"));
++				sprintf(str, "%s", Language.get("SAVING"));
+ 				strcat(str," ");
+ 				strcat(str,message->FindString("name"));
+ 				inStream.DisplayProgressBar(str);
+@@ -171,7 +171,7 @@ char str[512];
+ 					entry.SetTo(&ref,true);
+ 					entry.GetPath(&the_path);
+ 		
+-					sprintf(shared->act_img->full_path,the_path.Path());
++					sprintf(shared->act_img->full_path, "%s", the_path.Path());
+ 					strcat(shared->act_img->full_path,"/");
+ 					strcat(shared->act_img->full_path,message->FindString("name"));
+ 	
+diff --git a/src/sources/TextMessage.cc b/src/sources/TextMessage.cc
+index e3ba08d..5c3c261 100755
+--- a/src/sources/TextMessage.cc
++++ b/src/sources/TextMessage.cc
+@@ -143,7 +143,7 @@ TextMessage::ReadFromTextFile(const char* thePath, BMessage* anotherMsg)
+ 		
+ 			//ADDED BY SLEMA TO REMOVE LEADING SPACE....
+ 			char *a;  a= (char*) malloc(2048);
+-			sprintf(a,contents.c_str());  a++;
++			sprintf(a, "%s", contents.c_str());  a++;
+ 			//ADDED BY SLEMA TO REMOVE LEADING SPACE....
+ 		
+ 			whereTo->AddString(varName.c_str(), a); //contents.c_str()
+diff --git a/src/sources/ToolWindow.cpp b/src/sources/ToolWindow.cpp
+index 31c0780..7d3306a 100755
+--- a/src/sources/ToolWindow.cpp
++++ b/src/sources/ToolWindow.cpp
+@@ -16,7 +16,7 @@ AddChild(fond);
+ #define BUTTON_Y 23 //eh, oui.. maintenant c'est fait, c'est fait...
+ 
+ 			//DOSSIER DE BASE DANS NAME (utilisé par create button)
+-			sprintf(name,util.dossier_app);
++			sprintf(name, "%s", util.dossier_app);
+ 			strcat(name,"/data/");
+ 
+ 			BRect rect;			
+diff --git a/src/sources/Utils.cpp b/src/sources/Utils.cpp
+index 43fc728..5704f4d 100755
+--- a/src/sources/Utils.cpp
++++ b/src/sources/Utils.cpp
+@@ -182,7 +182,7 @@ char str[8192];
+ if (show_progress_load==ON)
+ {			
+ 
+-				sprintf(str, Language.get("LOADING"));
++				sprintf(str, "%s", Language.get("LOADING"));
+ 				strcat(str," ");
+ 				strcat(str,filename);
+ 				stream.DisplayProgressBar(str);
+@@ -264,7 +264,7 @@ void Utils::AppDir() //met dossier apllication dans dossier_app ET LA VERSION AU
+   BEntry file_entry;
+   tmp_entry.GetParent(&file_entry); //on revient en arriere car il y a le nom de l'exec!
+   file_entry.GetPath(&path); 
+-  sprintf(dossier_app,path.Path()); //recupere le nom en string pour pouvoir le modifier après
++  sprintf(dossier_app, "%s", path.Path()); //recupere le nom en string pour pouvoir le modifier après
+  
+   file.SetTo(&info.ref, B_READ_WRITE); 
+   afi.SetTo(&file);
+@@ -272,9 +272,9 @@ void Utils::AppDir() //met dossier apllication dans dossier_app ET LA VERSION AU
+   afi.GetVersionInfo(&v_info, B_APP_VERSION_KIND);
+   
+   char tmp[255];
+-  sprintf(version_txt,v_info.short_info);
++  sprintf(version_txt, "%s", v_info.short_info);
+   sprintf(tmp,"V%ld.%ld%ld",v_info.major,v_info.middle,v_info.minor);
+-  sprintf(version_only_txt,tmp);
++  sprintf(version_only_txt, "%s", tmp);
+   switch(v_info.variety)
+   		{
+   		case 1: strcat(tmp," ALPHA"); break;
+@@ -476,7 +476,7 @@ BBitmap* Utils::load_bmp(const char* le_nom)
+   	BFile fich;
+   	if (fich.SetTo(le_nom,B_READ_ONLY)!=B_NO_ERROR)
+   		{ 
+-  			sprintf(str,Language.get("COULD_NOT_LOAD"));
++  			sprintf(str, "%s", Language.get("COULD_NOT_LOAD"));
+   			strcat(str,"\n");
+ 			strcat(str,le_nom);
+ 		    alert = new BAlert("",str,"oops..."); 
+diff --git a/src/sources/share.cpp b/src/sources/share.cpp
+index 88c3346..df1912c 100755
+--- a/src/sources/share.cpp
++++ b/src/sources/share.cpp
+@@ -300,7 +300,7 @@ void share::loadBrush(int16 numbrush) //load la brush num_x
+ 	char name[NAME_SIZE];
+ 	char tmp[255];
+ 	
+-	sprintf(name,util.dossier_app);
++	sprintf(name, "%s", util.dossier_app);
+ 	strcat(name,"/brushes/");
+ 	
+ 	//trouver nb de brushes dans le dossier
+@@ -325,7 +325,7 @@ void share::loadBrush(int16 numbrush) //load la brush num_x
+ 	BBitmap *temp_32;
+     if ( (temp_32 = util.load_bmp(name)) != NULL) 
+     { UseAsBrush(temp_32);
+- 	  sprintf(nom_de_brush_perso,tmp);
++ 	  sprintf(nom_de_brush_perso, "%s", tmp);
+     }  //loade la pic en 32 //convertit en 8 bits... 
+     
+    	brush_is_perso=true;
+@@ -339,7 +339,7 @@ void share::loadBrush(int16 numbrush) //load la brush num_x
+ 	char name[NAME_SIZE];
+ 	char tmp[255];
+ 	
+-	sprintf(name,util.dossier_app);
++	sprintf(name, "%s", util.dossier_app);
+ 	strcat(name,"/papers/");
+ 	
+ 	//trouver nb de brushes dans le dossier
+@@ -364,7 +364,7 @@ void share::loadBrush(int16 numbrush) //load la brush num_x
+ 	BBitmap *temp_32;
+     if ( (temp_32 = util.load_bmp(name)) !=NULL) 
+     { UseAsPaper(temp_32);
+- 	  sprintf(nom_paper,tmp);
++ 	  sprintf(nom_paper, "%s", tmp);
+     }  //loade la pic en 32 //convertit en 8 bits... 
+ 	    
+ }

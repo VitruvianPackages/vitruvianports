@@ -1,0 +1,80 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Photon
+Upstream-Contact: Santiago Lema <santiago.lema@cryogen.ch>
+Source: https://github.com/HaikuArchives/Photon
+
+Files: *
+Copyright: 1999-2001 the Photon authors
+           2017 miqlas
+License: BSD-3-Clause
+
+Files: src/sources/DThumbnail.h src/sources/DThumbnail.cpp
+Copyright: 1997-1998 Thorsten Seitz
+License: Thorsten-Seitz-DThumbnail
+ The class may be freely used in your programs, as long as proper
+ credit is given.
+
+Files: src/sources/BubbleHelper.h src/sources/BubbleHelper.cpp
+Copyright: 1998 Marco Nelissen <marcone@xs4all.nl>
+License: BubbleHelper-non-commercial
+ This class is freely usable in non-commercial applications, as long
+ as proper credit is given.
+
+Files: src/sources/ImageManip.h src/sources/BitmapAccessor.h
+           src/sources/BitmapAccessor.cpp src/sources/BBitmapAccessor.h
+           src/sources/BBitmapAccessor.cpp src/sources/PBitmapModif.h
+           src/sources/PBitmapModif.cpp
+Copyright: 1998 Edmund Vermeulen <edmundv@xs4all.nl>
+License: public-domain
+ Written by Edmund Vermeulen, public domain.
+
+Files: src/sources/TextMessage.hh src/sources/TextMessage.cc
+Copyright: 1999 Bjorn Tornqvist <bjorn@littlebig.rsn.hk-r.se>
+License: TextMessage-1.0public
+ Version 1.0public; the file carries no further licence statement and
+ upstream shipped it as public.
+
+Files: src/sources/GIMPsupport.cpp src/sources/gimp/*
+Copyright: 1999 Human Touch, Inc.
+License: GPL-2+
+ This program is free software; you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation; either version 2 of the License, or
+ (at your option) any later version.
+ .
+ These files are the stand-alone GIMP filter test program and are not
+ compiled into this package's binary.
+
+Files: debian/*
+Copyright: 2026, Dario Casalinuovo
+License: BSD-3-Clause
+
+License: BSD-3-Clause
+ Redistribution and use in source and binary forms, with or without
+ modification, are permitted provided that the following conditions
+ are met:
+ .
+ * Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+ .
+ * Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in
+   the documentation and/or other materials provided with the
+   distribution.
+ .
+ * Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived
+   from this software without specific prior written permission.
+ .
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+ FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+ COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+ INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+ STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+ OF THE POSSIBILITY OF SUCH DAMAGE.

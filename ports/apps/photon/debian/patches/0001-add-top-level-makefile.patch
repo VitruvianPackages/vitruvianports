@@ -1,0 +1,134 @@
+Description: add a top-level Makefile-Engine project file
+ The tree ships no makefile at all: the build is described by a
+ Metrowerks/BeOS IDE project (src/Photon-x86.proj), by the object list
+ it produced (src/*.d) and by a prebuilt binary. This project file
+ restates that list for the Makefile-Engine from the source root next
+ to debian/, with the three shipped .rsrc files merged into the binary
+ and the two prebuilt 32-bit libraries left out of LIBS (their entry
+ points are stubbed by ImageManipStub.cpp, DThumbnail is built from
+ source). GIMPsupport.cpp and gimp/ are left out: they are the
+ stand-alone GIMP filter test program, whose own main() and
+ PhotonWindow implementation collide with the application, and upstream
+ has the GIMP menu disabled in PhotonWindow.cpp anyway. DEFINES makes
+ ImageManip.h and the accessor headers skip their __declspec
+ decorations, which GCC on ELF does not accept. tracker is listed for
+ BFilePanel, which on V\OS is part of the Tracker kit rather than of
+ libbe.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: upstream
+Last-Update: 2026-12-02
+diff --git a/Makefile b/Makefile
+new file mode 100644
+index 0000000..449b936
+--- /dev/null
++++ b/Makefile
+@@ -0,0 +1,108 @@
++## V\OS packaging build entry for Photon.
++##
++## Upstream ships no makefile at all: the tree carries a Metrowerks/BeOS
++## IDE project (src/Photon-x86.proj), the object list it built (src/*.d)
++## and the prebuilt binary. This file restates that project for the
++## Makefile-Engine, from the source tree root next to debian/.
++##
++## Not built: src/sources/GIMPsupport.cpp is the stand-alone TestGIMP
++## program (its own main() and its own PhotonWindow implementation) and
++## src/sources/gimp/ is the separate filter test project, which needs
++## headers this tree does not ship. The GIMP filter menu is disabled
++## upstream as well (see the commented-out block in PhotonWindow.cpp).
++## DThumbnail.cpp and ImageManipStub.cpp are built because the prebuilt
++## lib/libThumbnail.so and lib/libimagemanip.so are 32-bit legacy
++## binaries that cannot be linked here.
++##
++## Copyright 2026, Dario Casalinuovo. All rights reserved.
++
++# The name of the binary.
++NAME = Photon
++
++# The type of binary, must be one of APP, SHARED, STATIC or DRIVER.
++TYPE = APP
++
++# The MIME signature the application reports (src/PhotonMain.cpp and the
++# BEOS:APP_SIG resource in src/resources/photon-x86.rsrc).
++APP_MIME_SIG = application/x-vnd.beunited-photon
++
++# The source files to use.
++SRCS = \
++	src/sources/AboutWindow.cpp \
++	src/sources/BBitmapAccessor.cpp \
++	src/sources/BitmapAccessor.cpp \
++	src/sources/BrushWindow.cpp \
++	src/sources/BubbleHelper.cpp \
++	src/sources/ColWindow.cpp \
++	src/sources/CreateWindow.cpp \
++	src/sources/CurveWindow.cpp \
++	src/sources/DThumbnail.cpp \
++	src/sources/ImageManipStub.cpp \
++	src/sources/InfoWindow.cpp \
++	src/sources/LanguageClass.cpp \
++	src/sources/LayerWindow.cpp \
++	src/sources/LimitLevelsWindow.cpp \
++	src/sources/LoadSavePanels.cpp \
++	src/sources/NavigationWindow.cpp \
++	src/sources/OptionWindow.cpp \
++	src/sources/PBitmapModif.cpp \
++	src/sources/PaperWindow.cpp \
++	src/sources/PhotonImage.cpp \
++	src/sources/PhotonMain.cpp \
++	src/sources/PhotonView.cpp \
++	src/sources/PhotonWindow.cpp \
++	src/sources/PrefData.cpp \
++	src/sources/PrefWindow.cpp \
++	src/sources/ProgressWin.cpp \
++	src/sources/RangeWindow.cpp \
++	src/sources/SaveAsPanel.cpp \
++	src/sources/TextMessage.cc \
++	src/sources/ToolWindow.cpp \
++	src/sources/Utils.cpp \
++	src/sources/share.cpp
++
++# The resource definition files to use (none; the tree ships .rsrc only).
++RDEFS =
++
++# The resource files to merge into the binary with xres.
++RSRCS = \
++	src/resources/icons.rsrc \
++	src/resources/icons_down.rsrc \
++	src/resources/photon-x86.rsrc
++
++# Libraries to link against: Interface/Application/Storage through libbe,
++# BFilePanel through libtracker (the file panel lives in the Tracker kit
++# on V\OS, not in libbe), the TranslatorRoster and BTranslationUtils
++# through libtranslation, the C++ runtime through STDCPPLIBS. libroot and
++# libm come from the buildsystem's LINK_LIBS. libimagemanip.so and
++# libThumbnail.so are not linked: see ImageManipStub.cpp and
++# DThumbnail.cpp.
++LIBS = be tracker translation $(STDCPPLIBS)
++
++LIBPATHS =
++
++SYSTEM_INCLUDE_PATHS =
++
++LOCAL_INCLUDE_PATHS =
++
++OPTIMIZE :=
++
++WARNINGS :=
++
++DEBUGGER :=
++
++# ImageManip.h and the accessor headers decorate their declarations with
++# __declspec(dllexport/dllimport), which GCC on ELF does not accept; an
++# empty definition makes the header's #ifndef skip them.
++DEFINES = _IMPEXP_IMAGEMANIP=
++
++COMPILER_FLAGS :=
++
++LINKER_FLAGS :=
++
++APP_VERSION :=
++
++## Include the Makefile-Engine
++DEVEL_DIRECTORY := \
++	$(shell findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY)
++include $(DEVEL_DIRECTORY)/etc/makefile-engine

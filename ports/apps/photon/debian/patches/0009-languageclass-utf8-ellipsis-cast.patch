@@ -1,0 +1,25 @@
+Description: LanguageClass: do not cast the ellipsis pointer to char
+ (char) B_UTF8_ELLIPSIS casts a const char* to char, which GCC rejects
+ on 64-bit and which never produced the intended byte anyway. Take the
+ first byte of the three-byte sequence instead; the two-byte \e slot
+ cannot hold the whole ellipsis and no shipped language file uses it.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: upstream
+Last-Update: 2026-12-02
+diff --git a/src/sources/LanguageClass.cpp b/src/sources/LanguageClass.cpp
+index efa83a5..3ed5a65 100755
+--- a/src/sources/LanguageClass.cpp
++++ b/src/sources/LanguageClass.cpp
+@@ -338,7 +338,10 @@ bool LanguageClass::load(){
+ 							++lI;
+ 							lValue[lI] = '\t';
+ 						} else if(*(lK1+lI+1) == '\\' && *(lK1+lI+2) == 'e'){
+-							lValue[lI] = (char) B_UTF8_ELLIPSIS;
++							// B_UTF8_ELLIPSIS is a three-byte string and this
++							// two-byte slot can only take its first byte;
++							// no shipped language file uses \e.
++							lValue[lI] = B_UTF8_ELLIPSIS[0];
+ 							++lI;
+ 							lValue[lI] = ' ';
+ 						} else 

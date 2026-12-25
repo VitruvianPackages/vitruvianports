@@ -1,0 +1,38 @@
+Description: PhotonWindow: Clipboard include and a scoped swap case
+ be_clipboard comes from Clipboard.h, which PhotonWindow.cpp reached
+ only through a transitive include that no longer reaches it. The
+ "swap foreground and background" case declares rgb_color temp at switch
+ scope, so every later case label jumps over an initialisation; brace
+ the case body.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: upstream
+Last-Update: 2026-12-02
+diff --git a/src/sources/PhotonWindow.cpp b/src/sources/PhotonWindow.cpp
+index 2f316a9..cd1a908 100755
+--- a/src/sources/PhotonWindow.cpp
++++ b/src/sources/PhotonWindow.cpp
+@@ -1,5 +1,9 @@
+ #include "PhotonWindow.h"
+ 
++// be_clipboard comes from Clipboard.h; the legacy build got it through a
++// transitive include that no longer reaches this file.
++#include <Clipboard.h>
++
+ #define PAINT_MARGIN 0 //de chaque coté
+ 
+ #define  MENU_HSV 'mhsv'
+@@ -1363,10 +1367,12 @@ bool tool_has_changed=false;
+ 				case '0':	tr->AddInt32("value",100); PostMessage(tr); break;
+ 				
+ 				//ECHANGE BACK AND FOREGROUND
+-				case 'x': 	rgb_color temp=shared->fore_color;
++				case 'x': {
++							rgb_color temp=shared->fore_color;
+ 							shared->fore_color = shared->back_color;
+ 							shared->back_color = temp;
+ 							util.toolWin->PostMessage(new BMessage(COL_SELECTED));
++				}
+ 				break;
+ 				 		   
+ 				//COULEURS PAR Défaut (black+white)
