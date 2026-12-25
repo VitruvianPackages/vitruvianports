@@ -1,0 +1,4 @@
+0001-missing-kit-includes.patch
+0002-const-startup-text.patch
+0003-makefile-engine-include-path.patch
+0004-link-cxx-runtime.patch

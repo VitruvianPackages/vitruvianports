@@ -1,0 +1,58 @@
+Description: take the startup text as const char *
+ main() passes either argv or the empty literal; the ternary yields
+ const char *, which does not convert to the char * parameters of the
+ App and AppWindow constructors. Both take const char * now.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/SpeakIt
+Last-Update: 2026-12-02
+
+diff -ruN speakit-A/source/App.cpp speakit-B/source/App.cpp
+--- a/source/App.cpp	2026-12-02 15:29:26.307399501 +0000
++++ b/source/App.cpp	2026-12-02 15:27:58.002405411 +0000
+@@ -27,7 +27,7 @@
+ 		
+ /////////////////////////////////////////////////////////////////
+ 
+-App::App(char *STARTUP_TEXT,bool HIDE)
++App::App(const char *STARTUP_TEXT,bool HIDE)
+ 		  : BApplication("application/x-vnd.Hailstone-SpeakIt")
+ {
+ 
+diff -ruN speakit-A/source/App.h speakit-B/source/App.h
+--- a/source/App.h	2026-12-02 15:29:26.307399501 +0000
++++ b/source/App.h	2026-12-02 15:27:58.570356245 +0000
+@@ -24,7 +24,7 @@
+ 		bool				SaveConfigurationFile(char *filename);
+ 	
+ 	public:
+-		App(char *STARTUP_TEXT,bool HIDE);
++		App(const char *STARTUP_TEXT,bool HIDE);
+ 		
+ 
+ };
+diff -ruN speakit-A/source/AppWindow.cpp speakit-B/source/AppWindow.cpp
+--- a/source/AppWindow.cpp	2026-12-02 15:29:26.307399501 +0000
++++ b/source/AppWindow.cpp	2026-12-02 15:28:01.022144530 +0000
+@@ -26,7 +26,7 @@
+ extern SettingsClass		settings;
+ 
+ 
+-AppWindow::AppWindow(char *StartText,bool Hide,BRect Frame)
++AppWindow::AppWindow(const char *StartText,bool Hide,BRect Frame)
+ 			: BWindow(Frame, "SpeakIt", B_DOCUMENT_WINDOW, B_NOT_ZOOMABLE,B_CURRENT_WORKSPACE)
+ {			
+ 
+diff -ruN speakit-A/source/AppWindow.h speakit-B/source/AppWindow.h
+--- a/source/AppWindow.h	2026-12-02 15:29:26.307399501 +0000
++++ b/source/AppWindow.h	2026-12-02 15:27:29.528945305 +0000
+@@ -38,7 +38,7 @@
+ 		
+ 
+ 	public:
+-			AppWindow(char *StartText,bool Hide,BRect Frame);
++			AppWindow(const char *StartText,bool Hide,BRect Frame);
+ };
+ 
+ #endif
+\ No newline at end of file

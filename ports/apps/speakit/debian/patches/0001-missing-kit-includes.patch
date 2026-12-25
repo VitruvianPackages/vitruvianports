@@ -1,0 +1,68 @@
+Description: include the kit headers each source uses directly
+ The sources leaned on transitive includes for BColorControl, BSlider,
+ BCheckBox, BTextControl, BTextView, app_info and be_clipboard. The
+ V\OS kit headers do not chain those in, so every use gets its own
+ include.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/SpeakIt
+Last-Update: 2026-12-02
+
+diff -ruN speakit-orig/source/App.cpp speakit-A/source/App.cpp
+--- a/source/App.cpp	2026-12-02 15:08:00.073452679 +0000
++++ b/source/App.cpp	2026-12-02 15:29:26.307399501 +0000
+@@ -6,6 +6,7 @@
+ #include <Alert.h>			//For AboutBox
+ #include <Application.h>
+ #include <Path.h>
++#include <Roster.h>		//app_info
+ 
+ #include <stdio.h>
+ #include <string.h>
+diff -ruN speakit-orig/source/AppWindow.cpp speakit-A/source/AppWindow.cpp
+--- a/source/AppWindow.cpp	2026-12-02 15:08:00.077452591 +0000
++++ b/source/AppWindow.cpp	2026-12-02 15:29:26.307399501 +0000
+@@ -5,6 +5,7 @@
+ #include <MenuBar.h>
+ #include <MenuItem.h>
+ #include <Button.h>
++#include <Clipboard.h>
+ #include <ScrollView.h>
+ #include <TextView.h>
+ 
+diff -ruN speakit-orig/source/AppWindow.h speakit-A/source/AppWindow.h
+--- a/source/AppWindow.h	2026-12-02 15:08:00.077452591 +0000
++++ b/source/AppWindow.h	2026-12-02 15:29:26.307399501 +0000
+@@ -6,6 +6,7 @@
+ 
+ #include "SettingsClass.h"
+ #include <Window.h>
++#include <TextView.h>
+ #include "SetWindow.h"
+ 
+ //#define NUMBER_OF_CHAR			100
+diff -ruN speakit-orig/source/ColorWindow.h speakit-A/source/ColorWindow.h
+--- a/source/ColorWindow.h	2026-12-02 15:08:00.077452591 +0000
++++ b/source/ColorWindow.h	2026-12-02 15:27:27.369143991 +0000
+@@ -5,6 +5,7 @@
+ #define COLORWINDOW_H
+ 
+ #include <Window.h>
++#include <ColorControl.h>
+ 
+ class ColorWindow : public BWindow
+ {
+diff -ruN speakit-orig/source/SetWindow.h speakit-A/source/SetWindow.h
+--- a/source/SetWindow.h	2026-12-02 15:08:00.077452591 +0000
++++ b/source/SetWindow.h	2026-12-02 15:27:28.009085009 +0000
+@@ -5,6 +5,10 @@
+ #define SETWINDOW_H
+ 
+ #include <Window.h>
++#include <CheckBox.h>
++#include <Slider.h>
++#include <TextControl.h>
++#include <TextView.h>
+ #include "SettingsClass.h"
+ 
+ class SetWindow : public BWindow

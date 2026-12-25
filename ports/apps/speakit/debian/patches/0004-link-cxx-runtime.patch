@@ -1,0 +1,22 @@
+Description: link the C++ runtime the objects need
+ Debian's ld does not pull libstdc++ in through libbe/libroot, so the
+ link dies on operator delete ("DSO missing from command line"). Add
+ the makefile-engine's $(STDCPPLIBS), the way other Makefile-Engine
+ apps list it.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/SpeakIt
+Last-Update: 2026-12-02
+
+diff -ruN speakit-patched/source/makefile speakit-D/source/makefile
+--- a/source/makefile	2026-12-02 15:28:01.798077766 +0000
++++ b/source/makefile	2026-12-02 16:18:01.052020775 +0000
+@@ -43,7 +43,7 @@
+ #	name: my_library.so or my_lib.a
+ #	libroot.so never needs to be specified here, although libbe.so does
+ # LIBS= be tracker stdc++.r4 textencoding media
+-LIBS= be game
++LIBS= be game $(STDCPPLIBS)
+ 		
+ 
+ #	specify the paths to directories where additional

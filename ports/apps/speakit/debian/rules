@@ -1,0 +1,8 @@
+#!/usr/bin/make -f
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine --sourcedirectory=source
+
+override_dh_auto_install:
+	dh_auto_install --
+	# SpeakIt reads its word sounds from a words/ folder next to the binary.
+	install -d debian/speakit/system/apps/words

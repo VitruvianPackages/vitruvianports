@@ -1,0 +1,20 @@
+Description: include the makefile-engine from the V\OS path
+ The legacy absolute /boot/develop/etc/makefile-engine does not exist
+ in the build root; dh-vos installs the engine at /etc/makefile-engine
+ and steers the build with DEVEL_DIRECTORY=/. Include
+ $(DEVEL_DIRECTORY)/etc/makefile-engine, which degrades to the same
+ path when the variable is unset.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/SpeakIt
+Last-Update: 2026-12-02
+
+diff -ruN speakit-B/source/makefile speakit-patched/source/makefile
+--- a/source/makefile	2026-12-02 15:29:26.307399501 +0000
++++ b/source/makefile	2026-12-02 15:28:01.798077766 +0000
+@@ -86,4 +86,4 @@
+ DEBUGGER = FALSE
+ 
+ ## include the makefile-engine
+-include /boot/develop/etc/makefile-engine
++include $(DEVEL_DIRECTORY)/etc/makefile-engine

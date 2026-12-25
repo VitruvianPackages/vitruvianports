@@ -1,0 +1,17 @@
+Source: speakit
+Section: sound
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/SpeakIt
+
+Package: speakit
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: speak typed text with a folder of pre-recorded word sounds
+ SpeakIt plays a sound file for every word of the typed sentence, taken
+ from a words/ folder next to the binary. Numbers are spelled out digit
+ by digit. The pre-recorded word sound samples are not part of the
+ upstream repository and are not shipped here.
