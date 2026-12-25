@@ -1,0 +1,11 @@
+#!/usr/bin/make -f
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine
+
+override_dh_auto_install:
+	# input_server add-on, dictionary data; upstream installs no app binary
+	install -m 0755 -D obj/BeCJK \
+		$(CURDIR)/debian/becjk/system/add-ons/input_server/methods/BeCJK
+	install -d $(CURDIR)/debian/becjk/system/data/BeCJK/dicts
+	install -m 0644 data/dicts/*_* \
+		$(CURDIR)/debian/becjk/system/data/BeCJK/dicts/

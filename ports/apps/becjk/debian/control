@@ -1,0 +1,17 @@
+Source: becjk
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/BeCJK
+
+Package: becjk
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: CJK input method for the V\OS input server
+ BeCJK is an input method for Chinese, Japanese and Korean, written for
+ legacy BeOS and ported to Haiku. It ships as an input-server add-on
+ together with its BeSavager widget toolkit sources and the dictionary
+ data the add-on loads from the system data directory.

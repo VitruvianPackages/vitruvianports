@@ -1,0 +1,107 @@
+Description: build BeCJK through the V\OS makefile-engine
+ Upstream ships no makefile: SConstruct drives scons for besavager, the
+ input_server add-on and the dictionaries. The vos_makefile_engine
+ debhelper class needs a Generic Makefile carrying the makefile-engine
+ include, so this one names the same sources scons globs and lets the
+ engine compile and link them. BeSavager objects go in their own
+ subdirectory because src/ and besavager/ both contain Locale.cpp and
+ Settings.cpp, which the engine's flat object directory would collide on;
+ they are linked into the add-on, the same set scons also builds as a
+ static archive next to the shared one.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/BeCJK
+Last-Update: 2026-12-04
+
+diff --git a/Makefile b/Makefile
+new file mode 100644
+index 0000000..6cf40bf
+--- /dev/null
++++ b/Makefile
+@@ -0,0 +1,86 @@
++## Haiku Generic Makefile v2.6 ##
++#
++# BeCJK ships no makefile of its own: upstream builds the three pieces
++# with scons (SConstruct). This Generic Makefile drives the makefile-engine
++# that the vos_makefile_engine debhelper class runs, over the same sources
++# scons compiles.
++
++# The name of the binary (the input_server add-on).
++NAME = BeCJK
++
++# The type of binary: the input_server loads it as a shared object.
++TYPE = SHARED
++
++# No catkeys upstream, so no MIME signature to collect catalogs for.
++APP_MIME_SIG =
++
++# Source files of the add-on (upstream: src/SConscript globs *.cpp).
++SRCS = \
++	src/About.cpp \
++	src/ChinputSymbol.cpp \
++	src/GeneralInputModule.cpp \
++	src/Icons.cpp \
++	src/InputAddOn.cpp \
++	src/InputModule.cpp \
++	src/InputPanel.cpp \
++	src/InputPopupWindow.cpp \
++	src/InputSelector.cpp \
++	src/LoadingModules.cpp \
++	src/Locale.cpp \
++	src/Settings.cpp
++
++# No resource definition files: the icons are XPM sources compiled in.
++RDEFS =
++
++RSRCS =
++
++# libbe, plus the C++ runtime the engine names through $(STDCPPLIBS).
++LIBS = be $(STDCPPLIBS)
++
++LIBPATHS =
++
++SYSTEM_INCLUDE_PATHS =
++
++LOCAL_INCLUDE_PATHS =
++
++OPTIMIZE := FULL
++
++LOCALES =
++
++DEFINES =
++
++WARNINGS =
++
++SYMBOLS :=
++
++DEBUGGER :=
++
++# besavager headers are included as <besavager/XPM.h>.
++COMPILER_FLAGS = -I.
++
++LINKER_FLAGS =
++
++APP_VERSION :=
++
++DRIVER_PATH =
++
++# ?= keeps a DEVEL_DIRECTORY from the command line (dh-vos passes /) from
++# evaluating $(shell findpaths), which does not exist in the build root.
++DEVEL_DIRECTORY ?= \
++	$(shell findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY)
++include $(DEVEL_DIRECTORY)/etc/makefile-engine
++
++# BeSavager is compiled into its own object subdirectory: src/ and
++# besavager/ both contain Locale.cpp and Settings.cpp, and the engine's
++# object directory is flat. The objects are linked into the add-on, the
++# same set scons builds as a static archive next to the shared one.
++SAVAGER_SRCS := $(wildcard besavager/*.cpp)
++SAVAGER_OBJS := $(addprefix $(OBJ_DIR)/savager/, \
++	$(addsuffix .o,$(basename $(notdir $(SAVAGER_SRCS)))))
++OBJS += $(SAVAGER_OBJS)
++
++$(TARGET): $(SAVAGER_OBJS)
++
++$(OBJ_DIR)/savager/%.o: besavager/%.cpp
++	@mkdir -p $(dir $@)
++	$(C++) -c $< $(INCLUDES) $(CFLAGS) -o "$@"
