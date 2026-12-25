@@ -1,0 +1,16 @@
+Source: betex
+Section: editors
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/BeTeX
+
+Package: betex
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: TeX/LaTeX editor with project view and preview
+ BeTeX is a TeX and LaTeX editor for Haiku-style desktops. It opens,
+ edits, compiles and previews LaTeX documents from a single window,
+ with a project view, line search, colour helpers and preferences.

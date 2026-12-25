@@ -1,0 +1,5 @@
+betex (0.0+git20251225-1) unstable; urgency=medium
+
+  * Initial package, pinned to upstream bc66500a72a5fb684c28050fcf6ddbfd1b9185f3.
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Sun, 29 Nov 2026 00:59:28 +0000
