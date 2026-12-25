@@ -1,0 +1,14 @@
+#!/usr/bin/make -f
+# Upstream builds with meson + ninja (HaikuPorts recipe runs
+# `meson build && ninja -C build`); there is no Makefile-Engine makefile
+# here, so the vos_makefile_engine buildsystem does not apply.
+%:
+	dh $@ --with vos --buildsystem=meson
+
+override_dh_auto_install:
+	# The meson targets carry no install rules; V\OS applications live
+	# in /system/apps (dh_vosmenu then links it into the Deskbar menu).
+	install -m 0755 -D obj-*/powder debian/thepowdertoy/system/apps/Powder
+
+override_dh_auto_test:
+	# upstream ships no test suite

@@ -1,0 +1,20 @@
+Source: thepowdertoy
+Section: games
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, meson, ninja-build, pkgconf,
+ python3, libbz2-dev, libcurl4-openssl-dev, libfftw3-dev, libjsoncpp-dev,
+ libluajit-5.1-dev, libpng-dev, libsdl2-dev, zlib1g-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: http://powdertoy.co.uk/
+
+Package: thepowdertoy
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: A free physics sandbox game
+ The Powder Toy is a free physics sandbox game, which simulates air pressure
+ and velocity, heat, gravity and a countless number of interactions between
+ different substances! The game provides you with various building materials,
+ liquids, gases and electronic components which can be used to construct
+ complex machines, guns, bombs, realistic terrains and almost anything else.

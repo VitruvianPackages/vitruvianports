@@ -1,0 +1,20 @@
+Description: include <cstdint> for the fixed-width integer typedefs
+ v97.0.352 uses uint32_t and uint8_t in FontReader.cpp without including
+ <cstdint>; the typedefs only arrived transitively through other headers,
+ which newer GCC no longer provides. Upstream master already carries the
+ include.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: https://github.com/simtr/The-Powder-Toy
+Origin: upstream
+Last-Update: 2026-12-02
+
+--- a/src/graphics/FontReader.cpp
++++ b/src/graphics/FontReader.cpp
+@@ -4,6 +4,7 @@
+ #include "font.bz2.h"
+ 
+ #include <array>
++#include <cstdint>
+ 
+ unsigned char *font_data = nullptr;
+ unsigned int *font_ptrs = nullptr;
