@@ -1,0 +1,21 @@
+Source: ringbinder
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libcurl4-openssl-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/idumych/ringbinder
+
+Package: ringbinder
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: tabbed personal organizer in a leather binder
+ Ringbinder is a personal organizer modelled on the classic late-90s desktop
+ organizers: a leather ring binder with coloured section tabs, a two-page
+ week-at-a-glance diary and two-page spreads for To Do, Address, Calls,
+ Notepad and Anniversary, plus a year Planner. Everything is saved
+ automatically.
+ .
+ Optional two-way sync with Google Calendar and Google Contacts, using your
+ own Google OAuth client.
