@@ -1,0 +1,27 @@
+Description: rename main to rdesktop_main
+ The app_server backend ships its own main() that creates the
+ BApplication and then runs the protocol loop, so upstream's main()
+ becomes rdesktop_main() and is called from there.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Origin: vendor
+Last-Update: 2026-11-28
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+diff --git a/rdesktop.c b/rdesktop.c
+index 15e51e2..e8c27e2 100644
+--- a/rdesktop.c
++++ b/rdesktop.c
+@@ -767,9 +767,10 @@ setup_user_requested_session_size()
+ }
+ 
+ 
+-/* Client program */
++/* Client program.  Renamed from main(): the V\OS backend owns main() so it
++   can create the BApplication before the session starts. */
+ int
+-main(int argc, char *argv[])
++rdesktop_main(int argc, char *argv[])
+ {
+ 	char server[256];
+ 	char fullhostname[64];

@@ -1,0 +1,2688 @@
+Description: add the app_server display backend
+ Replace the X11 windowing backend with a native one: a BWindow
+ holding an RdpView that owns the 32-bit framebuffer, a BMessageFilter
+ that captures key events (the input stream only delivers one byte per
+ key, so F-keys cannot be read from BView::KeyDown), wheel handling
+ through MessageReceived, and the ui_* drawing, cursor, clipboard and
+ selection entry points from proto.h. Bitmaps arrive from the server
+ in BGR order at 24bpp and are converted to 0xAARRGGBB for blitting.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Origin: vendor
+Last-Update: 2026-11-28
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+diff --git a/voswin.cpp b/voswin.cpp
+new file mode 100644
+index 0000000..027387e
+--- /dev/null
++++ b/voswin.cpp
+@@ -0,0 +1,2668 @@
++/* Copyright 2026, Dario Casalinuovo. All rights reserved.
++   SPDX-License-Identifier: GPL-3.0-or-later
++
++   voswin.cpp - rdesktop's display backend for the V\OS app_server.
++
++   This replaces the X11 backend (xwin.c, xclip.c, ewmhints.c).  The RDP
++   session lives in a BBitmap owned by the session window; every ui_*
++   drawing call is rasterised into it in software and the view blits it
++   back, so the ROP2/brush/glyph semantics of the protocol are kept
++   without an X server.  Input arrives on the window thread, is queued,
++   and ui_select() drains that queue while it multiplexes the RDP socket
++   exactly the way the X11 backend multiplexed the X connection.
++
++   The session runs on a worker thread; the thread that created the
++   BApplication runs its message loop, which is the shape every V\OS
++   application has. */
++
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/select.h>
++#include <sys/time.h>
++#include <time.h>
++#include <unistd.h>
++
++#include <Application.h>
++#include <AppDefs.h>
++#include <Bitmap.h>
++#include <Cursor.h>
++#include <InterfaceDefs.h>
++#include <Locker.h>
++#include <Message.h>
++#include <MessageFilter.h>
++#include <OS.h>
++#include <Point.h>
++#include <Rect.h>
++#include <Screen.h>
++#include <View.h>
++#include <Window.h>
++#include <Beep.h>
++
++extern "C" {
++#include "rdesktop.h"
++	int rdesktop_main(int argc, char **argv);
++}
++#include "voskeysym.h"
++
++/* ------------------------------------------------------------------ */
++/* globals the rest of the client expects the display backend to own   */
++
++RD_BOOL g_dynamic_session_resize = True;
++RD_BOOL g_seamless_active = False;
++RD_BOOL g_enable_compose = False;
++RD_BOOL g_Unobscured = True;
++time_t g_wait_for_deactivate_ts = 0;
++
++/* defined by rdesktop.c / rdp.c */
++extern RD_BOOL g_user_quit;
++extern RD_BOOL g_exit_mainloop;
++extern window_size_type_t g_window_size_type;
++extern uint32 g_requested_session_width;
++extern uint32 g_requested_session_height;
++extern int g_xpos;
++extern int g_ypos;
++extern int g_pos;
++extern RD_BOOL g_fullscreen;
++extern RD_BOOL g_hide_decorations;
++extern RD_BOOL g_pending_resize;
++extern RD_BOOL g_pending_resize_defer;
++extern struct timeval g_pending_resize_defer_timer;
++extern char g_title[];
++extern int g_server_depth;
++extern RD_BOOL g_seamless_rdp;
++extern RD_BOOL g_owncolmap;
++extern RD_BOOL g_local_cursor;
++
++/* xkeymap.c keeps these private, so they need a prototype here */
++extern "C" void set_keypress_keysym(unsigned int keycode, KeySym keysym);
++extern "C" KeySym reset_keypress_keysym(unsigned int keycode, KeySym keysym);
++
++/* ------------------------------------------------------------------ */
++/* session state                                                       */
++
++class RdpView;
++
++static BApplication *g_app = NULL;
++static BWindow *g_window = NULL;
++static RdpView *g_view = NULL;
++static BBitmap *g_bitmap = NULL;
++static uint32 *g_fb = NULL;
++static int g_fb_width = 0;
++static int g_fb_height = 0;
++static BLocker g_fb_lock("rdesktop framebuffer");
++static RD_BOOL g_have_window = False;
++
++static int g_window_width = 0;
++static int g_window_height = 0;
++static RD_BOOL g_focused = False;
++static RD_BOOL g_mouse_in_wnd = False;
++
++/* clip rectangle, in session coordinates */
++static int g_clip_x = 0, g_clip_y = 0, g_clip_cx = 0, g_clip_cy = 0;
++
++/* accumulated damage, flushed to the view by flush_dirty() */
++static int g_dirty_x1 = 0, g_dirty_y1 = 0, g_dirty_x2 = 0, g_dirty_y2 = 0;
++static RD_BOOL g_dirty = False;
++
++/* last foreground/background colour, used by ui_destblt() the same way
++   the X backend used the GC's current colours */
++static uint32 g_foreground = 0;
++static uint32 g_background = 0;
++static uint32 *g_colmap = NULL;
++
++/* rate limit for window resize notifications */
++static struct timeval g_resize_timer = { 0 };
++
++static RD_BOOL g_numlock_on = False;
++static RD_BOOL g_capslock_on = False;
++static uint32 g_last_state = 0;
++#define VOS_MAX_PRESSED 32
++static uint32 g_pressed[VOS_MAX_PRESSED];
++
++/* ------------------------------------------------------------------ */
++/* input queue: window thread -> session thread                        */
++
++enum {
++	EV_MOUSE_MOVE,
++	EV_MOUSE_DOWN,
++	EV_MOUSE_UP,
++	EV_MOUSE_WHEEL,
++	EV_KEY_DOWN,
++	EV_KEY_UP,
++	EV_FOCUS,
++	EV_QUIT
++};
++
++struct InputEvent {
++	int type;
++	int x, y;
++	int button;
++	uint32 key;
++	uint32 modifiers;
++	char bytes[8];
++	int32 nbytes;
++	bool active;
++};
++
++#define EV_QUEUE_SIZE 512
++static InputEvent g_queue[EV_QUEUE_SIZE];
++static int g_queue_head = 0;
++static int g_queue_tail = 0;
++static BLocker g_queue_lock("rdesktop input");
++static int g_wake_pipe[2] = { -1, -1 };
++
++static void
++wake_session(void)
++{
++	if (g_wake_pipe[1] >= 0)
++	{
++		char c = 1;
++		ssize_t ignored = write(g_wake_pipe[1], &c, 1);
++		(void) ignored;
++	}
++}
++
++static void
++push_event(const InputEvent & ev)
++{
++	g_queue_lock.Lock();
++	int next = (g_queue_tail + 1) % EV_QUEUE_SIZE;
++	if (next != g_queue_head)
++	{
++		g_queue[g_queue_tail] = ev;
++		g_queue_tail = next;
++	}
++	g_queue_lock.Unlock();
++	wake_session();
++}
++
++static bool
++pop_event(InputEvent * ev)
++{
++	bool have = false;
++	g_queue_lock.Lock();
++	if (g_queue_head != g_queue_tail)
++	{
++		*ev = g_queue[g_queue_head];
++		g_queue_head = (g_queue_head + 1) % EV_QUEUE_SIZE;
++		have = true;
++	}
++	g_queue_lock.Unlock();
++	return have;
++}
++
++static bool
++events_pending(void)
++{
++	bool have;
++	g_queue_lock.Lock();
++	have = (g_queue_head != g_queue_tail);
++	g_queue_lock.Unlock();
++	return have;
++}
++
++static void
++drain_wake_pipe(void)
++{
++	char buf[64];
++	if (g_wake_pipe[0] < 0)
++		return;
++	while (read(g_wake_pipe[0], buf, sizeof(buf)) > 0)
++		;
++}
++
++/* ------------------------------------------------------------------ */
++/* colour and raster operations                                        */
++
++struct PixelColour {
++	uint32 red;
++	uint32 green;
++	uint32 blue;
++};
++
++#define SPLITCOLOUR15(colour, rv) \
++{ \
++	rv.red = ((colour >> 7) & 0xf8) | ((colour >> 12) & 0x7); \
++	rv.green = ((colour >> 2) & 0xf8) | ((colour >> 8) & 0x7); \
++	rv.blue = ((colour << 3) & 0xf8) | ((colour >> 2) & 0x7); \
++}
++
++#define SPLITCOLOUR16(colour, rv) \
++{ \
++	rv.red = ((colour >> 8) & 0xf8) | ((colour >> 13) & 0x7); \
++	rv.green = ((colour >> 3) & 0xfc) | ((colour >> 9) & 0x3); \
++	rv.blue = ((colour << 3) & 0xf8) | ((colour >> 2) & 0x7); \
++}
++
++#define SPLITCOLOUR24(colour, rv) \
++{ \
++	rv.blue = (colour & 0xff0000) >> 16; \
++	rv.green = (colour & 0x00ff00) >> 8; \
++	rv.red = (colour & 0x0000ff); \
++}
++
++/* B_RGBA32 as a host uint32: 0xAARRGGBB. */
++#define MAKE_RGBA(pc) \
++	(0xff000000u | ((pc).red << 16) | ((pc).green << 8) | (pc).blue)
++
++static uint32
++translate_colour(uint32 colour)
++{
++	PixelColour pc;
++
++	if (g_server_depth == 8)
++	{
++		if (g_colmap == NULL)
++			return 0xff000000u | (colour & 0xffffff);
++		return g_colmap[colour & 0xff];
++	}
++
++	switch (g_server_depth)
++	{
++		case 15:
++			SPLITCOLOUR15(colour, pc);
++			break;
++		case 16:
++			SPLITCOLOUR16(colour, pc);
++			break;
++		default:
++			SPLITCOLOUR24(colour, pc);
++			break;
++	}
++	return MAKE_RGBA(pc);
++}
++
++#define TRANSLATE(col) \
++	((g_server_depth != 8) ? translate_colour(col) \
++	 : (g_colmap != NULL ? g_colmap[(col) & 0xff] : translate_colour(col)))
++
++/* ROP2, indexed the way the protocol numbers them (0x0c = copy). */
++static inline uint32
++rop2(uint8 op, uint32 src, uint32 dst)
++{
++	switch (op & 0x0f)
++	{
++		case 0x00: return 0;
++		case 0x01: return ~(src | dst);
++		case 0x02: return ~src & dst;
++		case 0x03: return ~src;
++		case 0x04: return src & ~dst;
++		case 0x05: return ~dst;
++		case 0x06: return src ^ dst;
++		case 0x07: return ~(src & dst);
++		case 0x08: return src & dst;
++		case 0x09: return ~(src ^ dst);
++		case 0x0a: return dst;
++		case 0x0b: return ~src | dst;
++		case 0x0c: return src;
++		case 0x0d: return src | ~dst;
++		case 0x0e: return src | dst;
++		default:   return 0xffffffffu;
++	}
++}
++
++static void
++mark_dirty(int x, int y, int cx, int cy)
++{
++	if (cx <= 0 || cy <= 0)
++		return;
++	if (!g_dirty)
++	{
++		g_dirty_x1 = x;
++		g_dirty_y1 = y;
++		g_dirty_x2 = x + cx;
++		g_dirty_y2 = y + cy;
++		g_dirty = True;
++		return;
++	}
++	if (x < g_dirty_x1)
++		g_dirty_x1 = x;
++	if (y < g_dirty_y1)
++		g_dirty_y1 = y;
++	if (x + cx > g_dirty_x2)
++		g_dirty_x2 = x + cx;
++	if (y + cy > g_dirty_y2)
++		g_dirty_y2 = y + cy;
++}
++
++/* Intersect a rectangle with the clip rectangle and the framebuffer. */
++static bool
++clip_to(int & x, int & y, int & cx, int & cy)
++{
++	int x2 = x + cx;
++	int y2 = y + cy;
++
++	if (x < g_clip_x)
++		x = g_clip_x;
++	if (y < g_clip_y)
++		y = g_clip_y;
++	if (x2 > g_clip_x + g_clip_cx)
++		x2 = g_clip_x + g_clip_cx;
++	if (y2 > g_clip_y + g_clip_cy)
++		y2 = g_clip_y + g_clip_cy;
++	if (x < 0)
++		x = 0;
++	if (y < 0)
++		y = 0;
++	if (x2 > g_fb_width)
++		x2 = g_fb_width;
++	if (y2 > g_fb_height)
++		y2 = g_fb_height;
++	if (x2 <= x || y2 <= y)
++		return false;
++	cx = x2 - x;
++	cy = y2 - y;
++	return true;
++}
++
++static void
++fill_rect(int x, int y, int cx, int cy, uint32 src, uint8 opcode)
++{
++	int i, j;
++
++	if (g_fb == NULL || !clip_to(x, y, cx, cy))
++		return;
++
++	if (opcode == ROP2_COPY)
++	{
++		for (j = 0; j < cy; j++)
++		{
++			uint32 *line = g_fb + (y + j) * g_fb_width + x;
++			for (i = 0; i < cx; i++)
++				line[i] = src;
++		}
++	}
++	else
++	{
++		for (j = 0; j < cy; j++)
++		{
++			uint32 *line = g_fb + (y + j) * g_fb_width + x;
++			for (i = 0; i < cx; i++)
++				line[i] = rop2(opcode, src, line[i]);
++		}
++	}
++	mark_dirty(x, y, cx, cy);
++}
++
++/* Opaque stipple: set bit -> fg, clear bit -> bg.  Transparent stipple:
++   clear bit leaves the destination alone. */
++static void
++fill_stipple(int x, int y, int cx, int cy, const uint8 * bits, int stride,
++	     int xorigin, int yorigin, uint32 fg, uint32 bg, bool opaque,
++	     uint8 opcode)
++{
++	int i, j;
++
++	if (g_fb == NULL || !clip_to(x, y, cx, cy))
++		return;
++
++	for (j = 0; j < cy; j++)
++	{
++		int py = y + j;
++		int by = ((py - yorigin) % 8 + 8) % 8;
++		uint32 *line = g_fb + py * g_fb_width + x;
++		for (i = 0; i < cx; i++)
++		{
++			int px = x + i;
++			int bx = ((px - xorigin) % 8 + 8) % 8;
++			bool set = (bits[by * stride + (bx >> 3)] & (0x80 >> (bx & 7))) != 0;
++			if (set)
++				line[i] = rop2(opcode, fg, line[i]);
++			else if (opaque)
++				line[i] = rop2(opcode, bg, line[i]);
++		}
++	}
++	mark_dirty(x, y, cx, cy);
++}
++
++/* Tile an arbitrary bitmap over the rectangle. */
++static void
++fill_tile(int x, int y, int cx, int cy, const uint32 * tile, int tw, int th,
++	  int xorigin, int yorigin, uint8 opcode)
++{
++	int i, j;
++
++	if (g_fb == NULL || tw <= 0 || th <= 0 || !clip_to(x, y, cx, cy))
++		return;
++
++	for (j = 0; j < cy; j++)
++	{
++		int py = y + j;
++		int ty = ((py - yorigin) % th + th) % th;
++		uint32 *line = g_fb + py * g_fb_width + x;
++		for (i = 0; i < cx; i++)
++		{
++			int px = x + i;
++			int tx = ((px - xorigin) % tw + tw) % tw;
++			line[i] = rop2(opcode, tile[ty * tw + tx], line[i]);
++		}
++	}
++	mark_dirty(x, y, cx, cy);
++}
++
++/* Copy/ROP a rectangle out of a source buffer of sw x sh pixels. */
++static void
++blit_pixels(int x, int y, int cx, int cy, const uint32 * src, int sw, int sh,
++	    int srcx, int srcy, uint8 opcode)
++{
++	int i, j;
++	int sx = srcx, sy = srcy;
++	int dx = x, dy = y;
++	int x2, y2;
++
++	if (g_fb == NULL || src == NULL || sw <= 0 || sh <= 0)
++		return;
++
++	/* clip the source rectangle against the source buffer */
++	if (sx < 0)
++	{
++		dx -= sx;
++		cx += sx;
++		sx = 0;
++	}
++	if (sy < 0)
++	{
++		dy -= sy;
++		cy += sy;
++		sy = 0;
++	}
++	if (sx + cx > sw)
++		cx = sw - sx;
++	if (sy + cy > sh)
++		cy = sh - sy;
++	if (cx <= 0 || cy <= 0)
++		return;
++
++	/* clip the destination against the framebuffer and the clip rect,
++	   advancing the source origin by whatever is cut off the left/top */
++	x2 = dx + cx;
++	y2 = dy + cy;
++	if (dx < g_clip_x)
++	{
++		sx += g_clip_x - dx;
++		cx -= g_clip_x - dx;
++		dx = g_clip_x;
++	}
++	if (dy < g_clip_y)
++	{
++		sy += g_clip_y - dy;
++		cy -= g_clip_y - dy;
++		dy = g_clip_y;
++	}
++	if (x2 > g_clip_x + g_clip_cx)
++		x2 = g_clip_x + g_clip_cx;
++	if (y2 > g_clip_y + g_clip_cy)
++		y2 = g_clip_y + g_clip_cy;
++	if (dx < 0)
++	{
++		sx -= dx;
++		cx += dx;
++		dx = 0;
++	}
++	if (dy < 0)
++	{
++		sy -= dy;
++		cy += dy;
++		dy = 0;
++	}
++	if (x2 > g_fb_width)
++		x2 = g_fb_width;
++	if (y2 > g_fb_height)
++		y2 = g_fb_height;
++	if (x2 <= dx || y2 <= dy || cx <= 0 || cy <= 0)
++		return;
++	if (x2 - dx < cx)
++		cx = x2 - dx;
++	if (y2 - dy < cy)
++		cy = y2 - dy;
++
++	for (j = 0; j < cy; j++)
++	{
++		int srow = (sy + j) * sw;
++		uint32 *dline = g_fb + (dy + j) * g_fb_width + dx;
++		for (i = 0; i < cx; i++)
++			dline[i] = rop2(opcode, src[srow + sx + i], dline[i]);
++	}
++	mark_dirty(dx, dy, cx, cy);
++}
++
++/* ------------------------------------------------------------------ */
++/* handles                                                             */
++
++struct VosBitmap {
++	int width;
++	int height;
++	uint32 *pixels;
++};
++
++struct VosGlyph {
++	int width;
++	int height;
++	int stride;
++	uint8 *bits;
++};
++
++struct VosCursor {
++	int width;
++	int height;
++	int xhot;
++	int yhot;
++	uint32 *pixels;
++	BBitmap *bitmap;
++	BCursor *cursor;
++};
++
++static VosCursor *g_null_cursor = NULL;
++static VosCursor *g_current_cursor = NULL;
++static BCursor *g_default_cursor = NULL;
++
++/* Convert RDP bitmap data (server colour depth) to B_RGBA32 pixels. */
++static void
++convert_pixels(int width, int height, const uint8 * data, uint32 * out)
++{
++	int i, n = width * height;
++
++	switch (g_server_depth)
++	{
++		case 8:
++			for (i = 0; i < n; i++)
++			{
++				uint8 idx = data[i];
++				if (g_colmap != NULL)
++					out[i] = g_colmap[idx];
++				else
++					out[i] = 0xff000000u | ((uint32) idx * 0x010101u);
++			}
++			break;
++		case 15:
++		case 16:
++			for (i = 0; i < n; i++)
++			{
++				uint16 v = (uint16) data[i * 2] | ((uint16) data[i * 2 + 1] << 8);
++				PixelColour pc;
++				if (g_server_depth == 15)
++				{
++					SPLITCOLOUR15(v, pc);
++				}
++				else
++				{
++					SPLITCOLOUR16(v, pc);
++				}
++				out[i] = MAKE_RGBA(pc);
++			}
++			break;
++		default:	/* 24bpp packed, blue first - see translate24to16() */
++			for (i = 0; i < n; i++)
++			{
++				PixelColour pc;
++				pc.blue = data[i * 3];
++				pc.green = data[i * 3 + 1];
++				pc.red = data[i * 3 + 2];
++				out[i] = MAKE_RGBA(pc);
++			}
++			break;
++	}
++}
++
++/* ------------------------------------------------------------------ */
++/* the view                                                            */
++
++class RdpView : public BView {
++public:
++	RdpView(BRect rect);
++	virtual ~RdpView();
++
++	virtual void Draw(BRect update);
++	virtual void MouseDown(BPoint where);
++	virtual void MouseMoved(BPoint where, uint32 code, const BMessage * dragMessage);
++	virtual void MouseUp(BPoint where);
++	virtual void KeyDown(const char *bytes, int32 numBytes);
++	virtual void KeyUp(const char *bytes, int32 numBytes);
++	virtual void WindowActivated(bool active);
++	virtual void FrameResized(float width, float height);
++	virtual void MessageReceived(BMessage * message);
++};
++
++RdpView::RdpView(BRect rect)
++	: BView(rect, "rdesktop", B_FOLLOW_ALL, B_WILL_DRAW)
++{
++	SetViewColor(0, 0, 0);
++}
++
++RdpView::~RdpView()
++{
++}
++
++void
++RdpView::Draw(BRect update)
++{
++	(void) update;
++	g_fb_lock.Lock();
++	SetDrawingMode(B_OP_COPY);
++	if (g_bitmap != NULL)
++		DrawBitmap(g_bitmap, BPoint(0, 0));
++	else
++		FillRect(Bounds());
++	g_fb_lock.Unlock();
++}
++
++static void
++post_mouse(int type, BPoint where, uint32 buttons, uint32 mods)
++{
++	InputEvent ev;
++
++	memset(&ev, 0, sizeof(ev));
++	ev.type = type;
++	ev.x = (int) where.x;
++	ev.y = (int) where.y;
++	ev.button = (int) buttons;
++	ev.modifiers = mods;
++	push_event(ev);
++}
++
++void
++RdpView::MouseDown(BPoint where)
++{
++	BPoint loc;
++	uint32 buttons = 0;
++	GetMouse(&loc, &buttons, false);
++	post_mouse(EV_MOUSE_DOWN, where, buttons, modifiers());
++}
++
++void
++RdpView::MouseUp(BPoint where)
++{
++	BPoint loc;
++	uint32 buttons = 0;
++	GetMouse(&loc, &buttons, false);
++	post_mouse(EV_MOUSE_UP, where, buttons, modifiers());
++}
++
++void
++RdpView::MouseMoved(BPoint where, uint32 code, const BMessage * dragMessage)
++{
++	BPoint loc;
++	uint32 buttons = 0;
++
++	(void) dragMessage;
++	if (code == B_ENTERED_VIEW)
++		g_mouse_in_wnd = True;
++	else if (code == B_EXITED_VIEW)
++		g_mouse_in_wnd = False;
++
++	GetMouse(&loc, &buttons, false);
++	post_mouse(EV_MOUSE_MOVE, where, buttons, modifiers());
++}
++
++void
++RdpView::WindowActivated(bool active)
++{
++	InputEvent ev;
++
++	g_focused = active ? True : False;
++	memset(&ev, 0, sizeof(ev));
++	ev.type = EV_FOCUS;
++	ev.active = active;
++	push_event(ev);
++}
++
++void
++RdpView::FrameResized(float width, float height)
++{
++	g_window_width = (int) width;
++	g_window_height = (int) height;
++	gettimeofday(&g_resize_timer, NULL);
++	g_pending_resize = True;
++}
++
++void
++RdpView::KeyDown(const char *bytes, int32 numBytes)
++{
++	/* Key events are captured by the window's message filter, which
++	   also sees the raw key code; this is only a fallback. */
++	InputEvent ev;
++
++	memset(&ev, 0, sizeof(ev));
++	ev.type = EV_KEY_DOWN;
++	ev.modifiers = modifiers();
++	if (bytes != NULL && numBytes > 0)
++	{
++		if (numBytes > (int32) sizeof(ev.bytes))
++			numBytes = sizeof(ev.bytes);
++		memcpy(ev.bytes, bytes, numBytes);
++		ev.nbytes = numBytes;
++	}
++	push_event(ev);
++}
++
++void
++RdpView::KeyUp(const char *bytes, int32 numBytes)
++{
++	InputEvent ev;
++
++	memset(&ev, 0, sizeof(ev));
++	ev.type = EV_KEY_UP;
++	ev.modifiers = modifiers();
++	if (bytes != NULL && numBytes > 0)
++	{
++		if (numBytes > (int32) sizeof(ev.bytes))
++			numBytes = sizeof(ev.bytes);
++		memcpy(ev.bytes, bytes, numBytes);
++		ev.nbytes = numBytes;
++	}
++	push_event(ev);
++}
++
++void
++RdpView::MessageReceived(BMessage * message)
++{
++	if (message->what == B_MOUSE_WHEEL_CHANGED)
++	{
++		float delta = 0.0f;
++		message->FindFloat("be:wheel_delta_y", &delta);
++		if (delta != 0.0f)
++		{
++			InputEvent ev;
++			BPoint loc;
++			uint32 buttons = 0;
++
++			GetMouse(&loc, &buttons, false);
++			memset(&ev, 0, sizeof(ev));
++			ev.type = EV_MOUSE_WHEEL;
++			ev.x = (int) loc.x;
++			ev.y = (int) loc.y;
++			ev.modifiers = modifiers();
++			/* stash the signed delta in the button field */
++			ev.button = (int) delta;
++			push_event(ev);
++		}
++		return;
++	}
++	BView::MessageReceived(message);
++}
++
++/* ------------------------------------------------------------------ */
++/* keyboard message filter: the raw key code only exists on the message */
++
++class VosKeyFilter : public BMessageFilter {
++public:
++	VosKeyFilter()
++		: BMessageFilter(B_ANY_DELIVERY, B_ANY_SOURCE)
++	{
++	}
++
++	virtual filter_result Filter(BMessage * message, BHandler ** target);
++};
++
++filter_result
++VosKeyFilter::Filter(BMessage * message, BHandler ** target)
++{
++	InputEvent ev;
++	const char *string = NULL;
++	ssize_t len = 0;
++	int32 key = 0;
++	int32 rawChar = 0;
++	uint32 mods = 0;
++
++	(void) target;
++
++	switch (message->what)
++	{
++		case B_KEY_DOWN:
++		case B_KEY_UP:
++		case B_UNMAPPED_KEY_DOWN:
++		case B_UNMAPPED_KEY_UP:
++			break;
++		default:
++			return B_DISPATCH_MESSAGE;
++	}
++
++	memset(&ev, 0, sizeof(ev));
++	ev.type = (message->what == B_KEY_DOWN || message->what == B_UNMAPPED_KEY_DOWN)
++	    ? EV_KEY_DOWN : EV_KEY_UP;
++
++	message->FindInt32("key", &key);
++	message->FindInt32("raw_char", &rawChar);
++	message->FindUInt32("modifiers", &mods);
++	ev.key = (uint32) key;
++	ev.modifiers = mods;
++
++	if (message->FindData("bytes", B_STRING_TYPE, (const void **) &string, &len) == B_OK
++	    && string != NULL && len > 0)
++	{
++		/* the string is NUL terminated; len includes the terminator */
++		len--;
++		if (len > (ssize_t) sizeof(ev.bytes))
++			len = sizeof(ev.bytes);
++		memcpy(ev.bytes, string, len);
++		ev.nbytes = (int32) len;
++	}
++	else if (rawChar != 0)
++	{
++		ev.bytes[0] = (char) rawChar;
++		ev.nbytes = 1;
++	}
++
++	push_event(ev);
++	return B_SKIP_MESSAGE;
++}
++
++/* ------------------------------------------------------------------ */
++/* keysym mapping                                                      */
++
++/* Haiku reports navigation and function keys as control characters or as
++   a two byte B_FUNCTION_KEY sequence; everything else arrives as the
++   unshifted character. */
++static uint32
++keysym_from_event(const InputEvent & ev)
++{
++	if (ev.nbytes >= 2 && (uint8) ev.bytes[0] == B_FUNCTION_KEY)
++	{
++		int n = (uint8) ev.bytes[1];
++		if (n >= B_F1_KEY && n <= B_F12_KEY)
++			return XK_F1 + (n - B_F1_KEY);
++		return 0;
++	}
++
++	if (ev.nbytes >= 1)
++	{
++		uint8 c = (uint8) ev.bytes[0];
++		switch (c)
++		{
++			case 0x08: return XK_BackSpace;
++			case 0x09: return XK_Tab;
++			case 0x0a:
++			case 0x0d: return XK_Return;
++			case 0x1b: return XK_Escape;
++			case 0x7f: return XK_Delete;
++			case 0x01: return XK_Home;
++			case 0x04: return XK_End;
++			case 0x05: return XK_Insert;
++			case 0x0b: return XK_Prior;
++			case 0x0c: return XK_Next;
++			case 0x1c: return XK_Left;
++			case 0x1d: return XK_Right;
++			case 0x1e: return XK_Up;
++			case 0x1f: return XK_Down;
++			default: break;
++		}
++		if (c >= 0x20 && c < 0x7f)
++			return c;
++	}
++
++	/* no character: lock and system keys, identified by their key code */
++	switch (ev.key)
++	{
++		case B_CAPS_LOCK_KEY: return XK_Caps_Lock;
++		case B_NUM_LOCK_KEY: return XK_Num_Lock;
++		case B_SCROLL_KEY: return XK_Scroll_Lock;
++		case B_PAUSE_KEY: return XK_Pause;
++		case B_PRINT_KEY: return XK_Print;
++		default: break;
++	}
++	return 0;
++}
++
++/* A stable keycode in the 8..255 range the keymap code expects. */
++static uint32
++keycode_from_event(const InputEvent & ev)
++{
++	uint32 key = ev.key;
++
++	if (key >= 8 && key <= 255)
++		return key;
++	if (key < 8)
++		return key + 0x78;
++	return (key & 0x7f) + 8;
++}
++
++static uint32
++state_from_modifiers(uint32 mods)
++{
++	uint32 state = 0;
++
++	if (mods & B_SHIFT_KEY)
++		state |= ShiftMask;
++	if (mods & B_CONTROL_KEY)
++		state |= ControlMask;
++	if (mods & (B_COMMAND_KEY | B_MENU_KEY))
++		state |= Mod1Mask;
++	if (mods & B_OPTION_KEY)
++		state |= Mod4Mask;
++	if (mods & B_NUM_LOCK)
++		state |= Mod2Mask;
++	if (mods & B_CAPS_LOCK)
++		state |= LockMask;
++	return state;
++}
++
++static void
++track_pressed(uint32 keysym, bool down)
++{
++	int i, free_slot = -1;
++
++	for (i = 0; i < VOS_MAX_PRESSED; i++)
++	{
++		if (g_pressed[i] == keysym)
++		{
++			if (!down)
++				g_pressed[i] = 0;
++			return;
++		}
++		if (g_pressed[i] == 0 && free_slot < 0)
++			free_slot = i;
++	}
++	if (down && free_slot >= 0)
++		g_pressed[free_slot] = keysym;
++}
++
++/* ------------------------------------------------------------------ */
++/* window management                                                   */
++
++static void
++set_clip(int x, int y, int cx, int cy)
++{
++	g_clip_x = x;
++	g_clip_y = y;
++	g_clip_cx = cx;
++	g_clip_cy = cy;
++}
++
++static void
++flush_dirty(void)
++{
++	BRect rect;
++
++	if (!g_dirty || g_view == NULL || g_window == NULL)
++	{
++		g_dirty = False;
++		return;
++	}
++	rect = BRect(g_dirty_x1, g_dirty_y1, g_dirty_x2 - 1, g_dirty_y2 - 1);
++	g_dirty = False;
++	if (!g_window->Lock())
++		return;
++	g_view->Invalidate(rect);
++	g_window->Unlock();
++}
++
++static bool
++allocate_framebuffer(int width, int height)
++{
++	BBitmap *bitmap;
++	uint32 *bits;
++
++	if (width <= 0 || height <= 0)
++		return false;
++
++	bitmap = new BBitmap(BRect(0, 0, width - 1, height - 1), B_RGBA32);
++	if (bitmap == NULL || bitmap->InitCheck() != B_OK)
++	{
++		delete bitmap;
++		logger(GUI, Error, "ui_create_window(), out of memory for %dx%d framebuffer",
++		       width, height);
++		return false;
++	}
++	bits = (uint32 *) bitmap->Bits();
++	if (bits == NULL)
++	{
++		delete bitmap;
++		return false;
++	}
++	memset(bits, 0, bitmap->BitsLength());
++
++	g_fb_lock.Lock();
++	delete g_bitmap;
++	g_bitmap = bitmap;
++	g_fb = bits;
++	g_fb_width = width;
++	g_fb_height = height;
++	g_fb_lock.Unlock();
++
++	set_clip(0, 0, width, height);
++	mark_dirty(0, 0, width, height);
++	return true;
++}
++
++static void
++destroy_window(void)
++{
++	BWindow *window;
++	thread_id tid;
++	status_t result;
++
++	if (g_window == NULL)
++		return;
++
++	window = g_window;
++	tid = window->Thread();
++	g_window = NULL;
++	g_view = NULL;
++	g_have_window = False;
++
++	window->PostMessage(B_QUIT_REQUESTED);
++	wait_for_thread(tid, &result);
++	(void) result;
++
++	g_fb_lock.Lock();
++	delete g_bitmap;
++	g_bitmap = NULL;
++	g_fb = NULL;
++	g_fb_width = g_fb_height = 0;
++	g_fb_lock.Unlock();
++}
++
++/* ------------------------------------------------------------------ */
++/* ui_* - window and session lifecycle                                 */
++
++RD_BOOL
++ui_init(void)
++{
++	logger(GUI, Debug, "ui_init(), V\\OS app_server backend, RDP depth %d, display depth 32",
++	       g_server_depth);
++
++	if (g_server_depth > 32)
++		logger(GUI, Warning, "Remote desktop colour depth %d higher than display depth 32",
++		       g_server_depth);
++
++	xkeymap_init();
++
++	if (g_seamless_rdp)
++		logger(GUI, Warning,
++		       "SeamlessRDP is not supported by the V\\OS backend, running windowed");
++
++	return True;
++}
++
++void
++ui_get_screen_size(uint32 * width, uint32 * height)
++{
++	BRect frame = BScreen(B_MAIN_SCREEN_ID).Frame();
++	*width = (uint32) (frame.right + 1);
++	*height = (uint32) (frame.bottom + 1);
++}
++
++void
++ui_get_screen_size_from_percentage(uint32 pw, uint32 ph, uint32 * width, uint32 * height)
++{
++	uint32 sw, sh;
++
++	ui_get_screen_size(&sw, &sh);
++	*width = sw * pw / 100;
++	*height = sh * ph / 100;
++}
++
++void
++ui_get_workarea_size(uint32 * width, uint32 * height)
++{
++	/* V\OS has no workarea hint for a foreign client; the full screen
++	   is what the window manager gives us. */
++	ui_get_screen_size(width, height);
++}
++
++void
++ui_deinit(void)
++{
++	destroy_window();
++	if (g_colmap != NULL)
++	{
++		xfree(g_colmap);
++		g_colmap = NULL;
++	}
++}
++
++void
++ui_update_window_sizehints(uint32 width, uint32 height)
++{
++	(void) width;
++	(void) height;
++}
++
++RD_BOOL
++ui_have_window(void)
++{
++	return g_have_window;
++}
++
++RD_BOOL
++ui_create_window(uint32 width, uint32 height)
++{
++	BRect frame;
++	uint32 flags;
++	uint32 screen_w, screen_h;
++	int x = g_xpos, y = g_ypos;
++
++	logger(GUI, Debug, "ui_create_window() width = %d, height = %d", width, height);
++
++	g_window_width = 0;
++	g_window_height = 0;
++
++	ui_get_screen_size(&screen_w, &screen_h);
++
++	if (g_xpos < 0 || (g_xpos == 0 && (g_pos & 2)))
++		x = (int) screen_w + g_xpos - (int) width;
++	if (g_ypos < 0 || (g_ypos == 0 && (g_pos & 4)))
++		y = (int) screen_h + g_ypos - (int) height;
++	if (x < 0)
++		x = 0;
++	if (y < 0)
++		y = 0;
++
++	if (g_fullscreen)
++		frame = BRect(0, 0, screen_w - 1, screen_h - 1);
++	else
++		frame = BRect(x, y, x + width - 1, y + height - 1);
++
++	flags = 0;
++	if (g_hide_decorations || g_fullscreen)
++		flags |= B_NOT_RESIZABLE | B_NOT_ZOOMABLE | B_NOT_MINIMIZABLE;
++
++	g_window = new BWindow(frame, g_title, B_TITLED_WINDOW, flags);
++	g_view = new RdpView(g_window->Bounds());
++
++	g_window->Lock();
++	g_window->AddChild(g_view);
++	g_window->AddCommonFilter(new VosKeyFilter());
++	g_window->Unlock();
++
++	if (!allocate_framebuffer(width, height))
++	{
++		thread_id tid = g_window->Thread();
++		status_t result;
++		g_window->PostMessage(B_QUIT_REQUESTED);
++		wait_for_thread(tid, &result);
++		g_window = NULL;
++		g_view = NULL;
++		return False;
++	}
++
++	g_window_width = (int) width;
++	g_window_height = (int) height;
++	g_have_window = True;
++	g_Unobscured = True;
++	g_focused = False;
++	g_mouse_in_wnd = False;
++	g_pending_resize = False;
++
++	if (g_null_cursor == NULL)
++	{
++		uint8 null_pointer_mask[1] = { 0x80 };
++		uint8 null_pointer_data[24] = { 0x00 };
++		g_null_cursor = (VosCursor *)
++		    ui_create_cursor(0, 0, 1, 1, null_pointer_mask, null_pointer_data, 24);
++	}
++
++	g_window->Show();
++	return True;
++}
++
++void
++ui_resize_window(uint32 width, uint32 height)
++{
++	if (g_window == NULL)
++		return;
++	if (g_window_width == (int) width && g_window_height == (int) height)
++		return;
++
++	logger(GUI, Debug, "ui_resize_window(), changing window to %dx%d", width, height);
++
++	if (!allocate_framebuffer(width, height))
++		return;
++
++	g_window->ResizeTo(width - 1, height - 1);
++	g_window_width = (int) width;
++	g_window_height = (int) height;
++	g_pending_resize = False;
++}
++
++void
++ui_destroy_window(void)
++{
++	destroy_window();
++}
++
++void
++xwin_toggle_fullscreen(void)
++{
++	BRect frame;
++
++	if (g_window == NULL)
++		return;
++
++	g_fullscreen = !g_fullscreen;
++	if (g_fullscreen)
++	{
++		frame = BScreen(B_MAIN_SCREEN_ID).Frame();
++		g_window->SetLook(B_NO_BORDER_WINDOW_LOOK);
++		g_window->MoveTo(frame.LeftTop());
++		g_window->ResizeTo(frame.Width(), frame.Height());
++	}
++	else
++	{
++		g_window->SetLook(B_TITLED_WINDOW_LOOK);
++		g_window->ResizeTo(g_requested_session_width - 1, g_requested_session_height - 1);
++	}
++}
++
++/* ------------------------------------------------------------------ */
++/* ui_* - bitmaps, glyphs, cursors, colourmaps                         */
++
++RD_HBITMAP
++ui_create_bitmap(int width, int height, uint8 * data)
++{
++	VosBitmap *bmp;
++
++	if (width <= 0 || height <= 0 || data == NULL)
++		return NULL;
++
++	bmp = (VosBitmap *) xmalloc(sizeof(VosBitmap));
++	bmp->width = width;
++	bmp->height = height;
++	bmp->pixels = (uint32 *) xmalloc((size_t) width * height * sizeof(uint32));
++	convert_pixels(width, height, data, bmp->pixels);
++	return (RD_HBITMAP) bmp;
++}
++
++void
++ui_paint_bitmap(int x, int y, int cx, int cy, int width, int height, uint8 * data)
++{
++	VosBitmap *bmp;
++
++	(void) cx;
++	(void) cy;
++	bmp = (VosBitmap *) ui_create_bitmap(width, height, data);
++	if (bmp == NULL)
++		return;
++	blit_pixels(x, y, bmp->width, bmp->height, bmp->pixels, bmp->width, bmp->height,
++		    0, 0, ROP2_COPY);
++	ui_destroy_bitmap((RD_HBITMAP) bmp);
++}
++
++void
++ui_destroy_bitmap(RD_HBITMAP bmp)
++{
++	VosBitmap *b = (VosBitmap *) bmp;
++
++	if (b == NULL)
++		return;
++	xfree(b->pixels);
++	xfree(b);
++}
++
++RD_HGLYPH
++ui_create_glyph(int width, int height, uint8 * data)
++{
++	VosGlyph *glyph;
++	int stride = (width + 7) / 8;
++
++	if (width <= 0 || height <= 0 || data == NULL)
++		return NULL;
++
++	glyph = (VosGlyph *) xmalloc(sizeof(VosGlyph));
++	glyph->width = width;
++	glyph->height = height;
++	glyph->stride = stride;
++	glyph->bits = (uint8 *) xmalloc((size_t) stride * height);
++	memcpy(glyph->bits, data, (size_t) stride * height);
++	return (RD_HGLYPH) glyph;
++}
++
++void
++ui_destroy_glyph(RD_HGLYPH glyph)
++{
++	VosGlyph *g = (VosGlyph *) glyph;
++
++	if (g == NULL)
++		return;
++	xfree(g->bits);
++	xfree(g);
++}
++
++static void
++draw_glyph(int x, int y, int cx, int cy, VosGlyph * glyph, int mixmode,
++	   uint32 fg, uint32 bg)
++{
++	int i, j;
++
++	if (g_fb == NULL || glyph == NULL)
++		return;
++	if (cx > glyph->width)
++		cx = glyph->width;
++	if (cy > glyph->height)
++		cy = glyph->height;
++	if (cx <= 0 || cy <= 0 || !clip_to(x, y, cx, cy))
++		return;
++
++	for (j = 0; j < cy; j++)
++	{
++		uint32 *line = g_fb + (y + j) * g_fb_width + x;
++		for (i = 0; i < cx; i++)
++		{
++			bool set = (glyph->bits[j * glyph->stride + (i >> 3)]
++				    & (0x80 >> (i & 7))) != 0;
++			if (set)
++				line[i] = rop2(ROP2_COPY, fg, line[i]);
++			else if (mixmode != MIX_TRANSPARENT)
++				line[i] = rop2(ROP2_COPY, bg, line[i]);
++		}
++	}
++	mark_dirty(x, y, cx, cy);
++}
++
++#define GET_BIT(ptr, bit) (*(ptr + (bit) / 8) & (1 << (7 - ((bit) % 8))))
++
++static uint32
++cursor_pixel(uint32 idx, uint8 * andmask, uint8 * xormask, int bpp)
++{
++	uint32 argb;
++	uint8 alpha;
++	PixelColour pc;
++
++	switch (bpp)
++	{
++		case 1:
++		{
++			uint8 xor_bit = GET_BIT(xormask, idx);
++			alpha = GET_BIT(andmask, idx) ? 0x00 : 0xff;
++			argb = (alpha << 24) | (xor_bit ? 0x00ffffffu : 0x00000000u);
++			break;
++		}
++		case 16:
++		{
++			uint16 v = (uint16) xormask[idx * 2] | ((uint16) xormask[idx * 2 + 1] << 8);
++			SPLITCOLOUR16(v, pc);
++			alpha = GET_BIT(andmask, idx) ? 0x00 : 0xff;
++			argb = (alpha << 24) | (pc.red << 16) | (pc.green << 8) | pc.blue;
++			break;
++		}
++		case 24:
++		{
++			uint8 *p = xormask + idx * 3;
++			alpha = GET_BIT(andmask, idx) ? 0x00 : 0xff;
++			argb = (alpha << 24) | ((uint32) p[2] << 16) | ((uint32) p[1] << 8) | p[0];
++			break;
++		}
++		default:
++		{
++			uint8 *p = xormask + idx * 4;
++			argb = ((uint32) p[3] << 24) | ((uint32) p[2] << 16) |
++			    ((uint32) p[1] << 8) | p[0];
++			break;
++		}
++	}
++	return argb;
++}
++
++RD_HCURSOR
++ui_create_cursor(unsigned int xhot, unsigned int yhot, uint32 width,
++		 uint32 height, uint8 * andmask, uint8 * xormask, int bpp)
++{
++	VosCursor *cur;
++	uint32 x, y;
++
++	if (bpp != 1 && bpp != 16 && bpp != 24 && bpp != 32)
++	{
++		logger(GUI, Warning, "ui_create_cursor(): unhandled cursor bit depth %d", bpp);
++		return (RD_HCURSOR) g_null_cursor;
++	}
++
++	cur = (VosCursor *) xmalloc(sizeof(VosCursor));
++	cur->width = (int) width;
++	cur->height = (int) height;
++	cur->xhot = (int) xhot;
++	cur->yhot = (int) yhot;
++	cur->pixels = (uint32 *) xmalloc((size_t) width * height * sizeof(uint32));
++	cur->bitmap = NULL;
++	cur->cursor = NULL;
++
++	for (y = 0; y < height; y++)
++	{
++		for (x = 0; x < width; x++)
++		{
++			uint32 idx = y * width + x;
++			/* colour XOR masks are bottom-up DIBs */
++			uint32 oidx = (bpp != 1) ? ((height - 1 - y) * width + x) : idx;
++			cur->pixels[oidx] = cursor_pixel(idx, andmask, xormask, bpp);
++		}
++	}
++
++	cur->bitmap = new BBitmap(BRect(0, 0, width - 1, height - 1), B_RGBA32);
++	if (cur->bitmap != NULL && cur->bitmap->InitCheck() == B_OK)
++	{
++		memcpy(cur->bitmap->Bits(), cur->pixels,
++		       (size_t) width * height * sizeof(uint32));
++		cur->cursor = new BCursor(cur->bitmap, BPoint(xhot, yhot));
++	}
++	else
++	{
++		delete cur->bitmap;
++		cur->bitmap = NULL;
++	}
++	return (RD_HCURSOR) cur;
++}
++
++void
++ui_destroy_cursor(RD_HCURSOR cursor)
++{
++	VosCursor *cur = (VosCursor *) cursor;
++
++	if (cur == NULL || cur == g_null_cursor)
++		return;
++	delete cur->cursor;
++	delete cur->bitmap;
++	xfree(cur->pixels);
++	xfree(cur);
++}
++
++static void
++apply_cursor(VosCursor * cur)
++{
++	g_current_cursor = cur;
++	if (g_view == NULL || g_window == NULL)
++		return;
++	if (!g_window->Lock())
++		return;
++	if (cur != NULL && cur->cursor != NULL)
++		g_view->SetViewCursor(cur->cursor, true);
++	else
++	{
++		if (g_default_cursor == NULL)
++			g_default_cursor = new BCursor(B_CURSOR_ID_SYSTEM_DEFAULT);
++		g_view->SetViewCursor(g_default_cursor, true);
++	}
++	g_window->Unlock();
++}
++
++void
++ui_set_cursor(RD_HCURSOR cursor)
++{
++	if (g_local_cursor)
++		return;
++	apply_cursor((VosCursor *) cursor);
++}
++
++void
++ui_set_null_cursor(void)
++{
++	apply_cursor(g_null_cursor);
++}
++
++void
++ui_set_standard_cursor(void)
++{
++	apply_cursor(NULL);
++}
++
++void
++ui_move_pointer(int x, int y)
++{
++	(void) x;
++	(void) y;
++}
++
++RD_HCOLOURMAP
++ui_create_colourmap(COLOURMAP * colours)
++{
++	COLOURENTRY *entry;
++	uint32 *map;
++	int i, ncolours = colours->ncolours;
++
++	map = (uint32 *) xmalloc(sizeof(uint32) * (ncolours > 0 ? ncolours : 1));
++	for (i = 0; i < ncolours; i++)
++	{
++		PixelColour pc;
++		entry = &colours->colours[i];
++		pc.red = entry->red;
++		pc.green = entry->green;
++		pc.blue = entry->blue;
++		map[i] = MAKE_RGBA(pc);
++	}
++	return (RD_HCOLOURMAP) map;
++}
++
++void
++ui_destroy_colourmap(RD_HCOLOURMAP map)
++{
++	if (map != NULL && map != (RD_HCOLOURMAP) g_colmap)
++		xfree(map);
++}
++
++void
++ui_set_colourmap(RD_HCOLOURMAP map)
++{
++	if (g_colmap != NULL && g_colmap != (uint32 *) map)
++		xfree(g_colmap);
++	g_colmap = (uint32 *) map;
++}
++
++/* ------------------------------------------------------------------ */
++/* ui_* - clipping, drawing                                            */
++
++void
++ui_set_clip(int x, int y, int cx, int cy)
++{
++	set_clip(x, y, cx, cy);
++}
++
++void
++ui_reset_clip(void)
++{
++	set_clip(0, 0, g_fb_width, g_fb_height);
++}
++
++void
++ui_bell(void)
++{
++	beep();
++}
++
++void
++ui_destblt(uint8 opcode, int x, int y, int cx, int cy)
++{
++	fill_rect(x, y, cx, cy, g_foreground, opcode);
++}
++
++static uint8 hatch_patterns[] = {
++	0x00, 0x00, 0x00, 0xff, 0x00, 0x00, 0x00, 0x00,	/* 0 - bsHorizontal */
++	0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08,	/* 1 - bsVertical */
++	0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01,	/* 2 - bsFDiagonal */
++	0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80,	/* 3 - bsBDiagonal */
++	0x08, 0x08, 0x08, 0xff, 0x08, 0x08, 0x08, 0x08,	/* 4 - bsCross */
++	0x81, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x81	/* 5 - bsDiagCross */
++};
++
++static void
++paint_brush(int x, int y, int cx, int cy, BRUSH * brush, uint32 bgcolour,
++	    uint32 fgcolour, uint8 opcode)
++{
++	uint8 style = brush ? brush->style : 0;
++	uint8 ipattern[8];
++	int i;
++
++	switch (style)
++	{
++		case 0:	/* Solid */
++			fill_rect(x, y, cx, cy, fgcolour, opcode);
++			break;
++
++		case 2:	/* Hatch */
++			fill_stipple(x, y, cx, cy, hatch_patterns + brush->pattern[0] * 8, 8,
++				     brush->xorigin, brush->yorigin, fgcolour, bgcolour, true,
++				     opcode);
++			break;
++
++		case 3:	/* Pattern */
++			if (brush->bd == NULL)	/* rdp4 brush */
++			{
++				for (i = 0; i != 8; i++)
++					ipattern[7 - i] = brush->pattern[i];
++				fill_stipple(x, y, cx, cy, ipattern, 1, brush->xorigin,
++					     brush->yorigin, bgcolour, fgcolour, true, opcode);
++			}
++			else if (brush->bd->colour_code > 1)	/* > 1 bpp */
++			{
++				VosBitmap *tile = (VosBitmap *) ui_create_bitmap(8, 8,
++										brush->bd->data);
++				if (tile != NULL)
++				{
++					fill_tile(x, y, cx, cy, tile->pixels, tile->width,
++						  tile->height, brush->xorigin, brush->yorigin,
++						  opcode);
++					ui_destroy_bitmap((RD_HBITMAP) tile);
++				}
++			}
++			else
++			{
++				fill_stipple(x, y, cx, cy, brush->bd->data, 1, brush->xorigin,
++					     brush->yorigin, bgcolour, fgcolour, true, opcode);
++			}
++			break;
++
++		default:
++			logger(GUI, Warning, "Unimplemented support for brush type %d", style);
++			break;
++	}
++}
++
++void
++ui_patblt(uint8 opcode, int x, int y, int cx, int cy, BRUSH * brush,
++	  uint32 bgcolour, uint32 fgcolour)
++{
++	uint32 bg = TRANSLATE(bgcolour);
++	uint32 fg = TRANSLATE(fgcolour);
++
++	g_background = bg;
++	g_foreground = fg;
++	paint_brush(x, y, cx, cy, brush, bg, fg, opcode);
++}
++
++void
++ui_rect(int x, int y, int cx, int cy, uint32 colour)
++{
++	uint32 c = TRANSLATE(colour);
++
++	g_foreground = c;
++	fill_rect(x, y, cx, cy, c, ROP2_COPY);
++}
++
++void
++ui_screenblt(uint8 opcode, int x, int y, int cx, int cy, int srcx, int srcy)
++{
++	if (g_fb == NULL)
++		return;
++	blit_pixels(x, y, cx, cy, g_fb, g_fb_width, g_fb_height, srcx, srcy, opcode);
++}
++
++void
++ui_memblt(uint8 opcode, int x, int y, int cx, int cy, RD_HBITMAP src,
++	  int srcx, int srcy)
++{
++	VosBitmap *bmp = (VosBitmap *) src;
++
++	if (bmp == NULL)
++		return;
++	blit_pixels(x, y, cx, cy, bmp->pixels, bmp->width, bmp->height, srcx, srcy, opcode);
++}
++
++void
++ui_triblt(uint8 opcode, int x, int y, int cx, int cy, RD_HBITMAP src,
++	  int srcx, int srcy, BRUSH * brush, uint32 bgcolour, uint32 fgcolour)
++{
++	switch (opcode)
++	{
++		case 0x69:	/* PDSxxn */
++			ui_memblt(ROP2_XOR, x, y, cx, cy, src, srcx, srcy);
++			ui_patblt(ROP2_NXOR, x, y, cx, cy, brush, bgcolour, fgcolour);
++			break;
++
++		case 0xb8:	/* PSDPxax */
++			ui_patblt(ROP2_XOR, x, y, cx, cy, brush, bgcolour, fgcolour);
++			ui_memblt(ROP2_AND, x, y, cx, cy, src, srcx, srcy);
++			ui_patblt(ROP2_XOR, x, y, cx, cy, brush, bgcolour, fgcolour);
++			break;
++
++		case 0xc0:	/* PSa */
++			ui_memblt(ROP2_COPY, x, y, cx, cy, src, srcx, srcy);
++			ui_patblt(ROP2_AND, x, y, cx, cy, brush, bgcolour, fgcolour);
++			break;
++
++		default:
++			logger(GUI, Warning, "Unimplemented triblit opcode 0x%x", opcode);
++			ui_memblt(ROP2_COPY, x, y, cx, cy, src, srcx, srcy);
++			break;
++	}
++}
++
++static void
++plot(int x, int y, uint32 colour, uint8 opcode)
++{
++	if (g_fb == NULL)
++		return;
++	if (x < g_clip_x || y < g_clip_y ||
++	    x >= g_clip_x + g_clip_cx || y >= g_clip_y + g_clip_cy)
++		return;
++	if (x < 0 || y < 0 || x >= g_fb_width || y >= g_fb_height)
++		return;
++	g_fb[y * g_fb_width + x] = rop2(opcode, colour, g_fb[y * g_fb_width + x]);
++	mark_dirty(x, y, 1, 1);
++}
++
++static void
++draw_line(int x0, int y0, int x1, int y1, uint32 colour, uint8 opcode)
++{
++	int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
++	int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
++	int err = dx + dy;
++
++	for (;;)
++	{
++		plot(x0, y0, colour, opcode);
++		if (x0 == x1 && y0 == y1)
++			break;
++		int e2 = 2 * err;
++		if (e2 >= dy)
++		{
++			err += dy;
++			x0 += sx;
++		}
++		if (e2 <= dx)
++		{
++			err += dx;
++			y0 += sy;
++		}
++	}
++}
++
++void
++ui_line(uint8 opcode, int startx, int starty, int endx, int endy, PEN * pen)
++{
++	uint32 c = TRANSLATE(pen->colour);
++
++	g_foreground = c;
++	draw_line(startx, starty, endx, endy, c, opcode);
++}
++
++void
++ui_polyline(uint8 opcode, RD_POINT * points, int npoints, PEN * pen)
++{
++	int i;
++	int x = 0, y = 0;
++	uint32 colour = TRANSLATE(pen->colour);
++
++	g_foreground = colour;
++
++	/* CoordModePrevious: every point is relative to the last one */
++	for (i = 0; i < npoints; i++)
++	{
++		int nx = x + points[i].x;
++		int ny = y + points[i].y;
++		if (i > 0)
++			draw_line(x, y, nx, ny, colour, opcode);
++		x = nx;
++		y = ny;
++	}
++}
++
++struct PolyCrossing {
++	int x;
++	int dir;
++};
++
++static int
++crossing_cmp(const void *a, const void *b)
++{
++	const PolyCrossing *ca = (const PolyCrossing *) a;
++	const PolyCrossing *cb = (const PolyCrossing *) b;
++
++	if (ca->x < cb->x)
++		return -1;
++	if (ca->x > cb->x)
++		return 1;
++	return ca->dir - cb->dir;
++}
++
++static void
++fill_polygon_span(int from, int to, int y, uint32 colour, uint32 bg, uint8 opcode,
++	  const uint8 * stipple, int sxorigin, int syorigin, bool use_stipple)
++{
++	int k;
++
++	for (k = from; k < to; k++)
++	{
++		if (use_stipple)
++		{
++			int bx = ((k - sxorigin) % 8 + 8) % 8;
++			int by = ((y - syorigin) % 8 + 8) % 8;
++			if (stipple[by * 8 + (bx >> 3)] & (0x80 >> (bx & 7)))
++				plot(k, y, colour, opcode);
++			else
++				plot(k, y, bg, opcode);
++		}
++		else
++			plot(k, y, colour, opcode);
++	}
++}
++
++/* Scanline polygon fill honouring the ALTERNATE (even-odd) and WINDING
++   fill modes, with an optional 8x8 brush stipple. */
++static void
++fill_polygon(RD_POINT * point, int npoints, uint32 colour, uint8 opcode,
++	     uint8 fillmode, const uint8 * stipple, int sxorigin, int syorigin,
++	     uint32 bg, bool use_stipple)
++{
++	int i, j;
++	int miny, maxy;
++	PolyCrossing cross[256];
++
++	if (npoints < 3 || g_fb == NULL)
++		return;
++
++	miny = maxy = point[0].y;
++	for (i = 1; i < npoints; i++)
++	{
++		if (point[i].y < miny)
++			miny = point[i].y;
++		if (point[i].y > maxy)
++			maxy = point[i].y;
++	}
++	if (miny < 0)
++		miny = 0;
++	if (maxy >= g_fb_height)
++		maxy = g_fb_height - 1;
++
++	for (j = miny; j <= maxy; j++)
++	{
++		float ycenter = j + 0.5f;
++		int nxs = 0;
++		int winding = 0;
++
++		for (i = 0; i < npoints && nxs < 256; i++)
++		{
++			RD_POINT a = point[i];
++			RD_POINT b = point[(i + 1) % npoints];
++			float ay = a.y, by = b.y;
++			float t;
++			int x;
++
++			if (ay == by)
++				continue;
++			if (!((ycenter >= ay && ycenter < by) ||
++			      (ycenter >= by && ycenter < ay)))
++				continue;
++			t = (ycenter - ay) / (by - ay);
++			x = (int) (a.x + t * (b.x - a.x));
++			cross[nxs].x = x;
++			cross[nxs].dir = (by > ay) ? 1 : -1;
++			nxs++;
++		}
++		if (nxs < 2)
++			continue;
++		qsort(cross, nxs, sizeof(cross[0]), crossing_cmp);
++
++		if (fillmode == WINDING)
++		{
++			int span_start = -1;
++
++			winding = 0;
++			for (i = 0; i < nxs; i++)
++			{
++				int before = winding;
++				winding += cross[i].dir;
++				if (before == 0 && winding != 0)
++					span_start = cross[i].x;
++				else if (before != 0 && winding == 0 && span_start >= 0)
++				{
++					fill_polygon_span(span_start, cross[i].x, j, colour, bg,
++						  opcode, stipple, sxorigin, syorigin,
++						  use_stipple);
++					span_start = -1;
++				}
++			}
++		}
++		else
++		{
++			for (i = 0; i + 1 < nxs; i += 2)
++				fill_polygon_span(cross[i].x, cross[i + 1].x, j, colour, bg, opcode,
++					  stipple, sxorigin, syorigin, use_stipple);
++		}
++	}
++}
++
++void
++ui_polygon(uint8 opcode, uint8 fillmode, RD_POINT * point, int npoints,
++	   BRUSH * brush, uint32 bgcolour, uint32 fgcolour)
++{
++	uint8 style = brush ? brush->style : 0;
++	uint8 ipattern[8];
++	uint8 *stipple = NULL;
++	uint32 bg = TRANSLATE(bgcolour);
++	uint32 fg = TRANSLATE(fgcolour);
++	int i;
++
++	g_foreground = fg;
++	g_background = bg;
++
++	switch (style)
++	{
++		case 0:
++			fill_polygon(point, npoints, fg, opcode, fillmode,
++				     NULL, 0, 0, 0, false);
++			break;
++		case 2:
++			fill_polygon(point, npoints, fg, opcode, fillmode,
++				     hatch_patterns + brush->pattern[0] * 8, brush->xorigin,
++				     brush->yorigin, bg, true);
++			break;
++		case 3:
++			if (brush->bd == NULL)
++			{
++				for (i = 0; i != 8; i++)
++					ipattern[7 - i] = brush->pattern[i];
++				stipple = ipattern;
++			}
++			else if (brush->bd->colour_code > 1)
++			{
++				/* tiled brushes are rare in polygon fills; fall back
++				   to the solid colour rather than dropping the order */
++				fill_polygon(point, npoints, fg, opcode, fillmode,
++					     NULL, 0, 0, 0, false);
++				break;
++			}
++			else
++				stipple = brush->bd->data;
++			if (stipple != NULL)
++				fill_polygon(point, npoints, bg, opcode, fillmode, stipple,
++					     brush->xorigin, brush->yorigin, fg, true);
++			break;
++		default:
++			logger(GUI, Warning, "Unimplemented brush type %d", style);
++			break;
++	}
++}
++
++void
++ui_ellipse(uint8 opcode, uint8 fillmode, int x, int y, int cx, int cy,
++	   BRUSH * brush, uint32 bgcolour, uint32 fgcolour)
++{
++	int i, j;
++	int rx = cx / 2, ry = cy / 2;
++	int ox = x + rx, oy = y + ry;
++	uint32 fg = TRANSLATE(fgcolour);
++	uint32 bg = TRANSLATE(bgcolour);
++	uint8 style = brush ? brush->style : 0;
++	uint8 ipattern[8];
++	uint8 *stipple = NULL;
++	bool filled = (fillmode == 1);
++
++	g_foreground = fg;
++	g_background = bg;
++
++	if (rx <= 0 || ry <= 0)
++		return;
++
++	if (style == 3)
++	{
++		if (brush->bd == NULL)
++		{
++			for (i = 0; i != 8; i++)
++				ipattern[7 - i] = brush->pattern[i];
++			stipple = ipattern;
++		}
++		else if (brush->bd->colour_code <= 1)
++			stipple = brush->bd->data;
++	}
++	else if (style == 2)
++		stipple = hatch_patterns + brush->pattern[0] * 8;
++
++	for (j = -ry; j <= ry; j++)
++	{
++		for (i = -rx; i <= rx; i++)
++		{
++			double nx = (i + 0.5) / rx, ny = (j + 0.5) / ry;
++			double d = nx * nx + ny * ny;
++			int px = ox + i, py = oy + j;
++
++			if (filled)
++			{
++				if (d > 1.0)
++					continue;
++			}
++			else
++			{
++				/* one pixel thick outline */
++				if (d < 0.80 || d > 1.20)
++					continue;
++			}
++
++			if (stipple != NULL)
++			{
++				int bx = ((px - brush->xorigin) % 8 + 8) % 8;
++				int by = ((py - brush->yorigin) % 8 + 8) % 8;
++				if (stipple[by * 8 + (bx >> 3)] & (0x80 >> (bx & 7)))
++					plot(px, py, fg, opcode);
++				else
++					plot(px, py, bg, opcode);
++			}
++			else
++				plot(px, py, fg, opcode);
++		}
++	}
++}
++
++void
++ui_draw_glyph(int mixmode, int x, int y, int cx, int cy, RD_HGLYPH glyph,
++	      int srcx, int srcy, uint32 bgcolour, uint32 fgcolour)
++{
++	VosGlyph *g = (VosGlyph *) glyph;
++
++	(void) srcx;
++	(void) srcy;
++	if (g == NULL)
++		return;
++	draw_glyph(x, y, cx, cy, g, mixmode, TRANSLATE(fgcolour), TRANSLATE(bgcolour));
++}
++
++#define DO_GLYPH(ttext, idx) \
++{ \
++	glyph = cache_get_font(font, ttext[idx]); \
++	if (!(flags & TEXT2_IMPLICIT_X)) \
++	{ \
++		xyoffset = ttext[++idx]; \
++		if (xyoffset & 0x80) \
++		{ \
++			if (flags & TEXT2_VERTICAL) \
++				y += ttext[idx + 1] | (ttext[idx + 2] << 8); \
++			else \
++				x += ttext[idx + 1] | (ttext[idx + 2] << 8); \
++			idx += 2; \
++		} \
++		else \
++		{ \
++			if (flags & TEXT2_VERTICAL) \
++				y += xyoffset; \
++			else \
++				x += xyoffset; \
++		} \
++	} \
++	if (glyph != NULL) \
++	{ \
++		x1 = x + glyph->offset; \
++		y1 = y + glyph->baseline; \
++		draw_glyph(x1, y1, glyph->width, glyph->height, (VosGlyph *) glyph->pixmap, \
++			   MIX_TRANSPARENT, fg, bg); \
++		if (flags & TEXT2_IMPLICIT_X) \
++			x += glyph->width; \
++	} \
++}
++
++void
++ui_draw_text(uint8 font, uint8 flags, uint8 opcode, int mixmode, int x, int y,
++	     int clipx, int clipy, int clipcx, int clipcy, int boxx, int boxy,
++	     int boxcx, int boxcy, BRUSH * brush, uint32 bgcolour, uint32 fgcolour,
++	     uint8 * text, uint8 length)
++{
++	FONTGLYPH *glyph;
++	DATABLOB *entry;
++	int i, j, xyoffset, x1, y1;
++	uint32 bg = TRANSLATE(bgcolour);
++	uint32 fg = TRANSLATE(fgcolour);
++
++	(void) opcode;
++	(void) brush;
++
++	g_foreground = fg;
++	g_background = bg;
++
++	/* Sometimes the boxcx value is something really large; clamp it. */
++	if (boxx + boxcx > g_fb_width)
++		boxcx = g_fb_width - boxx;
++
++	if (boxcx > 1)
++		fill_rect(boxx, boxy, boxcx, boxcy, bg, ROP2_COPY);
++	else if (mixmode == MIX_OPAQUE)
++		fill_rect(clipx, clipy, clipcx, clipcy, bg, ROP2_COPY);
++
++	for (i = 0; i < length;)
++	{
++		switch (text[i])
++		{
++			case 0xff:
++				if (i + 3 > length)
++				{
++					logger(GUI, Warning, "ui_draw_text(), skipping short 0xff command");
++					i = length = 0;
++					break;
++				}
++				cache_put_text(text[i + 1], text, text[i + 2]);
++				i += 3;
++				length -= i;
++				text = &(text[i]);
++				i = 0;
++				break;
++
++			case 0xfe:
++				if (i + 2 > length)
++				{
++					logger(GUI, Warning, "ui_draw_text(), skipping short 0xfe command");
++					i = length = 0;
++					break;
++				}
++				entry = cache_get_text(text[i + 1]);
++				if (entry != NULL && entry->data != NULL)
++				{
++					if ((((uint8 *) (entry->data))[1] == 0)
++					    && (!(flags & TEXT2_IMPLICIT_X)) && (i + 2 < length))
++					{
++						if (flags & TEXT2_VERTICAL)
++							y += text[i + 2];
++						else
++							x += text[i + 2];
++					}
++					for (j = 0; j < entry->size; j++)
++						DO_GLYPH(((uint8 *) (entry->data)), j);
++				}
++				if (i + 2 < length)
++					i += 3;
++				else
++					i += 2;
++				length -= i;
++				text = &(text[i]);
++				i = 0;
++				break;
++
++			default:
++				DO_GLYPH(text, i);
++				i++;
++				break;
++		}
++	}
++}
++
++void
++ui_desktop_save(uint32 offset, int x, int y, int cx, int cy)
++{
++	uint8 *data;
++	int i, j;
++
++	if (g_fb == NULL)
++		return;
++	if (x < 0 || y < 0 || x + cx > g_fb_width || y + cy > g_fb_height)
++		return;
++
++	offset *= 4;
++	data = (uint8 *) xmalloc((size_t) cx * cy * 4);
++	for (j = 0; j < cy; j++)
++	{
++		uint32 *src = g_fb + (y + j) * g_fb_width + x;
++		uint32 *dst = (uint32 *) (data + (size_t) j * cx * 4);
++		for (i = 0; i < cx; i++)
++			dst[i] = src[i];
++	}
++	cache_put_desktop(offset, cx, cy, cx * 4, 4, data);
++	xfree(data);
++}
++
++void
++ui_desktop_restore(uint32 offset, int x, int y, int cx, int cy)
++{
++	uint8 *data;
++	int i, j;
++
++	offset *= 4;
++	data = cache_get_desktop(offset, cx, cy, 4);
++	if (data == NULL || g_fb == NULL)
++		return;
++
++	for (j = 0; j < cy; j++)
++	{
++		int dy = y + j;
++		if (dy < 0 || dy >= g_fb_height)
++			continue;
++		for (i = 0; i < cx; i++)
++		{
++			int dx = x + i;
++			if (dx < 0 || dx >= g_fb_width)
++				continue;
++			g_fb[dy * g_fb_width + dx] = ((uint32 *) data)[j * cx + i];
++		}
++	}
++	mark_dirty(x, y, cx, cy);
++}
++
++void
++ui_begin_update(void)
++{
++}
++
++void
++ui_end_update(void)
++{
++	flush_dirty();
++}
++
++/* ------------------------------------------------------------------ */
++/* seamless RDP and clipboard: not implemented on V\OS yet             */
++
++static void
++gap_once(const char *what)
++{
++	static RD_BOOL said = False;
++
++	if (said)
++		return;
++	said = True;
++	logger(GUI, Warning, "%s is not implemented by the V\\OS backend", (char *) what);
++}
++
++void ui_seamless_begin(RD_BOOL hidden) { (void) hidden; gap_once("SeamlessRDP"); }
++void ui_seamless_end(void) { }
++void ui_seamless_hide_desktop(void) { }
++void ui_seamless_unhide_desktop(void) { }
++void ui_seamless_toggle(void) { }
++void ui_seamless_create_window(unsigned long id, unsigned long group,
++			       unsigned long parent, unsigned long flags)
++{
++	(void) id; (void) group; (void) parent; (void) flags;
++}
++void ui_seamless_destroy_window(unsigned long id, unsigned long flags)
++{ (void) id; (void) flags; }
++void ui_seamless_destroy_group(unsigned long id, unsigned long flags)
++{ (void) id; (void) flags; }
++void ui_seamless_seticon(unsigned long id, const char *format, int width,
++			 int height, int chunk, const char *data, size_t chunk_len)
++{
++	(void) id; (void) format; (void) width; (void) height;
++	(void) chunk; (void) data; (void) chunk_len;
++}
++void ui_seamless_delicon(unsigned long id, const char *format, int width, int height)
++{ (void) id; (void) format; (void) width; (void) height; }
++void ui_seamless_move_window(unsigned long id, int x, int y, int width,
++			     int height, unsigned long flags)
++{ (void) id; (void) x; (void) y; (void) width; (void) height; (void) flags; }
++void ui_seamless_restack_window(unsigned long id, unsigned long behind,
++				unsigned long flags)
++{ (void) id; (void) behind; (void) flags; }
++void ui_seamless_settitle(unsigned long id, const char *title, unsigned long flags)
++{ (void) id; (void) title; (void) flags; }
++void ui_seamless_setstate(unsigned long id, unsigned int state, unsigned long flags)
++{ (void) id; (void) state; (void) flags; }
++void ui_seamless_syncbegin(unsigned long flags) { (void) flags; }
++void ui_seamless_ack(unsigned int serial) { (void) serial; }
++
++void
++ui_clip_format_announce(uint8 * data, uint32 length)
++{
++	(void) data;
++	(void) length;
++	gap_once("Clipboard redirection");
++}
++
++void
++ui_clip_handle_data(uint8 * data, uint32 length)
++{
++	(void) data;
++	(void) length;
++}
++
++void
++ui_clip_request_failed(void)
++{
++}
++
++void
++ui_clip_request_data(uint32 format)
++{
++	(void) format;
++}
++
++void
++ui_clip_sync(void)
++{
++}
++
++void
++ui_clip_set_mode(const char *optarg)
++{
++	(void) optarg;
++}
++
++/* ------------------------------------------------------------------ */
++/* modifier state, reported to the keymap code                        */
++
++unsigned int
++read_keyboard_state(void)
++{
++	return g_last_state;
++}
++
++RD_BOOL
++get_key_state(unsigned int state, uint32 keysym)
++{
++	switch (keysym)
++	{
++		case XK_Shift_L:
++		case XK_Shift_R:
++			return (state & ShiftMask) ? True : False;
++		case XK_Control_L:
++		case XK_Control_R:
++			return (state & ControlMask) ? True : False;
++		case XK_Alt_L:
++		case XK_Alt_R:
++		case XK_Meta_L:
++		case XK_Meta_R:
++			return (state & Mod1Mask) ? True : False;
++		case XK_Super_L:
++		case XK_Super_R:
++		case XK_Hyper_L:
++		case XK_Hyper_R:
++			return (state & Mod4Mask) ? True : False;
++		case XK_Num_Lock:
++			return (state & Mod2Mask) ? True : False;
++		case XK_Caps_Lock:
++			return (state & LockMask) ? True : False;
++		case XK_Mode_switch:
++		case XK_ISO_Level3_Shift:
++			return (state & Mod5Mask) ? True : False;
++		case XK_Scroll_Lock:
++			return (state & Mod3Mask) ? True : False;
++		default:
++			break;
++	}
++	return False;
++}
++
++/* ------------------------------------------------------------------ */
++/* event pump                                                          */
++
++static void
++handle_key_event(const InputEvent & ev)
++{
++	uint32 keysym = keysym_from_event(ev);
++	uint32 state = state_from_modifiers(ev.modifiers);
++	uint32 keycode = keycode_from_event(ev);
++	uint32 ev_time = (uint32) time(NULL);
++	RD_BOOL down = (ev.type == EV_KEY_DOWN) ? True : False;
++
++	g_numlock_on = (ev.modifiers & B_NUM_LOCK) ? True : False;
++	g_capslock_on = (ev.modifiers & B_CAPS_LOCK) ? True : False;
++	g_last_state = state;
++
++	if (keysym == 0)
++		return;
++
++	track_pressed(keysym, down);
++
++	if (down)
++		set_keypress_keysym(keycode, keysym);
++	else
++		keysym = reset_keypress_keysym(keycode, keysym);
++
++	if (handle_special_keys(keysym, state, ev_time, down))
++		return;
++
++	xkeymap_send_keys(keysym, keycode, state, ev_time, down, 0);
++}
++
++static void
++handle_mouse_event(const InputEvent & ev)
++{
++	uint16 button, input_type = 0;
++	uint16 flags = 0;
++	int phys;
++
++	if (ev.type == EV_MOUSE_MOVE)
++	{
++		rdp_send_input(time(NULL), RDP_INPUT_MOUSE, MOUSE_FLAG_MOVE, ev.x, ev.y);
++		return;
++	}
++
++	/* Haiku: primary = left, secondary = right, tertiary = middle */
++	phys = 0;
++	if (ev.button & B_PRIMARY_MOUSE_BUTTON)
++		phys = 1;
++	else if (ev.button & B_TERTIARY_MOUSE_BUTTON)
++		phys = 2;
++	else if (ev.button & B_SECONDARY_MOUSE_BUTTON)
++		phys = 3;
++
++	if (phys == 0)
++		return;
++
++	button = xkeymap_translate_button(phys, &input_type);
++	if (button == 0)
++		return;
++
++	if (ev.type == EV_MOUSE_DOWN)
++		flags = MOUSE_FLAG_DOWN;
++
++	rdp_send_input(time(NULL), input_type, flags | button, ev.x, ev.y);
++}
++
++static void
++handle_wheel_event(const InputEvent & ev)
++{
++	uint16 button, input_type = 0;
++	int phys = (ev.button > 0) ? 4 : 5;
++
++	button = xkeymap_translate_button(phys, &input_type);
++	if (button == 0)
++		return;
++	rdp_send_input(time(NULL), input_type, MOUSE_FLAG_DOWN | button, ev.x, ev.y);
++}
++
++/* Returns false when the user asked to quit. */
++static bool
++process_events(void)
++{
++	InputEvent ev;
++	int handled = 0;
++
++	while (handled++ < 64 && pop_event(&ev))
++	{
++		switch (ev.type)
++		{
++			case EV_QUIT:
++				return false;
++			case EV_KEY_DOWN:
++			case EV_KEY_UP:
++				handle_key_event(ev);
++				break;
++			case EV_MOUSE_MOVE:
++			case EV_MOUSE_DOWN:
++			case EV_MOUSE_UP:
++				handle_mouse_event(ev);
++				break;
++			case EV_MOUSE_WHEEL:
++				handle_wheel_event(ev);
++				break;
++			case EV_FOCUS:
++				if (ev.active)
++					reset_modifier_keys();
++				break;
++			default:
++				break;
++		}
++	}
++	flush_dirty();
++	return true;
++}
++
++/* ------------------------------------------------------------------ */
++/* main loop multiplexing                                              */
++
++static RD_BOOL
++process_fds(int rdp_socket, int ms)
++{
++	int n, ret;
++	fd_set rfds, wfds;
++	struct timeval tv;
++	RD_BOOL s_timeout = False;
++
++	FD_ZERO(&rfds);
++	FD_ZERO(&wfds);
++	FD_SET(rdp_socket, &rfds);
++	n = rdp_socket;
++	if (g_wake_pipe[0] >= 0)
++	{
++		FD_SET(g_wake_pipe[0], &rfds);
++		if (g_wake_pipe[0] > n)
++			n = g_wake_pipe[0];
++	}
++
++	tv.tv_sec = ms / 1000;
++	tv.tv_usec = (ms - (tv.tv_sec * 1000)) * 1000;
++
++	rdpdr_add_fds(&n, &rfds, &wfds, &tv, &s_timeout);
++	seamless_select_timeout(&tv);
++	ctrl_add_fds(&n, &rfds);
++
++	n++;
++
++	ret = select(n, &rfds, &wfds, NULL, &tv);
++	if (ret <= 0)
++	{
++		if (ret == -1 && errno != EINTR)
++			logger(GUI, Error, "process_fds(), select failed: %s", strerror(errno));
++		if (s_timeout)
++			rdpdr_check_fds(&rfds, &wfds, (RD_BOOL) True);
++		return False;
++	}
++
++	if (g_wake_pipe[0] >= 0 && FD_ISSET(g_wake_pipe[0], &rfds))
++		drain_wake_pipe();
++
++	rdpdr_check_fds(&rfds, &wfds, (RD_BOOL) False);
++	ctrl_check_fds(&rfds, &wfds);
++
++	if (FD_ISSET(rdp_socket, &rfds))
++		return True;
++
++	return False;
++}
++
++static RD_BOOL
++timeval_is_set(struct timeval *time)
++{
++	return (time->tv_sec == 0 && time->tv_usec == 0) ? False : True;
++}
++
++static uint32
++time_difference_in_ms(struct timeval then, struct timeval now)
++{
++	uint32 ms = 0;
++
++	ms += (now.tv_sec - then.tv_sec) * 1000;
++	ms += (now.tv_usec - then.tv_usec) / 1000;
++	return ms;
++}
++
++/* Handle a pending resize.  Resize is handled by either a
++   disconnect/reconnect sequence or online using RDPEDISP messages. */
++static RD_BOOL
++process_pending_resize(void)
++{
++	time_t now_ts;
++	struct timeval now;
++
++	/* Rate limit resize events */
++	gettimeofday(&now, NULL);
++	if (time_difference_in_ms(g_resize_timer, now) <= 500)
++		return False;
++
++	if (timeval_is_set(&g_pending_resize_defer_timer) &&
++	    time_difference_in_ms(g_pending_resize_defer_timer, now) >= 2000)
++	{
++		g_pending_resize_defer_timer.tv_sec = g_pending_resize_defer_timer.tv_usec = 0;
++		g_pending_resize_defer = False;
++	}
++	if (g_pending_resize_defer == True)
++		return False;
++
++	if (g_fullscreen || g_seamless_rdp)
++		ui_get_screen_size(&g_requested_session_width, &g_requested_session_height);
++	else
++	{
++		g_requested_session_width = g_window_width;
++		g_requested_session_height = g_window_height;
++	}
++
++	if (rdpedisp_is_available() == False)
++	{
++		logger(GUI, Verbose, "Window resize detected, reconnecting to new size %dx%d",
++		       g_requested_session_width, g_requested_session_height);
++		return True;
++	}
++
++	now_ts = time(NULL);
++	if (now_ts - g_wait_for_deactivate_ts <= 5)
++		return False;
++
++	logger(GUI, Verbose, "Window resize detected, requesting matching session size %dx%d",
++	       g_requested_session_width, g_requested_session_height);
++	rdpedisp_set_session_size(g_requested_session_width, g_requested_session_height);
++	g_pending_resize = False;
++	g_wait_for_deactivate_ts = now_ts;
++	return False;
++}
++
++void
++ui_select(int rdp_socket)
++{
++	int timeout;
++	RD_BOOL rdp_socket_has_data = False;
++
++	while (g_exit_mainloop == False && rdp_socket_has_data == False)
++	{
++		if (!process_events())
++		{
++			g_user_quit = True;
++			g_exit_mainloop = True;
++			g_pending_resize = False;
++			continue;
++		}
++
++		if (g_pending_resize == True && g_dynamic_session_resize)
++		{
++			if (process_pending_resize() == True)
++			{
++				g_exit_mainloop = True;
++				continue;
++			}
++		}
++
++		timeout = 60000;
++		if (events_pending())
++			timeout = 0;
++		else if (g_pending_resize == True)
++			timeout = 100;
++
++		rdp_socket_has_data = process_fds(rdp_socket, timeout);
++	}
++}
++
++/* ------------------------------------------------------------------ */
++/* entry point                                                         */
++
++static int g_argc = 0;
++static char **g_argv = NULL;
++static int g_exit_code = 0;
++
++static int32
++session_thread(void * /* unused */)
++{
++	g_exit_code = rdesktop_main(g_argc, g_argv);
++	if (be_app != NULL)
++		be_app->PostMessage(B_QUIT_REQUESTED);
++	return g_exit_code;
++}
++
++int
++main(int argc, char **argv)
++{
++	thread_id tid;
++	status_t result;
++	int flags;
++
++	g_app = new BApplication("application/x-vnd.vos-Rdesktop");
++
++	if (pipe(g_wake_pipe) == 0)
++	{
++		flags = fcntl(g_wake_pipe[0], F_GETFL, 0);
++		fcntl(g_wake_pipe[0], F_SETFL, flags | O_NONBLOCK);
++		flags = fcntl(g_wake_pipe[1], F_GETFL, 0);
++		fcntl(g_wake_pipe[1], F_SETFL, flags | O_NONBLOCK);
++	}
++	else
++	{
++		g_wake_pipe[0] = g_wake_pipe[1] = -1;
++	}
++
++	g_argc = argc;
++	g_argv = argv;
++
++	tid = spawn_thread(session_thread, "rdesktop session", B_NORMAL_PRIORITY, NULL);
++	if (tid < 0)
++	{
++		fprintf(stderr, "rdesktop: cannot start the session thread\n");
++		return EX_OSERR;
++	}
++	resume_thread(tid);
++
++	g_app->Run();
++
++	/* the application is going away: unblock the session thread */
++	g_exit_mainloop = True;
++	g_user_quit = True;
++	wake_session();
++	wait_for_thread(tid, &result);
++
++	if (g_wake_pipe[0] >= 0)
++		close(g_wake_pipe[0]);
++	if (g_wake_pipe[1] >= 0)
++		close(g_wake_pipe[1]);
++
++	return g_exit_code;
++}

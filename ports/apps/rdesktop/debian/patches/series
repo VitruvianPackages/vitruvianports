@@ -1,0 +1,6 @@
+0001-build-add-a-VOS-Makefile-Engine-Makefile.patch
+0002-vos-add-a-native-keysym-layer.patch
+0003-vos-add-the-app_server-display-backend.patch
+0004-xkeymap-drop-the-X11-includes-and-display-state.patch
+0005-remove-the-X11-backend.patch
+0006-rdesktop-rename-main-to-rdesktop_main.patch

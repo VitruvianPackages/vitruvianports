@@ -1,0 +1,20 @@
+Source: rdesktop
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libgnutls28-dev, nettle-dev, libtasn1-6-dev, libgmp-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/rdesktop/rdesktop
+
+Package: rdesktop
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Remote Desktop Protocol client
+ rdesktop is a client for the Microsoft Windows Remote Desktop Services
+ (Terminal Services) protocol, RDP. It renders the remote session in a
+ single window and forwards the local keyboard, pointer and clipboard
+ to the server.
+ .
+ This build uses the native V\OS app_server display backend instead of
+ the upstream X11 one.

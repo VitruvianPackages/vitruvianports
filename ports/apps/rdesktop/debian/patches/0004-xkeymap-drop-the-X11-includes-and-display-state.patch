@@ -1,0 +1,91 @@
+Description: xkeymap: drop the X11 includes and display state
+ xkeymap.c pulled in X11/Xlib.h and X11/Xatom.h for the keysym
+ headers and read the server keycodes through XDisplayKeycodes. With
+ the native keysym layer in place the includes go away, the
+ XDisplayKeycodes call is replaced by the fixed X11-compatible
+ min_keycode of 8, and the extern Display/Window globals that lived
+ here move into the backend. read_keyboard_state() is now supplied by
+ the backend, so its X11 body is dropped.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Origin: vendor
+Last-Update: 2026-11-28
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+diff --git a/xkeymap.c b/xkeymap.c
+index a9f8085..9dec32e 100644
+--- a/xkeymap.c
++++ b/xkeymap.c
+@@ -20,23 +20,19 @@
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
+-#include <X11/Xlib.h>
+-#include <X11/keysym.h>
+-
+ #include <ctype.h>
+ #include <limits.h>
+ #include <time.h>
+ #include <string.h>
+ #include <assert.h>
+ #include "rdesktop.h"
++#include "voskeysym.h"
+ #include "scancodes.h"
+ 
+ #define KEYMAP_SIZE 0x7f+1
+ #define KEYMAP_MASK 0x7f
+ #define KEYMAP_MAX_LINE_LENGTH 80
+ 
+-extern Display *g_display;
+-extern Window g_wnd;
+ extern char g_keymapname[16];
+ extern unsigned int g_keylayout;
+ extern int g_keyboard_type;
+@@ -543,15 +539,16 @@ xkeymap_read(char *mapname)
+ void
+ xkeymap_init(void)
+ {
+-	unsigned int max_keycode;
+-
+ 	if (strcmp(g_keymapname, "none"))
+ 	{
+ 		if (xkeymap_read(g_keymapname))
+ 			keymap_loaded = True;
+ 	}
+ 
+-	XDisplayKeycodes(g_display, &min_keycode, (int *) &max_keycode);
++	/* The X backend learned the server's keycode range from the display.
++	   The V\OS backend has no X server: keycodes come from the window
++	   system and are always in the 8..255 range the keymap code expects. */
++	min_keycode = 8;
+ }
+ 
+ static void
+@@ -923,7 +920,7 @@ get_ksname(uint32 keysym)
+ 
+ 	if (keysym == NoSymbol)
+ 		ksname = "NoSymbol";
+-	else if (!(ksname = XKeysymToString(keysym)))
++	else if (!(ksname = (char *) XKeysymToString(keysym)))
+ 		ksname = "(no name)";
+ 
+ 	return ksname;
+@@ -1035,16 +1032,8 @@ ensure_remote_modifiers(uint32 ev_time, key_translation tr)
+ }
+ 
+ 
+-unsigned int
+-read_keyboard_state()
+-{
+-	unsigned int state;
+-	Window wdummy;
+-	int dummy;
+-
+-	XQueryPointer(g_display, g_wnd, &wdummy, &wdummy, &dummy, &dummy, &dummy, &dummy, &state);
+-	return state;
+-}
++/* read_keyboard_state() is provided by the display backend: it reports the
++   modifier state the window system last told us about. */
+ 
+ 
+ uint16

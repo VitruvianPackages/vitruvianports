@@ -1,0 +1,110 @@
+Description: add a V\OS Makefile-Engine Makefile
+ Upstream builds with autotools (configure.ac + Makefile.in). The
+ dh-vos vos_makefile_engine buildsystem class instead drives a
+ Makefile-Engine project: it passes DEVEL_DIRECTORY, MIMESET and
+ OBJ_DIR on the make command line and installs obj/$(NAME). This
+ Makefile lists the protocol sources, the new keysym layer and the
+ app_server backend, and links the gnutls/nettle/hogweed/tasn1/gmp
+ stack that configure.ac probes for. PACKAGE_VERSION and KEYMAP_PATH
+ come from AC_INIT and the X11 keymap directory respectively.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Origin: vendor
+Last-Update: 2026-11-28
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+
+diff --git a/Makefile b/Makefile
+new file mode 100644
+index 0000000..7d9e9d9
+--- /dev/null
++++ b/Makefile
+@@ -0,0 +1,89 @@
++## Application Specific Settings ---------------------------------------------
++
++#	specify the name of the binary
++NAME = rdesktop
++
++#	specify the type of binary: APP (application)
++TYPE = APP
++
++#	the application's MIME signature
++APP_MIME_SIG = application/x-vnd.vos-Rdesktop
++
++#	specify the source files to use (flat: the engine strips directories)
++SRCS = asn.c bitmap.c cache.c channels.c cliprdr.c ctrl.c disk.c dvc.c \
++       iso.c licence.c lspci.c mcs.c mppc.c orders.c parallel.c \
++       printer.c printercache.c pstcache.c rdesktop.c \
++       rdp.c rdp5.c rdpdr.c rdpedisp.c seamless.c secure.c serial.c \
++       ssl.c stream.c tcp.c utils.c xkeymap.c \
++       voskeysym.c voswin.cpp
++
++#	specify the resource definition files to use
++RDEFS =
++
++#	specify the resource files to use
++RSRCS =
++
++#	specify additional libraries to link against
++LIBS = be root $(STDCPPLIBS) gnutls nettle hogweed tasn1 gmp
++
++#	additional paths to directories following the standard libXXX naming
++LIBPATHS =
++
++#	additional paths to look for system headers
++SYSTEM_INCLUDE_PATHS =
++
++#	additional paths to look for local headers
++LOCAL_INCLUDE_PATHS =
++
++#	specify the level of optimization: NONE, SOME, FULL
++OPTIMIZE = FULL
++
++#	specify any preprocessor symbols to be defined
++DEFINES = PACKAGE_VERSION=\"1.9.0\" \
++	  L_ENDIAN \
++	  HAVE_SYS_SELECT_H \
++	  HAVE_SYSEXITS_H \
++	  HAVE_LOCALE_H \
++	  HAVE_LANGINFO_H \
++	  HAVE_STDINT_H \
++	  HAVE_INTTYPES_H \
++	  HAVE_SYS_PARAM_H \
++	  HAVE_SYS_VFS_H \
++	  HAVE_SYS_MOUNT_H \
++	  HAVE_SYS_STATFS_H \
++	  HAVE_SYS_STATVFS_H \
++	  HAVE_MNTENT_H \
++	  HAVE_SETMNTENT \
++	  HAVE_DIRFD=1 \
++	  HAVE_DECL_DIRFD=1 \
++	  STAT_STATVFS=1 \
++	  KEYMAP_PATH=\"/system/data/rdesktop/keymaps/\"
++
++#	specify special warning levels
++WARNINGS =
++
++#	specify whether image symbols will be created
++SYMBOLS =
++
++#	specify debug settings
++DEBUGGER =
++
++#	specify additional compiler flags for all files
++COMPILER_FLAGS = -Wno-write-strings -Wno-format-security
++
++#	specify additional linker flags
++LINKER_FLAGS =
++
++#	specify the version of this particular item
++APP_VERSION = 1 0 0
++
++DRIVER_PATH =
++
++## include the makefile-engine
++DEVEL_DIRECTORY := \
++	$(shell if findpaths > /dev/null 2>&1 ; then \
++		findpaths -r "makefile_engine" B_FIND_PATH_DEVELOP_DIRECTORY ; \
++	else \
++		finddir B_SYSTEM_DEVELOP_DIRECTORY ; \
++	fi)
++include $(DEVEL_DIRECTORY)/etc/makefile-engine
