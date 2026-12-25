@@ -1,0 +1,50 @@
+Description: give PlainText the includes it only got transitively upstream
+ PlainText/main.cp ships with two includes (Sound.h, InterfaceDefs.h)
+ and then declares Identify/Translate in terms of BPositionIO and
+ BMessage and uses translator_info, translation_format, BNode, BString,
+ is_kind_of and attr_info; PlainText/TransWP.h derives from BArchivable
+ and declares BPicture members while including neither Archiving.h nor
+ Picture.h (HTML/TransWP.h does include Picture.h - upstream is simply
+ inconsistent between the two copies). On the legacy system those types
+ arrived through long transitive include chains; on V\OS the chains are
+ shorter and the build stops with
+   PlainText/main.cp:3:38: error: 'BPositionIO' was not declared in this scope
+   PlainText/TransWP.h:24:41: error: expected class-name before '{' token
+   PlainText/TransWP.h:71:24: error: 'BArchivable' does not name a type
+   PlainText/main.cp:118:19: error: aggregate 'attr_info bogus' has
+          incomplete type and cannot be defined
+ Add the missing includes to main.cp (ClassInfo.h, DataIO.h, Message.h,
+ Node.h, String.h, fs_attr.h, TranslationDefs.h, TranslatorFormats.h)
+ and Picture.h to TransWP.h, matching what HTML already does. These are
+ genuine missing includes, not API changes.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/TransPlus
+Last-Update: 2026-12-02
+--- a/PlainText/main.cp
++++ b/PlainText/main.cp
+@@ -1,5 +1,13 @@
+ #include <Sound.h>
+ #include <InterfaceDefs.h>
++#include <ClassInfo.h>
++#include <DataIO.h>
++#include <Message.h>
++#include <Node.h>
++#include <String.h>
++#include <fs_attr.h>
++#include <TranslationDefs.h>
++#include <TranslatorFormats.h>
+ extern "C" _EXPORT status_t Identify(BPositionIO *inSource,const translation_format *inFormat,
+   BMessage *ioExtension,translator_info *outInfo, uint32 outType);
+   
+--- a/PlainText/TransWP.h
++++ b/PlainText/TransWP.h
+@@ -2,6 +2,8 @@
+ 
+ #define _TRANS_WP_H
+ 
++#include <Picture.h>
++
+ enum { //-------------Common text attributes, use in WP_Attr::attr_type-----------
+ 	font = 'FONT',
+ 	color = 'COLR',

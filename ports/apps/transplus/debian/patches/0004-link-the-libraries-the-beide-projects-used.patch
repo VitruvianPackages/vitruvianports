@@ -1,0 +1,46 @@
+Description: link the libraries the BeIDE projects used, not none
+ Upstream's Makefile, make2 and make3 all ship an empty LIBS= line: the
+ 2015 makefiles were converted from the BeIDE .proj files without
+ carrying the library list over. The BeIDE projects name them
+ (strings HTML/HTML.proj: libbe.so, libroot.so, libtranslation.so;
+ PlainText/StyledEdit-Text.proj: libbe.so, libroot.so), and without them
+ the add-ons link with unresolved references - measured on the V\OS
+ toolchain, `ldd -r` then reports 38 undefined symbols for a
+ -lroot -lm-only link and 5 for -lbe alone (BBitmapStream,
+ BTranslationUtils::GetBitmap), i.e. the package would fail the
+ "no undefined symbols" acceptance check. $(STDCPPLIBS) is appended the
+ same way every other Makefile-Engine port does it: without it the C++
+ runtime entries (operator new, __cxa_guard_*, __gxx_personality_v0) are
+ only reached transitively through libbe.so, dpkg-shlibdeps warns
+ "unresolvable reference ... it's probably a plugin" and leaves
+ libstdc++6 out of Depends. Result with this line: NEEDED lists
+ libroot, libbe, libtranslation, libstdc++.so.6 and `ldd -r` reports no
+ undefined symbols. PlainText needs libtranslation too even though its
+ .proj omits it: its main.cp calls the same BBitmapStream/
+ BTranslationUtils entry points as HTML.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/TransPlus
+Last-Update: 2026-12-02
+--- a/Makefile
++++ b/Makefile
+@@ -54,7 +54,7 @@
+ #	- 	if your library does not follow the standard library naming scheme,
+ #		you need to specify the path to the library and it's name.
+ #		(e.g. for mylib.a, specify "mylib.a" or "path/mylib.a")
+-LIBS = 
++LIBS = be root translation $(STDCPPLIBS)
+ 
+ #	Specify additional paths to directories following the standard libXXX.so
+ #	or libXXX.a naming scheme. You can specify full paths or paths relative
+--- a/make3
++++ b/make3
+@@ -54,7 +54,7 @@
+ #	- 	if your library does not follow the standard library naming scheme,
+ #		you need to specify the path to the library and it's name.
+ #		(e.g. for mylib.a, specify "mylib.a" or "path/mylib.a")
+-LIBS =
++LIBS = be root translation $(STDCPPLIBS)
+ 
+ #	Specify additional paths to directories following the standard libXXX.so
+ #	or libXXX.a naming scheme. You can specify full paths or paths relative

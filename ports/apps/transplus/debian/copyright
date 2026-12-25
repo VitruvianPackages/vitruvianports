@@ -1,0 +1,18 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: TransPlus
+Source: https://github.com/HaikuArchives/TransPlus
+
+Files: *
+Copyright: Nathan Whitehorn and the TransPlus contributors
+ 2015-2017 the HaikuArchives TransPlus contributors
+License: GPL-2
+ README.md distributes TransPlus under the GPL and names Nathan Whitehorn
+ as the original creator; the bundled full text is LICENSE (GNU General
+ Public License version 2). On Debian systems the same text is in
+ /usr/share/common-licenses/GPL-2.
+
+Files: debian/*
+Copyright: 2026, Dario Casalinuovo. All rights reserved.
+License: GPL-2
+ On Debian systems the full text of the GNU General Public License
+ version 2 can be found in /usr/share/common-licenses/GPL-2.

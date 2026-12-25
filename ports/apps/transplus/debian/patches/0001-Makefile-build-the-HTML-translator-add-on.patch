@@ -1,0 +1,38 @@
+Description: build the HTML translator add-on from the root makefile
+ Upstream's root Makefile builds NAME=libtransplus from
+ TransPlus.so/TransWP.cp alone. That object is only the TranslatorWP
+ helper class: it exports none of the translator entry points
+ (Identify/Translate/translatorName/translatorVersion), so the result can
+ never be loaded as a translator, and the debhelper class would install
+ that useless library as the package's add-on. The two add-ons the README
+ ships are HTML and PlainText, and each needs TransPlus.so/TransWP.cp
+ linked in - HTML/main.cp calls TranslatorWP::Instantiate, whose
+ implementation lives there (upstream's make2/make3 leave it out of SRCS
+ and do not link). Retarget the root Makefile at the HTML add-on so the
+ class's obj/$(NAME) build and install produce a real add-on under
+ /system/add-ons/Translators; PlainText is built from make3 by
+ debian/rules.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/TransPlus
+Last-Update: 2026-12-02
+--- a/Makefile
++++ b/Makefile
+@@ -5,7 +5,7 @@
+ ## architecture of Haiku.
+ 
+ # The name of the binary.
+-NAME = libtransplus
++NAME = HTML
+ 
+ # The type of binary, must be one of:
+ #	APP:	Application
+@@ -28,7 +28,7 @@
+ #	means this Makefile will not work correctly if two source files with the
+ #	same name (source.c or source.cpp) are included from different directories.
+ #	Also note that spaces in folder names do not work well with this Makefile.
+-SRCS = TransPlus.so/TransWP.cp
++SRCS = HTML/main.cp TransPlus.so/TransWP.cp
+ 
+ #	Specify the resource definition files to use. Full or relative paths can be
+ #	used.

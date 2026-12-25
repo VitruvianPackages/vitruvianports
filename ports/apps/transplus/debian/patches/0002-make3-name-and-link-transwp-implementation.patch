@@ -1,0 +1,33 @@
+Description: name make3 and link the TranslatorWP implementation into it
+ make3 is upstream's PlainText translator makefile. It shipped with an
+ empty NAME, so the makefile-engine has no obj/$(NAME) to build or
+ install, and with SRCS = PlainText/main.cp only, which cannot link:
+ PlainText/main.cp calls TranslatorWP::Instantiate and the implementation
+ is in TransPlus.so/TransWP.cp. Set NAME = PlainText and add that file to
+ SRCS so the second add-on builds; debian/rules builds it with the same
+ engine overrides the debhelper class passes and installs it next to
+ HTML.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/TransPlus
+Last-Update: 2026-12-02
+--- a/make3
++++ b/make3
+@@ -5,7 +5,7 @@
+ ## architecture of Haiku.
+ 
+ # The name of the binary.
+-NAME =
++NAME = PlainText
+ 
+ # The type of binary, must be one of:
+ #	APP:	Application
+@@ -28,7 +28,7 @@
+ #	means this Makefile will not work correctly if two source files with the
+ #	same name (source.c or source.cpp) are included from different directories.
+ #	Also note that spaces in folder names do not work well with this Makefile.
+-SRCS = PlainText/main.cp
++SRCS = PlainText/main.cp TransPlus.so/TransWP.cp
+ 
+ #	Specify the resource definition files to use. Full or relative paths can be
+ #	used.

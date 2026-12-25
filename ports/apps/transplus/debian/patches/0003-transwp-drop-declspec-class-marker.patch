@@ -1,0 +1,22 @@
+Description: drop the __declspec class marker this toolchain cannot parse
+ TransPlus.so/TransWP.cp opened with "class __declspec(dllexport)
+ TranslatorWP;", a BeOS/gcc2 forward declaration that marks the whole
+ class for export. The ELF toolchain used here has no __declspec keyword
+ (verified: echo 'class __declspec(dllexport) Foo;' | g++ -c -x c++ -)
+ and dies with
+   error: expected initializer before 'TranslatorWP'
+ ELF symbols are exported by default, and only Identify/Translate/
+ translatorName/translatorInfo/translatorVersion need to be visible to
+ the Translation Kit - they already carry _EXPORT - so the marker is
+ simply dropped. Same fix as ports/apps/hustler's dllexport patch.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/HaikuArchives/TransPlus
+Last-Update: 2026-12-02
+--- a/TransPlus.so/TransWP.cp
++++ b/TransPlus.so/TransWP.cp
+@@ -1,4 +1,3 @@
+-class __declspec(dllexport) TranslatorWP;
+ 
+ #include <Sound.h>
+ #include <List.h>

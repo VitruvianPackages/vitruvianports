@@ -1,0 +1,34 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+
+# Translator add-ons are loaded from the Translation Kit's directory:
+# V\OS TranslatorRoster appends "Translators" to the add-ons path.
+export VOS_ADDON_SUBDIR := Translators
+
+# The engine's tools (rc, xres, resattr) are not on the default PATH of
+# this build root; the debhelper class prepends the same directory.
+export PATH := /usr/lib/vos/buildtools:$(PATH)
+
+# Same value the debhelper class exports. It has to reach make3 through
+# the environment: a command-line LINK_LIBS=... would outrank the
+# makefile's own "LINK_LIBS += -lbe -lroot -ltranslation" and drop them.
+export LINK_LIBS := -lroot -lm
+
+%:
+	dh $@ --with vos --buildsystem=vos_makefile_engine
+
+# The class builds the patched root Makefile, which produces the HTML
+# add-on (obj/HTML) and installs it under VOS_ADDON_SUBDIR. PlainText is
+# upstream's second add-on; its makefile is make3, which shipped with an
+# empty NAME and without TransPlus.so/TransWP.cp in SRCS (the TranslatorWP
+# implementation both add-ons link against), so it is built here with the
+# same engine overrides the class passes.
+override_dh_auto_build:
+	dh_auto_build
+	$(MAKE) DEVEL_DIRECTORY=/ MIMESET=true OBJ_DIR=obj -f make3 \
+		-j$$(nproc)
+
+override_dh_auto_install:
+	dh_auto_install
+	install -m 0755 -D obj/PlainText \
+		debian/transplus/system/add-ons/Translators/PlainText

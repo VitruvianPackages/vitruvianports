@@ -1,0 +1,17 @@
+Source: transplus
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/HaikuArchives/TransPlus
+
+Package: transplus
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: HTML and plain text translators for the Translation Kit
+ TransPlus ships two translator add-ons for the Translation Kit: an HTML
+ translator and a plain text/StyledEdit translator. Both read and write
+ the TransPlus rich text format ('TRWP') in addition to plain HTML and
+ plain text.
