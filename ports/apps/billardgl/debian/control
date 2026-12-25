@@ -1,0 +1,19 @@
+Source: billardgl
+Section: games
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libglut-dev,
+ libglu1-mesa-dev, libx11-dev, libxext-dev, libxi-dev, libxmu-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://sourceforge.net/projects/billardgl/
+
+Package: billardgl
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: 3D OpenGL pool billiard simulation
+ BillardGL is an OpenGL billiard simulation written for the
+ "Computergraphics" course at the University of Freiburg (Germany).
+ It plays eight-ball, nine-ball and training games against the computer
+ or a second player, with 3D table and ball physics, shadow rendering
+ and German or English menu texts.

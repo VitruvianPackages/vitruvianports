@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+#
+# Upstream ships a hand-written Linux Makefile (not a Makefile-Engine
+# makefile), so the plain makefile buildsystem is the one that fits; the
+# upstream install target writes to /usr/X11R6 and ignores DESTDIR, so
+# installation is done here.
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_install:
+	install -m 0755 -D BillardGL $(CURDIR)/debian/billardgl/system/apps/BillardGL
+	install -d -m 0755 $(CURDIR)/debian/billardgl/system/data/BillardGL
+	cp -R Texturen lang $(CURDIR)/debian/billardgl/system/data/BillardGL/

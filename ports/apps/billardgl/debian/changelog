@@ -1,0 +1,7 @@
+billardgl (0.0+git20170205-1) unstable; urgency=medium
+
+  * Initial package, pinned to upstream commit
+    be6855811313ca0d27c12b67c53963dc2a581af8 (BillardGL 1.75 plus the
+    compile fixes from the project's git history).
+
+ -- VitruvianOS Packagers <maintainers@v-os.dev>  Mon, 14 Dec 2026 12:00:00 +0000

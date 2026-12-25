@@ -1,0 +1,32 @@
+Description: read the textures and language files from /system/data/BillardGL
+ The game resolves Texturen/ and lang/ relative to the working directory, so
+ it only finds them when started from the package data directory. Chdir there
+ first; upstream's PFAD prefix would have covered the textures only, since
+ the lang path format inserts PFAD after the directory name.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-12-14
+---
+This patch header follows DEP-3: http://dep.debian.net/deps/dep3/
+diff --git a/BillardGL.cpp b/BillardGL.cpp
+index 1566fe3..4485c85 100644
+--- a/BillardGL.cpp
++++ b/BillardGL.cpp
+@@ -10,6 +10,7 @@
+ #include <GL/glut.h>
+ #include <math.h>
+ #include <string.h>
++#include <unistd.h>
+ 
+ #include "Textfeld.h"
+ #include "Schild.h"
+@@ -264,6 +265,8 @@ int main(int argc, char **argv)
+ { 
+   //char string[10];  
+ 
++  // data files are installed in /system/data/BillardGL
++  chdir("/system/data/BillardGL");
+   KommandoZeilenParameter(argc,argv);
+   
+   for (int i=0;i<16;i++) {
