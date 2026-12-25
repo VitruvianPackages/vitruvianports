@@ -1,0 +1,17 @@
+Source: pdftranslator
+Section: graphics
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, libmupdf-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/threedeyes/PDFTranslator
+
+Package: pdftranslator
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: PDF translator for V\OS
+ PDFTranslator opens PDF documents with the MuPDF library and serves
+ them through the Translation Kit, so applications that read bitmaps
+ through a translator can consume PDF files. It ships a viewer window
+ with zoom, page rotation and antialiasing controls.

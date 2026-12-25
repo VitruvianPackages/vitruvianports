@@ -1,0 +1,25 @@
+Description: link the C++ runtime explicitly
+ The Makefile-Engine links with cc, and on V\OS the C++ runtime is not
+ pulled in transitively the way the legacy system resolved it through
+ libbe: the link stops on "undefined reference to symbol
+ '_ZdlPvm@@CXXABI_1.3.9'" (operator delete used by ConfigView.o) with
+ "/lib/x86_64-linux-gnu/libstdc++.so.6: error adding symbols: DSO
+ missing from command line". List $(STDCPPLIBS) in LIBS, the
+ Makefile-Engine's documented form for GCC-independent C++ linking, so
+ the engine adds the stdc++/supc++ pair the compiler in use expects.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/threedeyes/PDFTranslator
+Last-Update: 2026-11-28
+---
+--- a/Makefile
++++ b/Makefile
+@@ -64,7 +64,7 @@
+ #	- 	if your library does not follow the standard library naming scheme,
+ #		you need to specify the path to the library and it's name.
+ #		(e.g. for mylib.a, specify "mylib.a" or "path/mylib.a")
+-LIBS = be localestub translation mupdf
++LIBS = be localestub translation mupdf $(STDCPPLIBS)
+ 
+ #	Specify additional paths to directories following the standard libXXX.so
+ #	or libXXX.a naming scheme. You can specify full paths or paths relative
