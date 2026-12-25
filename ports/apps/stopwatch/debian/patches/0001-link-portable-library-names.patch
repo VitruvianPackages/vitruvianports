@@ -1,0 +1,26 @@
+Description: link with -l names instead of absolute /boot/system/lib paths
+ The upstream Makefile lists its libraries as absolute
+ /boot/system/lib/libroot.so and /boot/system/lib/libbe.so paths.
+ V\OS does not provide a /boot tree; its libraries are found through the
+ compiler's default search path under the standard libXXX.so names. Use
+ the portable Makefile-Engine form the other class-1 ports use: bare
+ library names, with $(STDCPPLIBS) for the C++ runtime, because the
+ engine links the application with the C driver and nothing else in the
+ Makefile names the C++ runtime (the link otherwise stops at
+ "cannot find /boot/system/lib/libroot.so").
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: https://github.com/dcatt-haiku/StopWatch
+Last-Update: 2026-11-28
+---
+--- a/Makefile
++++ b/Makefile
+@@ -3,7 +3,7 @@
+ SRCS= App.cpp MainWindow.cpp
+ RSRCS= Resources.rsrc
+ RDEFS= Resources.rdef
+-LIBS= /boot/system/lib/libroot.so /boot/system/lib/libbe.so
++LIBS= be root $(STDCPPLIBS)
+ LIBPATHS=
+ SYSTEM_INCLUDE_PATHS= /boot/develop/headers/be /boot/develop/headers/cpp /boot/develop/headers/posix /boot/home/config/include
+ LOCAL_INCLUDE_PATHS=

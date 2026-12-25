@@ -1,0 +1,16 @@
+Source: stopwatch
+Section: utils
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/dcatt-haiku/StopWatch
+
+Package: stopwatch
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: simple stopwatch application for V\OS
+ StopWatch is a small stopwatch: Start, Stop and Reset buttons drive a
+ BStopWatch and a BMessageRunner tick that show hours, minutes, seconds
+ and tenths in one large readout.
