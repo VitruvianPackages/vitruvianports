@@ -1,0 +1,21 @@
+Source: gallery
+Section: graphics
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/Druware/Gallery
+
+Package: gallery
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: interactive tour of the V\OS Interface Kit
+ Gallery walks through the controls of the Interface Kit and the Layout
+ API. Every page has a description, a live sample, options that change the
+ sample while it runs, a line showing the messages the sample sends, and a
+ source snippet you can copy.
+ .
+ The window is built from the same pieces it documents: an outline list
+ with a filter field, a split view, and a card view holding one page per
+ control.
