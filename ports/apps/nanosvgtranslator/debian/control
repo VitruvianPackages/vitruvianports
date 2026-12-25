@@ -1,0 +1,19 @@
+Source: nanosvgtranslator
+Section: graphics
+Priority: optional
+Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/threedeyes/NanoSVGTranslator
+
+Package: nanosvgtranslator
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: SVG translator add-on for the V\OS Translation Kit
+ NanoSVGTranslator is a translator add-on that identifies and decodes SVG
+ (Scalable Vector Graphics) files and renders them to bitmaps, so any
+ application using the Translation Kit can open and convert SVG images.
+ .
+ It is built on the nanosvg headers by Mikko Mononen and installs into
+ /system/add-ons/Translators, where the translator roster picks it up.

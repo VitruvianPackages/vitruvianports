@@ -1,0 +1,10 @@
+#!/usr/bin/make -f
+%:
+	dh $@ --with vos --buildsystem=makefile
+
+# Upstream's "install" target copies into a per-user legacy path and ignores
+# DESTDIR; a system package stages the add-on itself, as the other add-on
+# ports in this tree do.
+override_dh_auto_install:
+	install -D -m 0755 build/NanoSVGTranslator \
+		debian/nanosvgtranslator/system/add-ons/Translators/NanoSVGTranslator

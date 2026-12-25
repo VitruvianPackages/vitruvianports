@@ -1,0 +1,36 @@
+Description: build against the V\OS headers, drop the raw mimeset call
+ The Makefile carries no V\OS include paths, so nothing from the Translation
+ or Interface kits resolves; add /etc/vos.specs and the Linux build
+ compatibility header to CFLAGS.
+ .
+ mimeset needs a running V\OS and fails in the build root.  dh-vos does the
+ same job from the packaging side: dh_vosattrs lists the ELF files that carry
+ the resources xres embedded, and the vos dpkg trigger turns them into file
+ attributes on install.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: V\OS
+Last-Update: 2026-11-28
+
+diff --git a/Makefile b/Makefile
+index 3556ac8..cbfe6ca 100644
+--- a/Makefile
++++ b/Makefile
+@@ -21,7 +21,8 @@ CC := g++
+ LD := $(CC)
+ 
+ LIBS := -lbe -ltranslation -lroot
+-CFLAGS := -w -g -I./src -I./src/shared -I./nanosvg_ext
++VOS_SPECS := $(shell tr '\n' ' ' < /etc/vos.specs)
++CFLAGS := -w -g -I./src -I./src/shared -I./nanosvg_ext $(VOS_SPECS) -include LinuxBuildCompatibility.h
+ LDFLAGS := -g
+ 
+ .PHONY : clean build install
+@@ -34,7 +35,6 @@ $(BINARY) : $(OBJDIR) $(OBJS) $(RSRCS)
+ 	$(LD) $(CFLAGS) $(OBJS) -o $(BINARY) $(LDFLAGS) $(LIBS)
+ 	strip $(BINARY)
+ 	xres -o $(BINARY) $(RSRCS)
+-	mimeset -f $(BINARY)
+ 
+ clean:
+ 	rm -rf $(OBJDIR)
