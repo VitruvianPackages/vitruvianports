@@ -1,0 +1,18 @@
+Source: cartulapdf
+Section: graphics
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, cmake, pkgconf, libmupdf-dev, libssl-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/kratos83/Cartula-PDF
+
+Package: cartulapdf
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: PDF reader for V\OS
+ Cartula-PDF is a PDF reader built on MuPDF and the native V\OS interface.
+ It opens large documents immediately, scrolls continuously, and offers
+ page thumbnails, a table of contents, full text search, text selection and
+ copy, highlight annotations and a full screen presentation mode. Page and
+ zoom are remembered as file attributes.
