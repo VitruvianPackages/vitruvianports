@@ -9,7 +9,7 @@ Homepage: https://github.com/ablyssx74/haiku/tree/vitruvian/xfwm
 
 Package: xfwm-themes-vitruvian
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}, vos (>= 0.7.0+git250), vos (<< 0.8~)
+Depends: ${shlibs:Depends}, ${misc:Depends}, vos (>= 0.7.0+git250), vos (<< 0.8~), vos-abi-2
 Description: xfwm4 window frame themes for V\OS
  102 window decorators for V\OS, drawn from xfwm4 themes: the themes of
  Xfce's xfwm4-themes collection and a few more. Choose one in Appearance,
