@@ -1,3 +1,12 @@
+xfwm-themes-vitruvian (1.0.22+git20261227-1) unstable; urgency=medium
+
+  * Build for the newer V\OS app_server (vos-abi-2); the earlier build no
+    longer loads there.
+  * Fix a crash of app_server when windows of two programs were made at once,
+    seen right after logging in.
+
+ -- The Vitruvian Project <packages@v-os.dev>  Sun, 27 Dec 2026 18:00:00 -0500
+
 xfwm-themes-vitruvian (1.0.22+git20261217-1) unstable; urgency=medium
 
   * Initial package.
