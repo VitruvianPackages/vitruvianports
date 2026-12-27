@@ -1,0 +1,21 @@
+--- a/src/defines.h	2026-12-27 13:42:57.438213753 +0100
++++ b/src/defines.h	2026-12-27 13:42:57.442213868 +0100
+@@ -49,7 +49,7 @@
+ // std::string, std::runtime_error and friends in the global namespace.
+ using namespace std;
+ 
+-#if defined (__INTEL__)
++#if defined (__INTEL__) || defined (__i386__) || defined (__x86_64__) || defined (__aarch64__) || defined (__riscv)
+ #include <memory>
+ #endif
+ 
+@@ -62,7 +62,8 @@
+   #define BITS_PER_UNIT 32   // 8 * sizeof(BitmapUnit)
+   #define MSB_FIRST
+ 
+-#elif defined (__INTEL__) || defined (__i386__) || defined (__x86_64__)
++#elif defined (__INTEL__) || defined (__i386__) || defined (__x86_64__) \
++  || defined (__aarch64__) || defined (__riscv)
+ 
+   typedef uint8 BitmapUnit;
+ 
