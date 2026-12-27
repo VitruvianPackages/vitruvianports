@@ -2,6 +2,10 @@
 %:
 	dh $@ --with vos --buildsystem=vos_makefile_engine
 
+# The sources assume a signed char, which is not the default on arm64.
+override_dh_auto_build:
+	dh_auto_build -- COMPILER_FLAGS="-I. -fsigned-char"
+
 override_dh_auto_install:
 	# input_server add-on, dictionary data; upstream installs no app binary
 	install -m 0755 -D obj/BeCJK \
