@@ -1,0 +1,17 @@
+Source: hdesktop-vitruvian
+Section: x11
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, pkgconf, libsdl2-dev, libgl-dev, libglu1-mesa-dev, libcurl4-openssl-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/ablyssx74/hDesktop
+
+Package: hdesktop-vitruvian
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libgl1-mesa-dri, wireplumber, pkexec
+Description: dock hDesktop, for V\OS
+ hDesktop is a zooming dock with the running programs, the system tray and
+ an application menu. Start it from /system/apps; Start Automatically in its
+ preferences adds it to your UserBootscript. Get Themes downloads its icon
+ themes from the author's GitHub releases.

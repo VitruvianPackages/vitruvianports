@@ -152,6 +152,7 @@ header: `Description` (a short subject, then the reason), `Author`,
 | haiku2048 | 2048 puzzle game |
 | haikusupermusicthingy | Internet radio player for SomaFM's stations, with projectM visuals |
 | hare | Audio ripper and encoder frontend |
+| hdesktop | Dock hDesktop for V\OS |
 | hexvexed | Hexagonal tile puzzle game |
 | hustler | Musical deskbar companion |
 | keycursor | Keyboard-as-mouse input add-on and settings preflet |
