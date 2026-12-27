@@ -146,6 +146,7 @@ header: `Description` (a short subject, then the reason), `Author`,
 | ffmpeggui | GUI frontend for ffmpeg |
 | filer | Rule-based file organiser |
 | fontboy | Font browsing and preview application |
+| framemeter | Frame rate and load of the running game |
 | ftppositive | FTP client |
 | haiku2048 | 2048 puzzle game |
 | haikusupermusicthingy | Internet radio player for SomaFM's stations, with projectM visuals |

@@ -1,0 +1,18 @@
+Source: framemeter
+Section: utils
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, pkgconf, libvulkan-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/ablyssx74/FrameMeter
+
+Package: framemeter
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libvulkan1
+Description: frame rate and load of the running game, for V\OS
+ FrameMeter is a small window that shows the frame rate of the running game,
+ also for Windows games under Wine: frames per second, the slowest 1%,
+ graphics card load and video memory (NVIDIA), processor and memory use,
+ resolution, V-sync and what limits the frame rate. A Vulkan layer counts
+ the frames, so it works with DXVK, vkd3d-proton and Vulkan games.

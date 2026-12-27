@@ -1,0 +1,16 @@
+#!/usr/bin/make -f
+export PATH := /usr/lib/vos/buildtools:$(PATH)
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_build:
+	$(MAKE) -f Makefile.vitruvian
+
+override_dh_auto_install:
+	install -D -m 755 out-vitruvian/FrameMeter debian/framemeter/system/apps/FrameMeter
+	install -D -m 644 out-vitruvian/libframemeter.so debian/framemeter/usr/lib/framemeter/libframemeter.so
+	install -D -m 644 framemeter-vitruvian.json debian/framemeter/usr/share/vulkan/implicit_layer.d/framemeter.json
+
+override_dh_auto_clean:
+	rm -rf out-vitruvian
