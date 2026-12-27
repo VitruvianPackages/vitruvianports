@@ -1,0 +1,14 @@
+#!/usr/bin/make -f
+export PATH := /usr/lib/vos/buildtools:$(PATH)
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_build:
+	$(MAKE) -f Makefile.vitruvian build/freerdp_gfx
+
+override_dh_auto_install:
+	install -D -m 755 build/freerdp_gfx debian/freerdp-gfx/usr/bin/freerdp_gfx
+
+override_dh_auto_clean:
+	rm -rf build

@@ -1,0 +1,17 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: freerdp_gfx
+Source: https://github.com/ablyssx74/freerdp_gfx
+
+Files: *
+Copyright: 2018-2022 Gerasim Troeglazov
+           2026 ablyss
+License: Apache-2.0
+
+Files: debian/*
+Copyright: 2026 ablyssx74
+License: Apache-2.0
+
+License: Apache-2.0
+ Licensed under the Apache License, Version 2.0.
+ .
+ On Debian systems, the full text is in /usr/share/common-licenses/Apache-2.0.
