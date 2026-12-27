@@ -154,6 +154,7 @@ header: `Description` (a short subject, then the reason), `Author`,
 | hare | Audio ripper and encoder frontend |
 | hdesktop | Dock hDesktop for V\OS |
 | hexvexed | Hexagonal tile puzzle game |
+| hrecord | Screen and sound recorder with a mixer and streaming |
 | hustler | Musical deskbar companion |
 | keycursor | Keyboard-as-mouse input add-on and settings preflet |
 | maps | Map viewer with place search for V\OS |

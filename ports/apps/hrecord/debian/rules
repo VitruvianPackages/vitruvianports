@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+export PATH := /usr/lib/vos/buildtools:$(PATH)
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_build:
+	$(MAKE) -f Makefile.vitruvian
+
+override_dh_auto_install:
+	install -D -m 755 out-vitruvian/hrecord debian/hrecord/usr/lib/hrecord/hrecord
+	install -D -m 755 out-vitruvian/hrecord_mixer "debian/hrecord/system/apps/hRecord Mixer"
+	install -D -m 755 out-vitruvian/hrecord_tray debian/hrecord/system/add-ons/hrecord/hrecord_tray
+	install -D -m 755 out-vitruvian/hrecord_x264.so debian/hrecord-stream/usr/lib/hrecord/hrecord_x264.so
+
+override_dh_auto_clean:
+	rm -rf out-vitruvian
