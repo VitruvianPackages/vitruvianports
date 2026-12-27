@@ -139,6 +139,7 @@ header: `Description` (a short subject, then the reason), `Author`,
 | clipup | Clipboard manager for V\OS |
 | colors | Color picker |
 | copynametoclipboard | Copy-name-to-clipboard Tracker add-on |
+| cricket | Multi-server IRC client Cricket for V\OS |
 | deskbareyes | Watching-eyes deskbar widget |
 | desknotes | Sticky notes on the desktop |
 | dockbert | Dock panel for application icons and folders |

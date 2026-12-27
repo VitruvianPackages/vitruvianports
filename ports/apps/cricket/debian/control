@@ -1,0 +1,16 @@
+Source: cricket-irc
+Section: net
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, pkgconf, libcurl4-openssl-dev, libssl-dev, libaspell-dev, nlohmann-json3-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/ablyssx74/cricket
+
+Package: cricket-irc
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, aspell-en
+Description: multi-server IRC client Cricket, for V\OS
+ Cricket is an IRC client that can be on several servers at once, with SASL
+ and CertFP sign-in, spell checking, highlighted and ignored words, DCC file
+ transfers, emoticons and optional translation of messages with Gemini.
