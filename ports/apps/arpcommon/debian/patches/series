@@ -1,3 +1,4 @@
 0001-vos-build-system.patch
 0002-bare-kit-includes.patch
 0003-modern-toolchain-and-vos-api.patch
+0004-build-with-gcc-on-every-cpu.patch

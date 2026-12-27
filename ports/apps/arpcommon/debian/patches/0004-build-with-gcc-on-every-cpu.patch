@@ -1,0 +1,14 @@
+--- a/makefiles/platform	2026-12-27 13:42:52.118061306 +0100
++++ b/makefiles/platform	2026-12-27 13:42:52.118061306 +0100
+@@ -82,10 +82,8 @@
+ 	MACHINE =$(shell uname -m)
+ ifeq ($(MACHINE), BePC)
+ 	CPU = x86
+-else ifeq ($(MACHINE), x86_64)
+-	CPU = x86
+ else
+-	CPU = ppc
++	CPU = x86
+ endif
+ endif
+ 
