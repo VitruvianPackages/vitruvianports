@@ -13,6 +13,10 @@ VOSINC = -I/usr/include/vos -I/usr/include/vos/os -I/usr/include/vos/os/app \
 	-I/usr/include/vos/os/add-ons/graphics -I/usr/include/vos/posix
 BT = /usr/lib/vos/buildtools
 
+# AHI's generated config.h lands in its build dir, which its compile
+# lines do not add to the include path.
+export CPATH = $(BUILD)/bin/linux-x86_64/gen/workbench/devs/AHI
+
 %:
 	dh $@ --with vos
 
