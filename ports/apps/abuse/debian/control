@@ -3,7 +3,7 @@ Section: games
 Priority: optional
 Maintainer: VitruvianOS Packagers <maintainers@v-os.dev>
 Build-Depends: debhelper-compat (= 13), dh-vos, dh-autoreconf, pkgconf,
- libsdl2-dev, libsdl2-mixer-dev, libgl-dev
+ libsdl2-dev, libsdl2-mixer-dev, libgl-dev, libglu1-mesa-dev
 Standards-Version: 4.7.2
 Rules-Requires-Root: no
 Homepage: http://abuse.zoy.org
