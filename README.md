@@ -158,6 +158,7 @@ header: `Description` (a short subject, then the reason), `Author`,
 | htv | Audio and video player hTV for V\OS |
 | hustler | Musical deskbar companion |
 | keycursor | Keyboard-as-mouse input add-on and settings preflet |
+| konsole-tracker-addon | Tracker add-on that opens Konsole in a folder |
 | maps | Map viewer with place search for V\OS |
 | melt | CD burning frontend for V\OS |
 | midisynth | MIDI synthesiser keyboard for V\OS |
