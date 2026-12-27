@@ -1,0 +1,16 @@
+Source: htv
+Section: video
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, pkgconf, libmpv-dev, libsdl2-dev, libcurl4-openssl-dev, libgl-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/ablyssx74/hTV
+
+Package: htv
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, libgl1-mesa-dri, libegl1
+Description: audio and video player hTV, for V\OS
+ hTV plays audio and video files and web addresses with mpv, with a 15-band
+ equalizer, limiter, reverb and chorus. Drag a file onto its window, or run
+ hTV with a file in Terminal.

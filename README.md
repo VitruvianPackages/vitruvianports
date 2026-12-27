@@ -155,6 +155,7 @@ header: `Description` (a short subject, then the reason), `Author`,
 | hdesktop | Dock hDesktop for V\OS |
 | hexvexed | Hexagonal tile puzzle game |
 | hrecord | Screen and sound recorder with a mixer and streaming |
+| htv | Audio and video player hTV for V\OS |
 | hustler | Musical deskbar companion |
 | keycursor | Keyboard-as-mouse input add-on and settings preflet |
 | maps | Map viewer with place search for V\OS |
