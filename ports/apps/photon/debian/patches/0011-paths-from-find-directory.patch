@@ -1,0 +1,63 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/src/sources/PrefData.cpp b/src/sources/PrefData.cpp
+index b9ccec6..6c68893 100755
+--- a/src/sources/PrefData.cpp
++++ b/src/sources/PrefData.cpp
+@@ -1,6 +1,18 @@
+ #include "PrefData.h"
+ #include "defs.h"
+ 
++#include <FindDirectory.h>
++#include <Path.h>
++
++static const char* PrefsDir()
++{
++	static BPath path;
++	if (path.InitCheck() != B_OK && (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
++		|| path.Append(PREFS_SUBDIR) != B_OK))
++		return "";
++	return path.Path();
++}
++
+ PrefData ThePrefs;
+ CalcTables TheTables;
+ 
+@@ -183,8 +195,7 @@ void PrefData::Load()
+ 	TextMessage *my_prefs  =  new TextMessage();
+ 	
+ 	char full_path[NAME_SIZE];
+-	sprintf(full_path,PREFS_DIR"/"); //le slash est pas dedans
+-	strcat(full_path,"Photon_Settings");
++	snprintf(full_path,NAME_SIZE,"%s/Photon_Settings",PrefsDir());
+ 	
+ 	BAlert *alert;
+ 	BFile x;
+@@ -257,9 +268,8 @@ void PrefData::Save()
+ 	
+ 	char full_path[NAME_SIZE];
+ 			  
+-	if (d.SetTo(PREFS_DIR)!=B_OK)  t.CreateDirectory(PREFS_DIR, &d);
+-				//if (d.SetTo(PREFS_DIR"/")!=B_OK)  system("mkdir "PREFS_DIR);
+-	sprintf(full_path,PREFS_DIR"/Photon_Settings"); //le slash est pas dedans
++	if (d.SetTo(PrefsDir())!=B_OK)  t.CreateDirectory(PrefsDir(), &d);
++	snprintf(full_path,NAME_SIZE,"%s/Photon_Settings",PrefsDir());
+ 	
+ 	BAlert *alert;
+ 	//Write the preferences to the file
+diff --git a/src/sources/defs.h b/src/sources/defs.h
+index efd2bca..5ad56ab 100755
+--- a/src/sources/defs.h
++++ b/src/sources/defs.h
+@@ -231,7 +231,7 @@
+ 
+ #define MM_PER_INCH 25.4
+ 
+-#define PREFS_DIR "/boot/home/config/settings/Photon"
++#define PREFS_SUBDIR "Photon"
+ 
+ 
+ 
