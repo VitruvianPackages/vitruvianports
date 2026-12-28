@@ -4,4 +4,4 @@
 # git mirror of the upstream trunk (SourceForge extremetuxracer/code), the
 # closest buildable source of the same game.
 git: https://github.com/jcowgill/extremetuxracer
-commit: b235e2ddc0e72f327b989fb43f130364bf865db8
+commit: 5823ba6c18432e083ec103ce74921270d7e071d6
