@@ -1,0 +1,88 @@
+Description: take legacy paths from find_directory
+ Replace the absolute /boot paths for the Preinstalled marker and the ImageManip add-on and settings paths with the directories reported by
+ find_directory, falling back to $HOME when the lookup fails.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff -ruN -x .git a/source/BecassoMain.cpp b/source/BecassoMain.cpp
+--- a/source/BecassoMain.cpp
++++ b/source/BecassoMain.cpp
+@@ -9,6 +9,7 @@
+ #include <TranslatorRoster.h>
+ #include <Window.h>
+ #include <stdio.h>
++#include <unistd.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
+@@ -128,7 +129,10 @@
+ 
+ 
+ 	if (reg == REG_PREINST) {
+-		system("rm -rf /boot/home/config/settings/Becasso/Preinstalled");
++		BPath preinstPath;
++		find_directory(B_USER_SETTINGS_DIRECTORY, &preinstPath);
++		preinstPath.Append("Becasso/Preinstalled");
++		unlink(preinstPath.Path());
+ 	}
+ 
+ 	int i;
+diff -ruN -x .git a/source/LibImageManipWrapper2/LibImageManip/Source/ImageManip.cpp b/source/LibImageManipWrapper2/LibImageManip/Source/ImageManip.cpp
+--- a/source/LibImageManipWrapper2/LibImageManip/Source/ImageManip.cpp
++++ b/source/LibImageManipWrapper2/LibImageManip/Source/ImageManip.cpp
+@@ -28,6 +28,10 @@
+ #include <sys/stat.h>
+ #include <alloca.h>
+ #include <stdio.h>
++#include <stdlib.h>
++#include <FindDirectory.h>
++#include <Path.h>
++#include <String.h>
+ #include "BitmapAccessor.h"
+ #include "ImageManip.h"
+ 
+@@ -35,13 +39,34 @@
+ static int debug = 0;
+ 
+ // Multiple search paths are separated by colons (':')
+-static const char* defaultAddonPath = "/boot/home/config/add-ons/ImageManip";
++static BString defaultAddonPathString;
++static const char* defaultAddonPath = NULL;
+ 
+ // Default string for 'no category'
+ static const char* noCategory = "";
+ 
+ // File path for storing add-on settings
+-static const char* settingsPath = "/boot/home/config/settings/ImageManip Settings";
++static BString settingsPathString;
++static const char* settingsPath = NULL;
++
++static void
++init_default_paths()
++{
++	BPath path;
++	if (find_directory(B_USER_ADDONS_DIRECTORY, &path) == B_OK)
++		defaultAddonPathString = path.Path();
++	else
++		defaultAddonPathString << getenv("HOME") << "/config/add-ons";
++	defaultAddonPathString << "/ImageManip";
++	defaultAddonPath = defaultAddonPathString.String();
++
++	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK)
++		settingsPathString = path.Path();
++	else
++		settingsPathString << getenv("HOME") << "/config/settings";
++	settingsPathString << "/ImageManip Settings";
++	settingsPath = settingsPathString.String();
++}
+ 
+ // Struct for keeping add-on info together
+ struct AddonInfo
+@@ -271,6 +296,7 @@
+ {
+ 	if (getenv("IMAGEMANIP_DEBUG") != NULL)
+ 		debug = 1;
++	init_default_paths();
+ 	if (sSem <= 0)
+ 		sSem = create_sem(1, "ImageManip");
+ 	if (sSem <= 0)
