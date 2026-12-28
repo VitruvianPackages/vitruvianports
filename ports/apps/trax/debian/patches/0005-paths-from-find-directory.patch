@@ -1,0 +1,36 @@
+Description: take legacy paths from find_directory
+ Replace the absolute /boot paths for the optional items folder with the directories reported by
+ find_directory, falling back to $HOME when the lookup fails.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff -ruN -x .git a/Common/UI/TraxFolderPopUp.cpp b/Common/UI/TraxFolderPopUp.cpp
+--- a/Common/UI/TraxFolderPopUp.cpp
++++ b/Common/UI/TraxFolderPopUp.cpp
+@@ -41,9 +41,8 @@
+ 	if( find_directory( B_BEOS_DIRECTORY, &path ) == B_OK )
+ 		this->AddFolder( &path ) ;
+ 
+-	entry_ref opt_ref ;
+-	if( get_ref_for_path( "/boot/optional/", &opt_ref ) == B_OK )
+-		this->AddFolder( "/boot/optional" ) ;
++	if( find_directory( B_SYSTEM_NONPACKAGED_DIRECTORY, &path ) == B_OK )
++		this->AddFolder( path.Path() ) ;
+ 
+ 	this->AddSeparator( ) ;
+ 	this->AddChoice( "other" B_UTF8_ELLIPSIS ) ;
+diff -ruN -x .git a/TraxSource/UIMain/FolderPanel.cpp b/TraxSource/UIMain/FolderPanel.cpp
+--- a/TraxSource/UIMain/FolderPanel.cpp
++++ b/TraxSource/UIMain/FolderPanel.cpp
+@@ -95,9 +95,8 @@
+ 	if( find_directory( B_BEOS_DIRECTORY, &path ) == B_OK )
+ 		fpFolderPU->AddFolder( &path ) ;
+ 
+-	entry_ref opt_ref ;
+-	if( get_ref_for_path( "/boot/optional/", &opt_ref ) == B_OK )
+-		fpFolderPU->AddFolder( "/boot/optional" ) ;
++	if( find_directory( B_SYSTEM_NONPACKAGED_DIRECTORY, &path ) == B_OK )
++		fpFolderPU->AddFolder( path.Path() ) ;
+ 
+ 	fpFolderPU->AddSeparator( ) ;
+ 	fpFolderPU->AddChoice( "other" B_UTF8_ELLIPSIS ) ;

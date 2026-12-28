@@ -2,3 +2,4 @@
 0002-barberpole-cooperative-stop.patch
 0003-threadobject-cooperative-stop.patch
 0004-fstype-string-h.patch
+0005-paths-from-find-directory.patch
