@@ -3,3 +3,4 @@
 0003-include-NetAddress-from-the-V-OS-header-layout.patch
 0004-read-data-from-the-system-data-directory.patch
 0005-scale-the-layout-with-the-plain-font.patch
+0006-paths-from-find-directory.patch
