@@ -1,0 +1,100 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/source/NoteView.cpp b/source/NoteView.cpp
+index 2dff77a..fbc82c4 100644
+--- a/source/NoteView.cpp
++++ b/source/NoteView.cpp
+@@ -46,6 +46,20 @@
+ // System libraries
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <FindDirectory.h>
++#include <Path.h>
++
++static const char*
++ConfigPath()
++{
++	static BPath path;
++	if (path.InitCheck() != B_OK && (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
++		|| path.Append("TakeNotes/config") != B_OK))
++		return "";
++	return path.Path();
++}
++
++
+ 
+ // Messages
+ #define FONT_BOLD 			'fntb'
+@@ -410,7 +424,7 @@ status_t NoteView :: _SaveDB(){
+ 				countNotes;
+ 
+ 	// Open the config file in RW, if the file exits it will be replaced
+-	if ((err = config.SetTo("/boot/home/config/settings/TakeNotes/config", B_READ_WRITE |  B_CREATE_FILE | B_ERASE_FILE)) != B_OK){
++	if ((err = config.SetTo(ConfigPath(), B_READ_WRITE |  B_CREATE_FILE | B_ERASE_FILE)) != B_OK){
+ 		return err;
+ 	}
+ 
+@@ -525,7 +539,7 @@ void NoteView :: _LoadDB(){
+ 	int32	lastComma;
+ 
+ 	// Check if the file exists and if it is readable
+-	if (fDatabase.SetTo("/boot/home/config/settings/TakeNotes/config", B_READ_ONLY) != B_OK){
++	if (fDatabase.SetTo(ConfigPath(), B_READ_ONLY) != B_OK){
+ 
+ 	}
+ 
+diff --git a/source/NoteWindow.cpp b/source/NoteWindow.cpp
+index cd7f8d9..a74eade 100644
+--- a/source/NoteWindow.cpp
++++ b/source/NoteWindow.cpp
+@@ -42,6 +42,20 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <time.h>
++#include <FindDirectory.h>
++#include <Path.h>
++
++static const char*
++ConfigPath()
++{
++	static BPath path;
++	if (path.InitCheck() != B_OK && (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
++		|| path.Append("TakeNotes/config") != B_OK))
++		return "";
++	return path.Path();
++}
++
++
+ 
+ #undef B_TRANSLATION_CONTEXT
+ #define B_TRANSLATION_CONTEXT "NoteWindow"
+@@ -580,7 +594,7 @@ status_t NoteWindow :: Save(BMessage *message) {
+ 	fNoteView->Archive(&archive, true);
+ 	fNoteView->SetReplicated(false);
+ 
+-	if ((err = config.SetTo("/boot/home/config/settings/TakeNotes/config", B_READ_WRITE | B_CREATE_FILE)) != B_OK){
++	if ((err = config.SetTo(ConfigPath(), B_READ_WRITE | B_CREATE_FILE)) != B_OK){
+ 			return err;
+ 		}
+ 	else {
+@@ -609,7 +623,7 @@ void NoteWindow :: _LoadDB(){
+ 	int32	lastComma;
+ 
+ 	// Check if the file exists and if it is readable
+-	if (fDatabase.SetTo("/boot/home/config/settings/TakeNotes/config", B_READ_ONLY) != B_OK){
++	if (fDatabase.SetTo(ConfigPath(), B_READ_ONLY) != B_OK){
+ 		printf("Errore!\n");
+ 	}
+ 
+@@ -711,7 +725,7 @@ status_t NoteWindow :: _SaveDB(const char* signature){
+ 
+ 		if (found == 0) {
+ 			// Open the config file, if it doesn't exist we create it
+-			if ((err = config.SetTo("/boot/home/config/settings/TakeNotes/config", B_READ_WRITE | B_CREATE_FILE)) != B_OK){
++			if ((err = config.SetTo(ConfigPath(), B_READ_WRITE | B_CREATE_FILE)) != B_OK){
+ 				return err;
+ 			}
+ 
