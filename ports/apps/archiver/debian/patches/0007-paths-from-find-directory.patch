@@ -1,0 +1,49 @@
+Description: Take user settings and etc locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS. The
+ find_directory results were already used; only the fallbacks named /boot.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+--- a/Archiver.cpp
++++ b/Archiver.cpp
+@@ -715,7 +715,7 @@
+ 	if( find_directory( B_SYSTEM_ETC_DIRECTORY, &sysPath) == B_OK)
+ 		sysPath.Append( ARCHIVER_RULES_FILE);
+ 	else
+-		sysPath.SetTo( ARCHIVER_RULES_FILE_PATH ARCHIVER_RULES_FILE);
++		sysPath.SetTo( getenv( "HOME"), "config/etc/" ARCHIVER_RULES_FILE);
+ 
+ 	path = userPath;
+ 	if( userPath.InitCheck() != B_OK || !BEntry( userPath.Path()).Exists())
+@@ -1247,8 +1247,7 @@
+ 	BPath path;
+ 	if( find_directory( B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
+ 	{
+-		path.SetTo( ARCHIVER_SETTINGS_FILE_PATH);
+-		path.Append( ARCHIVER_SETTINGS_FILE);
++		path.SetTo( getenv( "HOME"), "config/settings/" ARCHIVER_SETTINGS_FILE);
+ 	}
+ 	else
+ 		path.Append( ARCHIVER_SETTINGS_FILE);
+@@ -1284,8 +1283,7 @@
+ 	BPath path;
+ 	if( find_directory( B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
+ 	{
+-		path.SetTo( ARCHIVER_SETTINGS_FILE_PATH);
+-		path.Append( ARCHIVER_SETTINGS_FILE);
++		path.SetTo( getenv( "HOME"), "config/settings/" ARCHIVER_SETTINGS_FILE);
+ 	}
+ 	else
+ 		path.Append( ARCHIVER_SETTINGS_FILE);
+--- a/Archiver.h
++++ b/Archiver.h
+@@ -61,9 +61,7 @@
+ 
+ #define	ARCHIVER_MIME_TYPE				"application/Archiver"
+ 
+-#define	ARCHIVER_SETTINGS_FILE_PATH		"/boot/home/config/settings/"
+ #define	ARCHIVER_SETTINGS_FILE			"archiver.settings"
+-#define	ARCHIVER_RULES_FILE_PATH		"/boot/home/config/etc/"
+ #define	ARCHIVER_RULES_FILE				"archiver.rules"
+ 
+ #define	ARCHIVER_SETTINGS_FILE_DESC		"file description"				// "ZIP compressed file"

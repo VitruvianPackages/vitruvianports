@@ -4,3 +4,4 @@
 0004-rules-read-user-settings-first.patch
 0005-process-refs-export-c-linkage.patch
 0006-keep-window-when-hiding-settings.patch
+0007-paths-from-find-directory.patch
