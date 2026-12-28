@@ -1,0 +1,30 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/gsm.cpp b/gsm.cpp
+index 9de19e8..207b0a1 100755
+--- a/gsm.cpp
++++ b/gsm.cpp
+@@ -12,6 +12,8 @@
+ 
+ #include <Application.h>
+ #include <File.h>
++#include <FindDirectory.h>
++#include <Path.h>
+ #include <List.h>
+ #include <ScrollView.h>
+ #include <SerialPort.h>
+@@ -162,7 +164,10 @@ bool GSM::initDevice(const char *device, bool l = false, bool t = false) {
+ 	logger = l;
+ 	term = t;
+ 	if (logger) {
+-		logFile->SetTo("/boot/home/bemobile.log",B_ERASE_FILE|B_CREATE_FILE|B_WRITE_ONLY);
++		BPath logPath;
++		if (find_directory(B_USER_CACHE_DIRECTORY, &logPath) == B_OK
++			&& logPath.Append("bemobile.log") == B_OK)
++			logFile->SetTo(logPath.Path(), B_ERASE_FILE|B_CREATE_FILE|B_WRITE_ONLY);
+ 	}
+ 	if (term) {
+ 		logWindow->Lock();
