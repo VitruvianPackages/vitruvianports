@@ -1,0 +1,87 @@
+Description: take legacy paths from find_directory
+ Replace the absolute /boot paths for the log, settings and mkhybrid paths with the directories reported by
+ find_directory, falling back to $HOME when the lookup fails.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff -ruN -x .git a/Melt.cpp b/Melt.cpp
+--- a/Melt.cpp
++++ b/Melt.cpp
+@@ -19,6 +19,8 @@
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <FindDirectory.h>
++#include <Path.h>
+ #include <string.h>
+ #include <unistd.h>
+ #include <signal.h>
+@@ -64,12 +66,29 @@
+ bool is_saved=false;
+ bool Global_Pattern=false;
+ 
++static BPath
++MeltConfigPath()
++{
++	BPath path;
++	if (find_directory(B_USER_SETTINGS_DIRECTORY,&path)==B_OK)
++		path.Append("Melt.cfg");
++	else
++		path.SetTo(getenv("HOME"),"config/settings/Melt.cfg");
++	return path;
++}
++
+ // Debugging -----------------------------------
+ 
+ void Log(char* text)
+ {
+ 	if (!DO_LOG) return;
+-	FILE* logfile=fopen("/boot/MELT.LOG","a");
++	BPath logPath;
++	if (find_directory(B_USER_CACHE_DIRECTORY,&logPath)==B_OK)
++		logPath.Append("MELT.LOG");
++	else
++		logPath.SetTo(getenv("HOME"),"MELT.LOG");
++	FILE* logfile=fopen(logPath.Path(),"a");
++	if (!logfile) return;
+ 	fwrite(text,strlen(text),1,logfile);
+ 	fwrite("\n",1,1,logfile);
+ 	fclose(logfile);
+@@ -527,9 +546,11 @@
+ 	{
+ 		uint8 savedrec=msg->what&0xff;
+ 		strncpy(MELT_DEVICE,&Possible_Devices[savedrec*7],5);
+-		FILE* config=fopen("/boot/home/config/settings/Melt.cfg","w");
+-		fwrite(&savedrec,1,1,config);
+-		fclose(config);
++		FILE* config=fopen(MeltConfigPath().Path(),"w");
++		if (config) {
++			fwrite(&savedrec,1,1,config);
++			fclose(config);
++		}
+ 		//SetTitle(MELT_DEVICE);
+ 	};
+ 	if ((msg->what&0xffffff00)=='blk\0')
+@@ -798,7 +819,12 @@
+ 				if (override) return;
+ 			};
+ 
+-			sprintf (command,"/boot/common/bin/mkhybrid -a -r -J -V \"%s\" -o \"%s/Temp/%s.img\" \"%s\"",trackname,MELT_PATH,trackname,mypath);
++			BPath mkhybridPath;
++			if (find_directory(B_SYSTEM_BIN_DIRECTORY,&mkhybridPath)==B_OK)
++				mkhybridPath.Append("mkhybrid");
++			else
++				mkhybridPath.SetTo("mkhybrid");
++			sprintf (command,"\"%s\" -a -r -J -V \"%s\" -o \"%s/Temp/%s.img\" \"%s\"",mkhybridPath.Path(),trackname,MELT_PATH,trackname,mypath);
+ 			
+ 			Log("Creating image file:");
+ 			Log(command);
+@@ -1657,7 +1683,7 @@
+ 	
+ 	if (RecorderCount)
+ 	{
+-		FILE* config=fopen("/boot/home/config/settings/Melt.cfg","r");
++		FILE* config=fopen(MeltConfigPath().Path(),"r");
+ 		if (config) {
+ 			uint8 savedrec=0;
+ 			if (fread(&savedrec,1,1,config)==1)
