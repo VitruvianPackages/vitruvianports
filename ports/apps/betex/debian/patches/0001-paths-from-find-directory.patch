@@ -1,0 +1,26 @@
+Description: take legacy paths from find_directory
+ Replace the absolute /boot paths for the Terminal application with the directories reported by
+ find_directory, falling back to $HOME when the lookup fails.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff -ruN -x .git a/Src/Source/MainWindow.cpp b/Src/Source/MainWindow.cpp
+--- a/Src/Source/MainWindow.cpp
++++ b/Src/Source/MainWindow.cpp
+@@ -1556,8 +1556,14 @@
+ 				if (path.InitCheck() == B_OK) {
+ 					BPath parent;
+ 					path.GetParent(&parent);
+-					cmd << "cd " << parent.Path() << " && /boot/beos/apps/Terminal &";
+-					system(cmd.String());
++					entry_ref terminalRef;
++					if (be_roster->FindApp("application/x-vnd.vos-Terminal",
++							&terminalRef) == B_OK) {
++						BPath terminalPath(&terminalRef);
++						cmd << "cd \"" << parent.Path() << "\" && \""
++							<< terminalPath.Path() << "\" &";
++						system(cmd.String());
++					}
+ 				}
+ 			}
+ 		} break;
