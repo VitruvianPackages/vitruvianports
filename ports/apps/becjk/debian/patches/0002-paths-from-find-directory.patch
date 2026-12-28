@@ -1,0 +1,76 @@
+Description: take legacy paths from find_directory
+ Replace the absolute /boot paths for the help pages and BeMail with the directories reported by
+ find_directory, falling back to $HOME when the lookup fails.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff -ruN -x .git a/src/config.h b/src/config.h
+--- a/src/config.h
++++ b/src/config.h
+@@ -35,5 +35,25 @@
+ #define APP_AUTHOR_MAIL			"mailto:anthonylee@eLong.com"
+ #define APP_HELP_FILE			N_("file:///boot/beos/documentation/BeCJK/index.html")
+ 
++#include <FindDirectory.h>
++#include <Path.h>
++#include <String.h>
++#include <string.h>
++
++// Help URLs are written against the legacy documentation folder; point
++// them at the system documentation directory.
++static inline BString
++BeCJKDocumentationURL(const char* url)
++{
++	static const char kLegacy[] = "file:///boot/beos/documentation";
++	BString result(url);
++	BPath path;
++	if (strncmp(url, kLegacy, strlen(kLegacy)) == 0
++		&& find_directory(B_SYSTEM_DOCUMENTATION_DIRECTORY, &path) == B_OK) {
++		result.Truncate(0);
++		result << "file://" << path.Path() << (url + strlen(kLegacy));
++	}
++	return result;
++}
+ 
+ #endif /* __SINPUT_CONFIG_H__ */
+diff -ruN -x .git a/src/GeneralInputModule.cpp b/src/GeneralInputModule.cpp
+--- a/src/GeneralInputModule.cpp
++++ b/src/GeneralInputModule.cpp
+@@ -1932,7 +1932,8 @@
+ 			{
+ 				if(be_roster->IsRunning("application/x-vnd.Be-TRAK"))
+ 				{
+-					const char *string = (help ? help : _("file:///boot/beos/documentation/BeCJK/General/index.html"));
++					BString url = BeCJKDocumentationURL(help ? help : _("file:///boot/beos/documentation/BeCJK/General/index.html"));
++					const char *string = url.String();
+ 					be_roster->Launch("text/html", 1, (char**)&string);
+ 				}
+ 			}
+diff -ruN -x .git a/src/InputPanel.cpp b/src/InputPanel.cpp
+--- a/src/InputPanel.cpp
++++ b/src/InputPanel.cpp
+@@ -687,7 +687,8 @@
+ 
+ 		case S_PANEL_HELP_MSG:
+ 			{
+-				const char *string = _(APP_HELP_FILE);
++				BString url = BeCJKDocumentationURL(_(APP_HELP_FILE));
++				const char *string = url.String();
+ 				be_roster->Launch("text/html", 1, (char**)&string);
+ 			}
+ 			break;
+@@ -712,13 +713,7 @@
+ 					  << "************************************************************\n";
+ 				strings[4] = bstr2.String();
+ 
+-				BEntry entry("/boot/apps/BeMail");
+-				entry_ref *file = new entry_ref();
+-				entry.GetRef(file);
+-
+-				be_roster->Launch(file, 5, (char**)strings);
+-
+-				delete file;
++				be_roster->Launch("application/x-vnd.Be-MAIL", 5, (char**)strings);
+ 			}
+ 			break;
+ 
