@@ -1,0 +1,53 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/platform/haiku/data/config/DictionarySet.json b/platform/haiku/data/config/DictionarySet.json
+index 63ef07f..f9620b3 100644
+--- a/platform/haiku/data/config/DictionarySet.json
++++ b/platform/haiku/data/config/DictionarySet.json
+@@ -1,4 +1,4 @@
+-[{"active":true,"location":"\/boot\/home\/config\/settings\/aquaskk\/skk-jisyo.utf8","type":1},
++[{"active":true,"location":"~\/config\/settings\/aquaskk\/skk-jisyo.utf8","type":1},
+ {"active":true,"location":"SKK-JISYO.L","type":2},
+ {"active":false,"location":"SKK-JISYO.jinmei","type":2},
+ {"active":false,"location":"SKK-JISYO.fullname","type":2},
+diff --git a/platform/haiku/data/config/UserDefaults.json b/platform/haiku/data/config/UserDefaults.json
+index fac3b81..2d6182b 100644
+--- a/platform/haiku/data/config/UserDefaults.json
++++ b/platform/haiku/data/config/UserDefaults.json
+@@ -11,7 +11,7 @@
+ "use_numeric_conversion":true,
+ "max_count_of_inline_candidates":1,
+ "inline_backspace_implies_commit":true,
+-"user_dictionary_path":"\/boot\/home\/config\/settings\/aquaskk\/skk-jisyo.utf8",
++"user_dictionary_path":"~\/config\/settings\/aquaskk\/skk-jisyo.utf8",
+ "handle_recursive_entry_as_okuri":true,
+ "delete_okuri_when_quit":true,
+ "beep_on_registration":false,
+diff --git a/platform/haiku/src/method/HaikuLooper.cpp b/platform/haiku/src/method/HaikuLooper.cpp
+index c703582..38b88a2 100644
+--- a/platform/haiku/src/method/HaikuLooper.cpp
++++ b/platform/haiku/src/method/HaikuLooper.cpp
+@@ -526,8 +526,18 @@ void HaikuLooper::_ReloadUserDefaults()
+             msg.GetBool("put_candidate_window_upward", false);
+     SKKUserDefaultKeys::enable_annotation =
+             msg.GetBool("enable_annotation", false);
+-    SKKUserDefaultKeys::user_dictionary_path =
+-            msg.GetString("user_dictionary_path", "/boot/home/config/settings/aquaskk/skk-jisyo.utf8");
++    {
++        std::string userDict = msg.GetString("user_dictionary_path",
++                "~/config/settings/aquaskk/skk-jisyo.utf8");
++        if (userDict.compare(0, 2, "~/") == 0) {
++            BPath homePath;
++            if (find_directory(B_USER_DIRECTORY, &homePath) == B_OK) {
++                homePath.Append(userDict.c_str() + 2);
++                userDict = homePath.Path();
++            }
++        }
++        SKKUserDefaultKeys::user_dictionary_path = userDict;
++    }
+     SKKUserDefaultKeys::skkserv_enable =
+             msg.GetBool("skkserv_enable", false);
+     SKKUserDefaultKeys::skkserv_localonly =
