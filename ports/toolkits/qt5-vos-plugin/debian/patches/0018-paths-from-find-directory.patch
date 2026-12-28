@@ -1,0 +1,133 @@
+Description: take paths from find_directory
+ The environment injection sourced the legacy boot scripts, which do not
+ exist on V\OS, and the theme, icon lookups and the preferences tool
+ hardcoded legacy boot volume paths. Ask find_directory for the settings,
+ cache, data, servers and icons locations instead.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: vendor
+
+diff --git a/platforms/qhaikuplatform/haiku/qhaikuintegration.cpp b/platforms/qhaikuplatform/haiku/qhaikuintegration.cpp
+index 0eaa29f..c5fc0b2 100644
+--- a/platforms/qhaikuplatform/haiku/qhaikuintegration.cpp
++++ b/platforms/qhaikuplatform/haiku/qhaikuintegration.cpp
+@@ -183,18 +183,6 @@ QHaikuIntegration *QHaikuIntegration::createHaikuIntegration(const QStringList&
+ 	QProcess proc;
+ 	QStringList envList = QProcess::systemEnvironment();
+ 
+-	if ( envList.filter("HOME=").size() == 0 ) {
+-		proc.start("/bin/sh", QStringList() << "-c" << "source /boot/system/boot/SetupEnvironment; env ");
+-		proc.waitForFinished();
+-		QString resultSystemEnv(proc.readAllStandardOutput());
+-		envList << resultSystemEnv.split("\n");
+-
+-		proc.start("/bin/sh", QStringList() << "-c" << "source /boot/home/config/settings/boot/UserSetupEnvironment; env ");
+-		proc.waitForFinished();
+-		QString resultUserEnv(proc.readAllStandardOutput());
+-		envList << resultUserEnv.split("\n");
+-	}
+-
+ 	thread_id my_thread;
+ 	HQApplication *haikuApplication = NULL;
+ 
+diff --git a/platforms/qhaikuplatform/haiku/qhaikutheme.cpp b/platforms/qhaikuplatform/haiku/qhaikutheme.cpp
+index 63dfa4a..737a3fa 100644
+--- a/platforms/qhaikuplatform/haiku/qhaikutheme.cpp
++++ b/platforms/qhaikuplatform/haiku/qhaikutheme.cpp
+@@ -53,6 +53,18 @@
+ #include <NodeInfo.h>
+ #include <Bitmap.h>
+ #include <InterfaceKit.h>
++#include <FindDirectory.h>
++#include <Path.h>
++
++static QString vosDirectory(directory_which which, const char* sub = NULL)
++{
++	BPath path;
++	if (find_directory(which, &path) != B_OK)
++		return QString();
++	if (sub != NULL)
++		path.Append(sub);
++	return QString::fromUtf8(path.Path());
++}
+ 
+ QT_BEGIN_NAMESPACE
+ 
+@@ -198,7 +210,7 @@ QVariant QHaikuTheme::themeHint(ThemeHint hint) const
+     	{
+     		QStringList paths;
+     		paths << "/system/data/icons";
+-    		paths << "/boot/home/config/non-packaged/data/icons";
++    		paths << vosDirectory(B_USER_NONPACKAGED_DATA_DIRECTORY, "icons");
+     		paths << "/usr/share/icons";
+     		paths << "/usr/local/share/icons";
+         	return paths;
+@@ -362,7 +374,7 @@ QIcon QHaikuTheme::fileIcon(const QFileInfo &fileInfo, QPlatformTheme::IconOptio
+ 	QString filename = fileInfo.filePath();
+ 
+ 	if (filename == "/")
+-		filename = "/boot/system/servers/mount_server";
++		filename = vosDirectory(B_SYSTEM_SERVERS_DIRECTORY, "mount_server");
+ 
+ 	BFile file(filename.toUtf8().constData(), O_RDONLY);
+ 	BNodeInfo nodeInfo(&file);
+diff --git a/tools/qsettings/config.h b/tools/qsettings/config.h
+index 584f337..a5671c1 100644
+--- a/tools/qsettings/config.h
++++ b/tools/qsettings/config.h
+@@ -1,6 +1,20 @@
+ #ifndef CONFIG_H
+ #define CONFIG_H
+ 
+-#define QT_SETTINGS_FILENAME "/boot/home/config/settings/qt-plugins"
++#include <FindDirectory.h>
++#include <Path.h>
++#include <QString>
++
++// The user's settings directory, wherever the system keeps it.
++static inline QString qtSettingsFileName()
++{
++	BPath path;
++	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
++		return QString();
++	path.Append("qt-plugins");
++	return QString::fromUtf8(path.Path());
++}
++
++#define QT_SETTINGS_FILENAME qtSettingsFileName()
+ 
+ #endif // CONFIG_H
+diff --git a/tools/qsettings/qsettings.pro b/tools/qsettings/qsettings.pro
+index 45ccbfb..3d44e8f 100644
+--- a/tools/qsettings/qsettings.pro
++++ b/tools/qsettings/qsettings.pro
+@@ -43,3 +43,4 @@ FORMS += \
+ 
+ DISTFILES +=
+ 
++LIBS += -lbe
+diff --git a/tools/qsettings/settingsdialog.cpp b/tools/qsettings/settingsdialog.cpp
+index 0524c34..d0555a3 100644
+--- a/tools/qsettings/settingsdialog.cpp
++++ b/tools/qsettings/settingsdialog.cpp
+@@ -2,6 +2,8 @@
+ #include "whitelistdialog.h"
+ #include "ui_settingsdialog.h"
+ #include "config.h"
++#include <FindDirectory.h>
++#include <Path.h>
+ 
+ #include <QDir>
+ #include <QDebug>
+@@ -19,7 +21,10 @@ SettingsDialog::SettingsDialog(QWidget *parent) :
+ 
+     crypt = new SimpleCrypt(Q_UINT64_C(0x3de48151623423de));
+ 
+-    QDir iconsDir("/boot/system/data/icons");
++    BPath iconsPath;
++    if (find_directory(B_SYSTEM_DATA_DIRECTORY, &iconsPath) == B_OK)
++        iconsPath.Append("icons");
++    QDir iconsDir(QString::fromUtf8(iconsPath.Path()));
+     QStringList iconSets = iconsDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+     for (int n=0; n < iconSets.count(); n++) {
+         QString themeFile = iconsDir.absolutePath() +"/" + iconSets[n] + "/index.theme";
