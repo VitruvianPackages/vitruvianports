@@ -1,0 +1,21 @@
+Description: process_refs: export with C linkage for Tracker
+ Tracker resolves process_refs by name after load_add_on(). The C++
+ definition was mangled, so the lookup failed; give it C linkage and
+ default visibility.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-12-28
+
+--- a/Archiver.cpp
++++ b/Archiver.cpp
+@@ -1461,7 +1461,8 @@
+ //---------------------------------------------------
+ //	Called by Tracker
+ //---------------------------------------------------
+-void process_refs( entry_ref dir_ref, BMessage *msg, void *)
++extern "C" _EXPORT void
++process_refs( entry_ref dir_ref, BMessage *msg, void *)
+ {
+ 	// add dir_ref as ref - easier way to pass it to Archiver
+ 	msg->AddRef( ARCHIVER_REFS_DIR_REF, &dir_ref);

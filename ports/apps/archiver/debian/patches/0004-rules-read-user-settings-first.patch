@@ -1,0 +1,62 @@
+Description: rules: read the user file first, write the default there
+ The rules file was read from and written to the system etc directory,
+ which an ordinary user cannot write. Look in the user settings directory
+ first, fall back to the system file, and write a generated default to the
+ user path. The built-in zip command is now /usr/bin/zip.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-12-28
+
+--- a/Archiver.cpp
++++ b/Archiver.cpp
+@@ -41,7 +41,7 @@
+ 
+ extern char	**environ;
+ 
+-static char zipCmd[] = "/bin/zip";
++static char zipCmd[] = "/usr/bin/zip";
+ 
+ //----------------------------------------------------------------------------
+ //
+@@ -706,16 +706,21 @@
+ {
+ 	BMessage *Rules = new BMessage();
+ 		
+-	// make path to rules file
++	// user file first, then the system default
+ 	BPath path;
+-	if( find_directory( B_SYSTEM_ETC_DIRECTORY, &path) != B_OK)
+-	{
+-		path.SetTo( ARCHIVER_RULES_FILE_PATH);
+-		path.Append( ARCHIVER_RULES_FILE);
+-	}
++	BPath userPath;
++	BPath sysPath;
++	if( find_directory( B_USER_SETTINGS_DIRECTORY, &userPath) == B_OK)
++		userPath.Append( ARCHIVER_RULES_FILE);
++	if( find_directory( B_SYSTEM_ETC_DIRECTORY, &sysPath) == B_OK)
++		sysPath.Append( ARCHIVER_RULES_FILE);
+ 	else
+-		path.Append( ARCHIVER_RULES_FILE);
+-		
++		sysPath.SetTo( ARCHIVER_RULES_FILE_PATH ARCHIVER_RULES_FILE);
++
++	path = userPath;
++	if( userPath.InitCheck() != B_OK || !BEntry( userPath.Path()).Exists())
++		path = sysPath;
++
+ 	// open settings file and read rules			
+ 	BFile file;
+ 	if( file.SetTo( path.Path(), B_READ_ONLY) == B_OK)
+@@ -771,7 +776,9 @@
+ 		Rules->AddString( "rule[0]", "-r");
+ 		Rules->AddString( "rule[0]", "-y");
+ 
+-		if( file.SetTo( path.Path(), B_READ_WRITE | B_CREATE_FILE) == B_OK)
++		if( userPath.InitCheck() == B_OK
++			&& file.SetTo( userPath.Path(),
++				B_READ_WRITE | B_CREATE_FILE) == B_OK)
+ 		{
+ 			char default_rule[] = "ZIP compressed file\tmaximum compression\tapplication/x-zip-compressed\t.zip\t";
+ 			char zipArgs[] = "\t-9\t-r\t-y\t"ARCHIVER_SETTINGS_FILENAME"\n";

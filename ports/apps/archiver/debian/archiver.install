@@ -1,1 +1,2 @@
 debian/share/archiver.desktop usr/share/applications/
+debian/share/archiver.rules system/settings/etc/

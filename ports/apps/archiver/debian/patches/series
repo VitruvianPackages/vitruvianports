@@ -1,3 +1,6 @@
 0001-derived-views-declare-inherited-typedef.patch
 0002-threads-stop-cooperatively.patch
 0003-link-add-cxx-runtime.patch
+0004-rules-read-user-settings-first.patch
+0005-process-refs-export-c-linkage.patch
+0006-keep-window-when-hiding-settings.patch

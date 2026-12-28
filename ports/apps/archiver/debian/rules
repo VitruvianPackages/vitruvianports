@@ -1,3 +1,8 @@
 #!/usr/bin/make -f
+
+# Link as an executable shared object so Tracker can load_add_on() it.
+export VOS_RUNNABLE_ADDON := 1
+include /usr/share/dh-vos/runnable-addon.mk
+
 %:
 	dh $@ --with vos --buildsystem=vos_makefile_engine
