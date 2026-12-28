@@ -1,0 +1,18 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/USBPreferenceFile.cpp b/USBPreferenceFile.cpp
+index 31cb060..b8c1758 100644
+--- a/USBPreferenceFile.cpp
++++ b/USBPreferenceFile.cpp
+@@ -33,7 +33,7 @@ USBPreferenceFile::USBPreferenceFile(const char *fileName)
+ 
+ 	// trouver si le repertoire Settings existe
+ 	if(find_directory(B_USER_SETTINGS_DIRECTORY,&path)!=B_OK)
+-		path.SetTo("/boot/home/config/settings");
++		return;
+ 
+ 	// verifier si le repertoire MeTOS existe
+ 	// sinon le creer

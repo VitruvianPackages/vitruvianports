@@ -1,3 +1,4 @@
 0001-convert-to-makefile-engine.patch
 0002-add-udev-usb-enumeration.patch
 0003-export-replicant-factory-symbols.patch
+0004-paths-from-find-directory.patch
