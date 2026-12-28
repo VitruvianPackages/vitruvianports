@@ -1,0 +1,18 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/source/Station.cpp b/source/Station.cpp
+index 945d023..fe2a8d1 100644
+--- a/source/Station.cpp
++++ b/source/Station.cpp
+@@ -852,7 +852,7 @@ Station::StationDirectory()
+ 	BDirectory configDir;
+ 
+ 	if (find_directory(B_USER_SETTINGS_DIRECTORY, &configPath) != B_OK)
+-		configPath.SetTo("/boot/home/config/settings");
++		configPath.SetTo(getenv("HOME"), "config/settings");
+ 
+ 	configDir.SetTo(configPath.Path());
+ 	if (configDir.Contains(kSubDirStations, B_DIRECTORY_NODE))
