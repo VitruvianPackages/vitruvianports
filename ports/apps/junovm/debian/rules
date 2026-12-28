@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+%:
+	dh $@
+
+override_dh_auto_build:
+	$(MAKE) build/juno build/juno-init initrd
+
+# The tests need user namespaces and a nexus device the build root lacks.
+override_dh_auto_test:
+
+override_dh_auto_install:
+	install -D -m 755 build/juno debian/junovm/usr/bin/juno
+	install -D -m 755 build/juno-init \
+		debian/junovm/usr/libexec/juno/juno-init
+	install -D -m 644 build/juno-initrd.img \
+		debian/junovm/usr/libexec/juno/juno-initrd.img

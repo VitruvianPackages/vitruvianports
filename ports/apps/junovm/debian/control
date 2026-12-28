@@ -1,0 +1,17 @@
+Source: junovm
+Section: admin
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), cpio
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/JunoVM/JunoVM
+
+Package: junovm
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: rootless container engine for V\OS
+ juno runs programs in cells built from Linux namespaces, Landlock and
+ seccomp, without a daemon or root. Its legacy mode runs V\OS apps in a
+ cell that still reaches the session's servers; V\OS uses it for
+ restricted sessions and Coder uses it for its sandboxes.
