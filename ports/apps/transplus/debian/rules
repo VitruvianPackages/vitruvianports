@@ -22,13 +22,14 @@ export LINK_LIBS := -lroot -lm
 # upstream's second add-on; its makefile is make3, which shipped with an
 # empty NAME and without TransPlus.so/TransWP.cp in SRCS (the TranslatorWP
 # implementation both add-ons link against), so it is built here with the
-# same engine overrides the class passes.
+# same engine overrides the class passes. Both add-ons have a main.cp, so
+# PlainText gets its own object directory or it links HTML's main.o.
 override_dh_auto_build:
 	dh_auto_build
-	$(MAKE) DEVEL_DIRECTORY=/ MIMESET=true OBJ_DIR=obj -f make3 \
+	$(MAKE) DEVEL_DIRECTORY=/ MIMESET=true OBJ_DIR=obj-plaintext -f make3 \
 		-j$$(nproc)
 
 override_dh_auto_install:
 	dh_auto_install
-	install -m 0755 -D obj/PlainText \
+	install -m 0755 -D obj-plaintext/PlainText \
 		debian/transplus/system/add-ons/Translators/PlainText
