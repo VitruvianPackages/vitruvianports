@@ -1,0 +1,72 @@
+Description: resolve the system directory with find_directory
+ The legacy platform paths for libbe, the library search path and the
+ SymbolFinder system check hardcoded the legacy boot volume. Ask
+ find_directory for the system directory instead.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/Paladin
+Last-Update: 2026-12-28
+
+diff --git a/Paladin/Project.cpp b/Paladin/Project.cpp
+index 55c0039..ba0694d 100644
+--- a/Paladin/Project.cpp
++++ b/Paladin/Project.cpp
+@@ -46,6 +46,17 @@
+ #include "CommandThread.h"
+ #include "CompileCommand.h"
+ 
++static BString
++SystemSubdirectory(const char* name)
++{
++	BString path;
++	BPath system;
++	if (find_directory(B_SYSTEM_DIRECTORY, &system) == B_OK)
++		path = system.Path();
++	path << "/" << name;
++	return path;
++}
++
+ #undef B_TRANSLATION_CONTEXT
+ #define B_TRANSLATION_CONTEXT "Project"
+ 
+@@ -195,7 +206,7 @@ Project::Load(const char* path)
+ 							BString("/lib"));
+ 					} else if (actualPlatform == PLATFORM_HAIKU) {
+ 						value.ReplaceFirst("B_FIND_PATH_DEVELOP_LIB_DIRECTORY",
+-							BString("/boot/system/develop/lib/x86"));
++							SystemSubdirectory("develop/lib/x86"));
+ 					} else {
+ 						STRACE(1,("UNKNOWN platform whilst resolving lib path: %d\n", actualPlatform));
+ 					}
+@@ -206,7 +217,7 @@ Project::Load(const char* path)
+ 							BString("/lib"));
+ 					} else if (actualPlatform == PLATFORM_HAIKU) {
+ 						value.ReplaceFirst("B_FIND_PATH_LIB_DIRECTORY",
+-							BString("/boot/system/lib/x86"));
++							SystemSubdirectory("lib/x86"));
+ 					} else {
+ 						STRACE(1,("UNKNOWN platform whilst resolving lib path: %d\n", actualPlatform));
+ 					}
+@@ -1579,7 +1590,7 @@ Project::CreateProject(const char *projname, const char *target, int32 type, con
+ 		{
+ 			// Having to manually add this one is terribly annoying. :/
+ 			if (DetectPlatform() == PLATFORM_HAIKU){
+-				newproj->AddLibrary("/boot/system/develop/lib/x86/libbe.so",true);
++				newproj->AddLibrary(SystemSubdirectory("develop/lib/x86/libbe.so"),true);
+ 				//newproj->AddLibrary("/boot/system/lib/x86/libsupc++.so",true);
+ 			} else if (DetectPlatform() == PLATFORM_HAIKU_GCC4){
+ 				// V\OS keeps the interface kit library in /lib.
+diff --git a/SymbolFinder/MainWindow.cpp b/SymbolFinder/MainWindow.cpp
+index 2071469..7ff1e9c 100644
+--- a/SymbolFinder/MainWindow.cpp
++++ b/SymbolFinder/MainWindow.cpp
+@@ -143,7 +143,8 @@ MainWindow::DoSearch(const char* text)
+ 	if (result == B_OK && find_directory(B_USER_LIB_DIRECTORY, &path) == B_OK)
+ 		result = SearchLibPath(path.Path(), text);
+ 
+-	if (result == B_OK && BEntry("/boot/system").Exists()
++	if (result == B_OK && find_directory(B_SYSTEM_DIRECTORY, &path) == B_OK
++		&& BEntry(path.Path()).Exists()
+ 		&& find_directory(B_SYSTEM_LIB_DIRECTORY, &path) == B_OK) {
+ 		result = SearchLibPath(path.Path(),text);
+ 	}
