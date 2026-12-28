@@ -1,0 +1,91 @@
+Description: open the window once the launch refs are known
+ The constructor looked for the launch refs in the message queue, where
+ they are not yet, and opened the settings before compressing. Open the
+ compress window from RefsReceived() and the settings from ReadyToRun()
+ when no refs came.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-12-28
+
+--- a/Archiver.cpp
++++ b/Archiver.cpp
+@@ -1359,44 +1359,18 @@
+ ArchiverApp::ArchiverApp()
+ 	:BApplication( ARCHIVER_MIME_TYPE)
+ {
+-	// check if there is B_REFS_RECEIVED message waiting
+-	// there should be one if Archiver was run as Tracker's Add-On
+-	// or from "Open with..." and similar
+-	BMessageQueue *msgqueue = MessageQueue();
+-	if( msgqueue != NULL)
+-	{
+-		BMessage *msg = msgqueue->FindMessage( (uint32)B_REFS_RECEIVED);
+-		// are there any refs to comress?
+-		if( msg != NULL)
+-		{
+-			// check if there is ARCHIVER_REFS_DIR_REF (it will if Archiver was run as Add-On)
+-			type_code typecode;
+-			if (msg->GetInfo( ARCHIVER_REFS_DIR_REF, &typecode) != B_OK)
+-			{
+-				// it wasn't sent by Tracker Add-On, so Archiver must check dir_ref itself (by taking it from first entry_ref in refs)
+-				entry_ref ref;
+-				entry_ref dir_ref;
+-				msg->FindRef( "refs", &ref);
+-				BEntry refEntry( &ref);
+-				BEntry dirEntry;
+-				refEntry.GetParent( &dirEntry);
+-				dirEntry.GetRef( &dir_ref);
+-				msg->AddRef( ARCHIVER_REFS_DIR_REF, &dir_ref);
+-			}
+-			// uff... now run compression window :)
+-			ArchiverWindow *Window = new ArchiverWindow( msg);
+-			Window->Show();
++}
+ 
+-			// remove message from queue since Archiver will parse it itself, not waiting for RefsReceived()
+-			msgqueue->RemoveMessage( msg);
+-		}
+-		// nope - it was run by double click probably
+-		else
+-		{
+-			// run settings window
+-			ArchiverWindow *Window = new ArchiverWindow();
+-			Window->Show();
+-		}
++//---------------------------------------------------
++//	No refs arrived with the launch - show settings
++//---------------------------------------------------
++void
++ArchiverApp::ReadyToRun()
++{
++	if( CountWindows() == 0)
++	{
++		ArchiverWindow *Window = new ArchiverWindow();
++		Window->Show();
+ 	}
+ }
+ 
+@@ -1428,6 +1402,12 @@
+ 	}
+ 	// run compression
+ 	ArchiverWindow *Window = (ArchiverWindow*)WindowAt( 0);
++	if( Window == NULL)
++	{
++		Window = new ArchiverWindow( msg);
++		Window->Show();
++		return;
++	}
+ 	Window->LockLooper();
+ 	Window->Compress( msg);
+ 	Window->UnlockLooper();
+--- a/Archiver.h
++++ b/Archiver.h
+@@ -240,6 +240,7 @@
+ 	public:
+ 						ArchiverApp();
+ 						~ArchiverApp();
++		void			ReadyToRun();
+ 		void			RefsReceived( BMessage *msg);
+ };
+ 

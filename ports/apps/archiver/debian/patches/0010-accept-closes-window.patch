@@ -1,0 +1,26 @@
+Description: Accept closes the window when nothing is compressing
+ Hiding the settings keeps the window open; Accept saved the rule and
+ only collapsed the settings, leaving an empty window behind.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-12-28
+
+--- a/Archiver.cpp
++++ b/Archiver.cpp
+@@ -681,13 +681,10 @@
+ 		{
+ 			ChangeSettingsRule();
+ 			if( Window()->CountChildren() < 2)
+-			{
+-				ASettingsSwitch *parent = dynamic_cast<ASettingsSwitch*>(Parent());
+-				if( parent)
+-					parent->Invoke();
+-			}
++				Window()->PostMessage( B_QUIT_REQUESTED);
+ 			else
+ 				aButton->SetEnabled( false);
++			break;
+ 		}
+ 		default:
+ 		{
