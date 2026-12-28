@@ -1,0 +1,145 @@
+Description: take paths from find_directory
+ The environment injection sourced the legacy boot scripts, which do not
+ exist on V\OS, and the theme, icon lookups and the preferences tool
+ hardcoded legacy boot volume paths. Ask find_directory for the settings,
+ cache, data, servers and icons locations instead.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: vendor
+
+diff --git a/src/platform/qhaikuintegration.cpp b/src/platform/qhaikuintegration.cpp
+index c35b401..326b2a2 100644
+--- a/src/platform/qhaikuintegration.cpp
++++ b/src/platform/qhaikuintegration.cpp
+@@ -52,6 +52,9 @@
+ #include <qpa/qplatformservices.h>
+ #include <qpa/qplatformopenglcontext.h>
+ 
++#include <FindDirectory.h>
++#include <Path.h>
++
+ #include "qhaikuintegration.h"
+ 
+ QT_BEGIN_INCLUDE_NAMESPACE
+@@ -60,6 +63,16 @@ QT_END_INCLUDE_NAMESPACE
+ 
+ #include <dlfcn.h>
+ 
++static QString vosDirectory(directory_which which, const char* sub = NULL)
++{
++	BPath path;
++	if (find_directory(which, &path) != B_OK)
++		return QString();
++	if (sub != NULL)
++		path.Append(sub);
++	return QString::fromUtf8(path.Path());
++}
++
+ // Same signature the X client library computes for this executable.
+ static bool vosClientSignature(const QString &path, char *out, size_t len)
+ {
+@@ -202,22 +215,13 @@ QHaikuIntegration *QHaikuIntegration::createHaikuIntegration(const QStringList&
+ 	QStringList envList = QProcess::systemEnvironment();
+ 
+ 	if ( envList.filter("HOME=").size() == 0 ) {
+-		proc.start("/bin/sh", QStringList() << "-c" << "source /boot/system/boot/SetupEnvironment; env ");
+-		proc.waitForFinished();
+-		QString resultSystemEnv(proc.readAllStandardOutput());
+-		envList << resultSystemEnv.split("\n");
+-
+-		proc.start("/bin/sh", QStringList() << "-c" << "source /boot/home/config/settings/boot/UserSetupEnvironment; env ");
+-		proc.waitForFinished();
+-		QString resultUserEnv(proc.readAllStandardOutput());
+-		envList << resultUserEnv.split("\n");
+-
+ 		// Set XDG variables
+-		envList << "XDG_CONFIG_HOME=/boot/home/config/settings";
+-		envList << "XDG_CONFIG_DIRS=/boot/system/settings";
+-		envList << "XDG_CACHE_HOME=/boot/home/config/cache";
+-		envList << "XDG_DATA_HOME=/boot/home/config/non-packaged/data";
+-		envList << "XDG_DATA_DIRS=/boot/system/non-packaged/data:/boot/system/data";
++		envList << "XDG_CONFIG_HOME=" + vosDirectory(B_USER_SETTINGS_DIRECTORY);
++		envList << "XDG_CONFIG_DIRS=" + vosDirectory(B_SYSTEM_SETTINGS_DIRECTORY);
++		envList << "XDG_CACHE_HOME=" + vosDirectory(B_USER_CACHE_DIRECTORY);
++		envList << "XDG_DATA_HOME=" + vosDirectory(B_USER_NONPACKAGED_DATA_DIRECTORY);
++		envList << "XDG_DATA_DIRS=" + vosDirectory(B_SYSTEM_NONPACKAGED_DATA_DIRECTORY)
++			+ ":" + vosDirectory(B_SYSTEM_DATA_DIRECTORY);
+ 	}
+ 
+ 	thread_id my_thread;
+diff --git a/src/platform/qhaikutheme.cpp b/src/platform/qhaikutheme.cpp
+index f5b72e3..5c7f810 100644
+--- a/src/platform/qhaikutheme.cpp
++++ b/src/platform/qhaikutheme.cpp
+@@ -53,6 +53,18 @@
+ #include <NodeInfo.h>
+ #include <Bitmap.h>
+ #include <InterfaceKit.h>
++#include <FindDirectory.h>
++#include <Path.h>
++
++static QString vosDirectory(directory_which which, const char* sub = NULL)
++{
++	BPath path;
++	if (find_directory(which, &path) != B_OK)
++		return QString();
++	if (sub != NULL)
++		path.Append(sub);
++	return QString::fromUtf8(path.Path());
++}
+ 
+ QT_BEGIN_NAMESPACE
+ 
+@@ -205,7 +217,7 @@ QVariant QHaikuTheme::themeHint(ThemeHint hint) const
+     	{
+     		QStringList paths;
+     		paths << "/system/data/icons";
+-    		paths << "/boot/home/config/non-packaged/data/icons";
++    		paths << vosDirectory(B_USER_NONPACKAGED_DATA_DIRECTORY, "icons");
+     		paths << "/usr/share/icons";
+     		paths << "/usr/local/share/icons";
+         	return paths;
+@@ -371,7 +383,7 @@ QIcon QHaikuTheme::fileIcon(const QFileInfo &fileInfo, QPlatformTheme::IconOptio
+ 	QString filename = fileInfo.filePath();
+ 	
+ 	if (filename == "/")
+-		filename = "/boot/system/servers/mount_server";
++		filename = vosDirectory(B_SYSTEM_SERVERS_DIRECTORY, "mount_server");
+ 		
+ 	BFile file(filename.toUtf8().constData(), O_RDONLY);
+ 	BNodeInfo nodeInfo(&file);
+diff --git a/src/preferences/config.h b/src/preferences/config.h
+index fcd50db..46d9290 100644
+--- a/src/preferences/config.h
++++ b/src/preferences/config.h
+@@ -1,6 +1,20 @@
+ #ifndef CONFIG_H
+ #define CONFIG_H
+ 
+-#define QT_SETTINGS_FILENAME "/boot/home/config/settings/qt6-plugins"
++#include <FindDirectory.h>
++#include <Path.h>
++#include <QString>
++
++// The user's settings directory, wherever the system keeps it.
++static inline QString qtSettingsFileName()
++{
++	BPath path;
++	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK)
++		return QString();
++	path.Append("qt6-plugins");
++	return QString::fromUtf8(path.Path());
++}
++
++#define QT_SETTINGS_FILENAME qtSettingsFileName()
+ 
+ #endif // CONFIG_H
+diff --git a/src/preferences/preferences.pro b/src/preferences/preferences.pro
+index 8be2be2..fa5b6b0 100644
+--- a/src/preferences/preferences.pro
++++ b/src/preferences/preferences.pro
+@@ -21,3 +21,4 @@ FORMS += \
+         settingsdialog.ui \
+         whitelistdialog.ui
+ 
++LIBS += -lbe
