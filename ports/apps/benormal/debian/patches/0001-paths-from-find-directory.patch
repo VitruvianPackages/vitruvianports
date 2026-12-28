@@ -1,0 +1,18 @@
+Description: take legacy paths from find_directory
+ Replace the absolute /boot paths for the ripenc encode directory with the directories reported by
+ find_directory, falling back to $HOME when the lookup fails.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff -ruN -x .git a/ripenc/ripenc b/ripenc/ripenc
+--- a/ripenc/ripenc
++++ b/ripenc/ripenc
+@@ -10,7 +10,7 @@
+ # Default settings
+ 
+ RipEncRC=~/config/settings/ripencrc
+-EncodeDir=/boot/home
++EncodeDir=$HOME
+ RawPath=/dev/disk/ide/atapi/0/slave/0/raw
+ BitRate=160
+ VBR=n
