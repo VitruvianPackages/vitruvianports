@@ -11,6 +11,9 @@ Vos-Delta: new file - Generic Makefile-Engine Makefile replacing the
   cimg_display_type=0 (no X11 display code on V\OS), and appends the
   bundled agg include dirs after the engine include so they win over
   the system agg headers from /etc/vos.specs.
+  agg=wb_agg renames the bundled agg namespace: libbe exports its own
+  agg, and the bundled one, laid out differently, would otherwise
+  interpose on it and corrupt libbe's vector icon stroking.
 
 --- a/Makefile
 +++ b/Makefile
@@ -30,7 +33,7 @@ Vos-Delta: new file - Generic Makefile-Engine Makefile replacing the
 +# cimg_display_type=0: CImg 1.18 keys its X11 display code off the linux
 +# macro, which this compiler predefines; the app renders through the
 +# interface kit and never uses CImg's own display.
-+DEFINES = __HAIKU__ cimg_display_type=0
++DEFINES = __HAIKU__ cimg_display_type=0 agg=wb_agg
 +
 +SRCS = \
 +	src/edits/base/CompoundEdit.cpp \
