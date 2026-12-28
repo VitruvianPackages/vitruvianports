@@ -1,0 +1,82 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/source/DCHubWindow.cpp b/source/DCHubWindow.cpp
+index 0fd8310..421dd2e 100644
+--- a/source/DCHubWindow.cpp
++++ b/source/DCHubWindow.cpp
+@@ -42,6 +42,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ #include <Button.h>
+ #include <StringView.h>
+ #include <File.h>
++#include <FindDirectory.h>
++#include <Path.h>
+ 
+ #include <stdio.h>
+ 
+@@ -53,7 +55,17 @@ enum
+ 	HUB_PREV50 = 'hbP5'
+ };
+ 
+-#define HUB_WIN_ARCHIVE "/boot/home/config/settings/BeDC/Cached.hublist"
++static const char*
++HubArchivePath()
++{
++	static BPath path;
++	if (path.InitCheck() != B_OK && (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
++		|| path.Append("BeDC/Cached.hublist") != B_OK))
++		return "";
++	return path.Path();
++}
++
++#define HUB_WIN_ARCHIVE HubArchivePath()
+ 
+ DCHubWindow::DCHubWindow(BMessenger target, BRect pos)
+ 	: BWindow(pos, DCStr(STR_HUB_WINDOW_TITLE),
+diff --git a/source/DCSettings.cpp b/source/DCSettings.cpp
+index 0292697..3bed3bd 100644
+--- a/source/DCSettings.cpp
++++ b/source/DCSettings.cpp
+@@ -40,16 +40,28 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ #include <File.h>
+ #include <Path.h>
+ #include <Directory.h>
++#include <FindDirectory.h>
+ #include <String.h>
+ 
+ #include "DCSettings.h"
+ 
+ 
++static status_t
++SettingsPath(BPath &path)
++{
++	status_t err = find_directory(B_USER_SETTINGS_DIRECTORY, &path);
++	if(err != B_OK)
++		return err;
++	return path.Append("BeDC/BeDC-Settings");
++}
++
++
+ void 
+ DCSettings::LoadSettings()
+ {
+ 	BFile settingsfile;
+-	if(settingsfile.SetTo("/boot/home/config/settings/BeDC/BeDC-Settings",B_READ_ONLY)==B_OK)
++	BPath settingsPath;
++	if(SettingsPath(settingsPath)==B_OK && settingsfile.SetTo(settingsPath.Path(),B_READ_ONLY)==B_OK)
+ 	{
+ 		Unflatten(&settingsfile);
+ 	}
+@@ -58,7 +70,9 @@ DCSettings::LoadSettings()
+ void 
+ DCSettings::SaveSettings()
+ {
+-	BPath path("/boot/home/config/settings/BeDC/BeDC-Settings");
++	BPath path;
++	if(SettingsPath(path)!=B_OK)
++		return;
+ 	BFile settingsfile;
+ 	if(settingsfile.InitCheck() != B_OK) /* Didn't work, try to create parent dir */
+ 	{
