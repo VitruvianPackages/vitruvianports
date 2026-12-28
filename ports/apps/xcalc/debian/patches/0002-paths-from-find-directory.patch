@@ -1,0 +1,83 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/Source/Preferences.cpp b/Source/Preferences.cpp
+index feffce4..12e2309 100644
+--- a/Source/Preferences.cpp
++++ b/Source/Preferences.cpp
+@@ -17,6 +17,8 @@
+  **************************************************************************/
+ 
+ #include <stdio.h> 
++#include <FindDirectory.h>
++#include <Path.h>
+ #include "Preferences.h"
+ 
+ /* 
+@@ -48,10 +50,17 @@ void Preferences :: SetDefaultPrefs()
+  * Load Preferences
+  */
+ 
++static bool PrefsPath(BPath &path)
++{
++	return find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK
++		&& path.Append("xcalc_prefs") == B_OK;
++}
++
+ bool Preferences :: LoadPrefs()
+ {
+ 	FILE *f;
+-	if ((f=fopen("/boot/home/config/settings/xcalc_prefs","r"))!=NULL)
++	BPath path;
++	if (PrefsPath(path) && (f=fopen(path.Path(),"r"))!=NULL)
+ 	{
+ 		fscanf(f,"%d %d %lf %d %f %f",&parser_precision,&parser_angle,&parser_euro, &xcalc_view, &xcalc_top, &xcalc_left);
+ 		fclose(f);
+@@ -70,7 +79,8 @@ bool Preferences :: LoadPrefs()
+ void Preferences :: SavePrefs()
+ {
+ 	FILE *f;
+-	if ((f=fopen("/boot/home/config/settings/xcalc_prefs","w"))!=NULL)
++	BPath path;
++	if (PrefsPath(path) && (f=fopen(path.Path(),"w"))!=NULL)
+ 	{
+ 		fprintf(f,"%d %d %1f %d %f %f",parser_precision,parser_angle,parser_euro,xcalc_view, xcalc_top, xcalc_left);
+ 		fclose(f);
+diff --git a/Source/XCalcWindow.cpp b/Source/XCalcWindow.cpp
+index a6f088e..33e4591 100644
+--- a/Source/XCalcWindow.cpp
++++ b/Source/XCalcWindow.cpp
+@@ -20,6 +20,8 @@
+ #include <MenuBar.h>
+ #include <Menu.h>
+ #include <Roster.h>
++#include <FindDirectory.h>
++#include <Path.h>
+ #include <stdio.h>
+ 
+ #include "XCalcWindow.h"
+@@ -97,7 +99,11 @@ XCalcWindow :: XCalcWindow(BRect frame) :
+ 
+ void XCalcWindow :: MessageReceived(BMessage* message)
+ {
+-	char *urld = "/boot/home/config/documentation/xcalc/index.html";
++	BPath docPath;
++	char *urld = NULL;
++	if (find_directory(B_SYSTEM_DOCUMENTATION_DIRECTORY, &docPath) == B_OK
++		&& docPath.Append("xcalc/index.html") == B_OK)
++		urld = (char *)docPath.Path();
+ 
+ 	switch(message->what)
+ 	{
+@@ -108,7 +114,8 @@ void XCalcWindow :: MessageReceived(BMessage* message)
+ 		break;
+ 		// Help
+         case MENU_FILE_HELP:
+-		be_roster->Launch("text/html", 1, &urld);
++		if (urld != NULL)
++			be_roster->Launch("text/html", 1, &urld);
+         break;
+ 		// Quit
+ 		case MENU_FILE_QUIT:
