@@ -1,3 +1,9 @@
 #!/usr/bin/make -f
+# Translators are loaded from the Translation Kit's add-on directory, and the
+# binary stays runnable for its settings window.
+export VOS_ADDON_SUBDIR := Translators
+export VOS_RUNNABLE_ADDON := 1
+include /usr/share/dh-vos/runnable-addon.mk
+
 %:
 	dh $@ --with vos --buildsystem=vos_makefile_engine
