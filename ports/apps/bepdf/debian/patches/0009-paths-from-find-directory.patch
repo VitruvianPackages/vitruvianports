@@ -1,0 +1,51 @@
+Description: take legacy paths from find_directory
+ Replace the absolute /boot paths for the system xpdfrc and the default file panel directory with the directories reported by
+ find_directory, falling back to $HOME when the lookup fails.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff -ruN -x .git a/bepdf/beos/Settings.cpp b/bepdf/beos/Settings.cpp
+--- a/bepdf/beos/Settings.cpp
++++ b/bepdf/beos/Settings.cpp
+@@ -38,7 +38,9 @@
+ 	if (B_OK == find_directory(B_DESKTOP_DIRECTORY, &path)) {
+ 		mDefaultPanelDirectory = path.Path();
+ 	} else {
+-		mDefaultPanelDirectory = "/boot/home/Desktop";
++		const char* home = getenv("HOME");
++		mDefaultPanelDirectory = home ? home : "";
++		mDefaultPanelDirectory += "/Desktop";
+ 	}
+ 	mPanelDirectory = mDefaultPanelDirectory;
+ 
+diff -ruN -x .git a/xpdf/xpdf/GlobalParams.cc b/xpdf/xpdf/GlobalParams.cc
+--- a/xpdf/xpdf/GlobalParams.cc
++++ b/xpdf/xpdf/GlobalParams.cc
+@@ -15,6 +15,9 @@
+ #include <string.h>
+ #include <stdio.h>
+ #include <ctype.h>
++#include <stdlib.h>
++#include <FindDirectory.h>
++#include <Path.h>
+ #ifdef _WIN32
+ #  include <shlobj.h>
+ #endif
+@@ -717,7 +720,16 @@
+     fileName = grabPath(buf);
+     appendToPath(fileName, xpdfSysConfigFile);
+ #else
+-    fileName = new GString(xpdfSysConfigFile);
++    {
++      BPath etcPath;
++      if (find_directory(B_USER_ETC_DIRECTORY, &etcPath) == B_OK) {
++        fileName = new GString(etcPath.Path());
++        fileName->append("/xpdfrc");
++      } else {
++        fileName = new GString(getenv("HOME"));
++        fileName->append("/config/etc/xpdfrc");
++      }
++    }
+ #endif
+     if (!(f = fopen(fileName->getCString(), "r"))) {
+       delete fileName;
