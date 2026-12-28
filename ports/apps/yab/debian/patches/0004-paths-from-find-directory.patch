@@ -1,0 +1,71 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/src/YabFilePanel.cpp b/src/YabFilePanel.cpp
+index ea022cf..6b44afc 100644
+--- a/src/YabFilePanel.cpp
++++ b/src/YabFilePanel.cpp
+@@ -1,6 +1,8 @@
+ #include <Directory.h>
+ #include <Entry.h>
+ #include <FilePanel.h>
++#include <FindDirectory.h>
++#include <Path.h>
+ #include <Messenger.h>
+ #include <Window.h>
+ #include "YabFilePanel.h"
+@@ -21,7 +23,9 @@ BEntry *YabFilePanel::MyFilePanel(const char *name, const char *directory, const
+ 		if(myEntry->GetRef(&ref)!=B_OK)
+ 		{
+ 			myEntry->Unset();
+-			myEntry->SetTo("/boot/home/");
++			BPath homePath;
++			if(find_directory(B_USER_DIRECTORY,&homePath)==B_OK)
++				myEntry->SetTo(homePath.Path());
+ 			myEntry->GetRef(&ref);
+ 		}
+ 		myEntry->Unset();
+diff --git a/src/main.c b/src/main.c
+index 0d54a7f..4d20477 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -20,6 +20,9 @@ can be found at www.yabasic.de
+ 
+ #ifndef YABASIC_INCLUDED
+ #include "yabasic.h"       /* all prototypes and structures */
++#ifdef BEOS
++#include <FindDirectory.h>
++#endif
+ #endif
+ 
+ 
+@@ -168,6 +171,14 @@ int mmain(int argc,char **argv, YabInterface* y)
+   library_default[0]='\0';
+ #ifdef UNIX
+   strcpy(library_default,LIBRARY_PATH);
++#ifdef BEOS
++  {
++    char settings_dir[PATH_MAX];
++    if (find_directory(B_USER_SETTINGS_DIRECTORY,-1,false,settings_dir,sizeof(settings_dir))==B_OK
++        && strlen(settings_dir)+strlen("/yab")<sizeof(library_default))
++      sprintf(library_default,"%s/yab",settings_dir);
++  }
++#endif
+ #else
+   fromlibpath=TRUE;
+   if (lp=getreg("librarypath")) {
+diff --git a/src/yabasic.h b/src/yabasic.h
+index 471529e..877f7aa 100644
+--- a/src/yabasic.h
++++ b/src/yabasic.h
+@@ -114,7 +114,7 @@ UNIX and WINDOWS are defined at once; check your compiler settings
+ 
+ #ifdef UNIX
+ #ifndef LIBRARY_PATH
+-#define LIBRARY_PATH "/boot/home/config/settings/yab"
++#define LIBRARY_PATH ""
+ #endif
+ #endif
+ 
