@@ -3,3 +3,4 @@
 0003-adapt-to-the-vos-api-and-library-signatures.patch
 0004-recognise-arm64-and-riscv64.patch
 0005-link-dvihandler-as-a-shared-object.patch
+0006-paths-from-find-directory.patch

@@ -1,0 +1,31 @@
+Description: take legacy paths from find_directory
+ Replace the absolute /boot paths for the translator add-on path given to kpathsea with the directories reported by
+ find_directory, falling back to $HOME when the lookup fails.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff -ruN -x .git a/src/DVIHandler.cc b/src/DVIHandler.cc
+--- a/src/DVIHandler.cc
++++ b/src/DVIHandler.cc
+@@ -15,6 +15,8 @@
+ #include <InterfaceKit.h>
+ #include <TranslatorAddOn.h>
+ #include <TranslatorFormats.h>
++#include <FindDirectory.h>
++#include <Path.h>
+ #include <string.h>
+ #include <stdlib.h>
+ #include <stdio.h>
+@@ -356,7 +358,11 @@
+       return B_ERROR;
+ 
+     acquire_sem(kpse_sem);
+-    kpse_set_program_name("/boot/home/config/add-ons/Translators/DVIHandler", NULL);
++    BPath addonPath;
++    if (find_directory(B_USER_TRANSLATORS_DIRECTORY, &addonPath) != B_OK)
++      addonPath.SetTo(getenv("HOME"), "config/add-ons/Translators");
++    addonPath.Append("DVIHandler");
++    kpse_set_program_name(addonPath.Path(), NULL);
+     kpse_init_prog("BEDVI", PixelsPerInch, Mode, "cmr10");
+     kpse_set_program_enabled(kpse_pk_format,        1, kpse_src_compile);
+     kpse_set_program_enabled(kpse_any_glyph_format, 1, kpse_src_compile);
