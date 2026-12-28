@@ -1,0 +1,97 @@
+Description: take the desktop location from find_directory
+ The start-up image, the export test file and the default target folder of
+ the Cropper and Denoiser tools used a hardcoded legacy home path. Ask
+ find_directory for the desktop instead.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+
+diff --git a/src/Cropper.cpp b/src/Cropper.cpp
+index d6ad833..e042c6c 100644
+--- a/src/Cropper.cpp
++++ b/src/Cropper.cpp
+@@ -1,3 +1,4 @@
++#include <FindDirectory.h>
+ #include "Cropper.h"
+ 
+ #include <Bitmap.h>
+@@ -17,9 +18,9 @@ Cropper::Cropper()
+ 	, fPrintUsage(true)
+ 	, fTargetWidth(-1)
+ 	, fTargetHeight(-1)
+-	, fTargetFolder("/boot/home/Desktop")
+ 	, fTargetFormat(B_JPEG_FORMAT)
+ {
++	find_directory(B_DESKTOP_DIRECTORY, &fTargetFolder);
+ }
+ 
+ // MessageReceived
+diff --git a/src/Denoiser.cpp b/src/Denoiser.cpp
+index 1f175fa..d042f08 100644
+--- a/src/Denoiser.cpp
++++ b/src/Denoiser.cpp
+@@ -1,3 +1,4 @@
++#include <FindDirectory.h>
+ #include "Denoiser.h"
+ 
+ #include <Bitmap.h>
+@@ -26,9 +27,9 @@ Denoiser::Denoiser()
+ 	, fInterpolationType(0)
+ 	, fFastAproximation(true)
+ 
+-	, fTargetFolder("/boot/home/Desktop")
+ 	, fTargetFormat(B_JPEG_FORMAT)
+ {
++	find_directory(B_DESKTOP_DIRECTORY, &fTargetFolder);
+ }
+ 
+ // MessageReceived
+diff --git a/src/WonderBrush.cpp b/src/WonderBrush.cpp
+index 0e76530..5d89c32 100644
+--- a/src/WonderBrush.cpp
++++ b/src/WonderBrush.cpp
+@@ -1,3 +1,4 @@
++#include <FindDirectory.h>
+ #include "WonderBrush.h"
+ 
+ #include "BuildSupport.h"
+@@ -130,8 +131,12 @@ WonderBrushBase::WonderBrushBase(BRect bounds)
+ 
+ 	fDocument->RootLayer()->AddObject(rect);
+ 
+-	BBitmap* bitmap = BTranslationUtils::GetBitmap(
+-		"/boot/home/Desktop/gamma_dalai_lama_gray.jpg");
++	BBitmap* bitmap = NULL;
++	BPath desktopPath;
++	if (find_directory(B_DESKTOP_DIRECTORY, &desktopPath) == B_OK) {
++		desktopPath.Append("gamma_dalai_lama_gray.jpg");
++		bitmap = BTranslationUtils::GetBitmap(desktopPath.Path());
++	}
+ 	if (bitmap == NULL && sFontsDirectory.Length() > 0) {
+ 		// A font directory is given. If it's the one in the sources, it is a
+ 		// subdir of the data directory which contains our image.
+diff --git a/src/gui/haiku/Window.cpp b/src/gui/haiku/Window.cpp
+index 367dd20..4332e30 100644
+--- a/src/gui/haiku/Window.cpp
++++ b/src/gui/haiku/Window.cpp
+@@ -3,6 +3,8 @@
+  * All rights reserved.
+  */
+ 
++#include <FindDirectory.h>
++#include <Path.h>
+ #include "Window.h"
+ 
+ #include <Alert.h>
+@@ -1445,7 +1447,11 @@ void
+ Window::_Save(Exporter* exporter) const
+ {
+ 	entry_ref ref;
+-	get_ref_for_path("/boot/home/Desktop/export_test.wbi", &ref);
++	BPath path;
++	if (find_directory(B_DESKTOP_DIRECTORY, &path) != B_OK)
++		return;
++	path.Append("export_test.wbi");
++	get_ref_for_path(path.Path(), &ref);
+ 	
+ 	exporter->Export(fDocument.Get(), ref);
+ }
