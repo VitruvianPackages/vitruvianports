@@ -1,0 +1,18 @@
+Description: settings: Accept is enabled from the start
+ The button stayed disabled until another rule was picked, so the
+ preselected rule could not be accepted as it was.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: vendor, V\OS packaging
+Last-Update: 2026-12-28
+
+--- a/Archiver.cpp
++++ b/Archiver.cpp
+@@ -580,7 +580,6 @@
+ 	aButton = new BButton( BRect( aWidth, ceil( rect.bottom + fontheight.leading) + 8, aWidth, aHeight), "", "Accept", new BMessage( ARCHIVER_MSG_ACCEPT));
+ 	aButton->SetFont( &font, B_FONT_ALL);
+ 	aButton->ResizeToPreferred();
+-	aButton->SetEnabled( false);
+ 	rect = aButton->Frame();
+ 	
+ 	aButton->MoveBy( -rect.Width(), 0);
