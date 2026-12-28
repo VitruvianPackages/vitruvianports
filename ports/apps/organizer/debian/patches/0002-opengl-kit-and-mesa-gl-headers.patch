@@ -5,6 +5,7 @@ Description: link the OpenGL kit and take GL headers from Mesa
 Author: VitruvianOS Packagers <maintainers@v-os.dev>
 Forwarded: not-needed
 Origin: own
+
 diff --git a/App/Secret/glView.cpp b/App/Secret/glView.cpp
 index 11cb5e7..b54c262 100644
 --- a/App/Secret/glView.cpp
@@ -19,10 +20,10 @@ index 11cb5e7..b54c262 100644
  #include <app/Application.h>
  #include <interface/InterfaceDefs.h>
 diff --git a/App/makefile b/App/makefile
-index 05e751b..2f896ae 100644
+index 92055a6..79d2568 100644
 --- a/App/makefile
 +++ b/App/makefile
-@@ -24,6 +27,7 @@ LIBS= be \
+@@ -26,6 +26,7 @@ LIBS= be \
  	$(STDCPPLIBS) \
  	game \
  	GL \
