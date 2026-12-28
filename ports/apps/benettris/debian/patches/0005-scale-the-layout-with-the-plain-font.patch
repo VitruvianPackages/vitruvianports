@@ -1,0 +1,586 @@
+Description: scale the layout with the plain font size
+ Controls were placed at fixed pixel sizes drawn for a 10 point font, so
+ labels and fields were cut off with larger fonts. Scale the control
+ rectangles and the main window by the plain font size over 10.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/BeNetTris
+Last-Update: 2026-12-28
+
+diff --git a/Application/BeTrisApp.cpp b/Application/BeTrisApp.cpp
+index 77a4b42..a2bc466 100644
+--- a/Application/BeTrisApp.cpp
++++ b/Application/BeTrisApp.cpp
+@@ -1,6 +1,7 @@
+ /***************/
+ /* application */
+ /***************/
++#include "UIScale.h"
+ #include "BeTrisApp.h"
+ #include "BeTrisMessagesDefs.h"
+ #include "BeTrisDebug.h"
+@@ -200,8 +201,8 @@ BeTrisApp::BeTrisApp()
+ 
+ 	// fenetre principale on fixera toujours ca taille
+ 	windowRect = _prefs->GetRect(BRect(100,100,720,600),"win-position");
+-	windowRect.right = windowRect.left + 620;
+-	windowRect.bottom = windowRect.top + 530;
++	windowRect.right = windowRect.left + 620 * UIScale();
++	windowRect.bottom = windowRect.top + 530 * UIScale();
+ 	_pGameWindow = new BeTrisWindow(windowRect);
+ 	_pGameWindow->Show();
+ }
+diff --git a/Share/UIScale.h b/Share/UIScale.h
+new file mode 100644
+index 0000000..90e7205
+--- /dev/null
++++ b/Share/UIScale.h
+@@ -0,0 +1,23 @@
++#ifndef UI_SCALE_H
++#define UI_SCALE_H
++
++#include <Font.h>
++#include <Rect.h>
++
++// The layout was drawn in pixels for a 10 point font. Scale it with the
++// user's plain font so labels and fields are not cut off.
++inline float
++UIScale()
++{
++	float size = be_plain_font->Size();
++	return size > 10.0f ? size / 10.0f : 1.0f;
++}
++
++inline BRect
++UIRect(float left, float top, float right, float bottom)
++{
++	float scale = UIScale();
++	return BRect(left * scale, top * scale, right * scale, bottom * scale);
++}
++
++#endif
+diff --git a/Views/BeTrisBlockFreqView.cpp b/Views/BeTrisBlockFreqView.cpp
+index 8de7f82..8dab8c7 100644
+--- a/Views/BeTrisBlockFreqView.cpp
++++ b/Views/BeTrisBlockFreqView.cpp
+@@ -1,3 +1,4 @@
++#include "UIScale.h"
+ #include "BeTrisBlockFreqView.h"
+ #include "BeTrisConstants.h"
+ #include "CPreferenceFile.h"
+@@ -27,20 +28,20 @@ BeTrisBlockFreqView::BeTrisBlockFreqView(BRect frame, const char *name)
+ 	_offSpBlock = NULL;
+ 
+ 	/**** groupe pour la frequence des block speciaux ****/
+-	_specialoccurancy = new BBox(BRect(10,10,305,465),"special-occurancy");	
++	_specialoccurancy = new BBox(UIRect(10,10,305,465),"special-occurancy");	
+ 	_specialoccurancy->SetLabel(" Special Block Occurancy ");
+ 	AddChild(_specialoccurancy);
+ 
+ 	// ajout des Controle pour saisir les frequences des block speciaux
+-	_special_percent[0] = new BTextControl(BRect(50,40,250,50),"special-freq-1","Add Lines","",new BMessage(U_CHANGE_FREQ_SPECIAL));
+-	_special_percent[1] = new BTextControl(BRect(50,70,250,80),"special-freq-2","Clear Lines","",new BMessage(U_CHANGE_FREQ_SPECIAL));
+-	_special_percent[2] = new BTextControl(BRect(50,100,250,110),"special-freq-3","Nuke Field","",new BMessage(U_CHANGE_FREQ_SPECIAL));
+-	_special_percent[3] = new BTextControl(BRect(50,130,250,140),"special-freq-4","Random Block Clear","",new BMessage(U_CHANGE_FREQ_SPECIAL));
+-	_special_percent[4] = new BTextControl(BRect(50,160,250,170),"special-freq-5","Switch Fields","",new BMessage(U_CHANGE_FREQ_SPECIAL));
+-	_special_percent[5] = new BTextControl(BRect(50,190,250,200),"special-freq-6","Clear Special Blocks","",new BMessage(U_CHANGE_FREQ_SPECIAL));
+-	_special_percent[6] = new BTextControl(BRect(50,220,250,230),"special-freq-7","Block Gravity","",new BMessage(U_CHANGE_FREQ_SPECIAL));
+-	_special_percent[7] = new BTextControl(BRect(50,250,250,260),"special-freq-8","Blockquake","",new BMessage(U_CHANGE_FREQ_SPECIAL));
+-	_special_percent[8] = new BTextControl(BRect(50,280,250,290),"special-freq-9","Block Bomb","",new BMessage(U_CHANGE_FREQ_SPECIAL));
++	_special_percent[0] = new BTextControl(UIRect(50,40,250,50),"special-freq-1","Add Lines","",new BMessage(U_CHANGE_FREQ_SPECIAL));
++	_special_percent[1] = new BTextControl(UIRect(50,70,250,80),"special-freq-2","Clear Lines","",new BMessage(U_CHANGE_FREQ_SPECIAL));
++	_special_percent[2] = new BTextControl(UIRect(50,100,250,110),"special-freq-3","Nuke Field","",new BMessage(U_CHANGE_FREQ_SPECIAL));
++	_special_percent[3] = new BTextControl(UIRect(50,130,250,140),"special-freq-4","Random Block Clear","",new BMessage(U_CHANGE_FREQ_SPECIAL));
++	_special_percent[4] = new BTextControl(UIRect(50,160,250,170),"special-freq-5","Switch Fields","",new BMessage(U_CHANGE_FREQ_SPECIAL));
++	_special_percent[5] = new BTextControl(UIRect(50,190,250,200),"special-freq-6","Clear Special Blocks","",new BMessage(U_CHANGE_FREQ_SPECIAL));
++	_special_percent[6] = new BTextControl(UIRect(50,220,250,230),"special-freq-7","Block Gravity","",new BMessage(U_CHANGE_FREQ_SPECIAL));
++	_special_percent[7] = new BTextControl(UIRect(50,250,250,260),"special-freq-8","Blockquake","",new BMessage(U_CHANGE_FREQ_SPECIAL));
++	_special_percent[8] = new BTextControl(UIRect(50,280,250,290),"special-freq-9","Block Bomb","",new BMessage(U_CHANGE_FREQ_SPECIAL));
+ 
+ 	// ajout des controles pour les block speciaux a la vue
+ 	for(index=0;index<FREQ_BLOCK_SPECIAL_NUMBER;index++)
+@@ -50,18 +51,18 @@ BeTrisBlockFreqView::BeTrisBlockFreqView(BRect frame, const char *name)
+ 	}
+ 	
+ 	/**** groupe pour la frequence des block standard ****/
+-	_blockoccurancy = new BBox(BRect(315,10,610,465),"block-occurancy");	
++	_blockoccurancy = new BBox(UIRect(315,10,610,465),"block-occurancy");	
+ 	_blockoccurancy->SetLabel(" Block Occurancy ");
+ 	AddChild(_blockoccurancy);
+ 
+ 	// ajout des Controle pour saisir les frequences des block standard
+-	_blocks_percent[0] = new BTextControl(BRect(110,40,250,50),"block-freq-1","block 1","",new BMessage(U_CHANGE_FREQ_BLOCK));
+-	_blocks_percent[1] = new BTextControl(BRect(110,80,250,90),"block-freq-2","block 2","",new BMessage(U_CHANGE_FREQ_BLOCK));
+-	_blocks_percent[2] = new BTextControl(BRect(110,120,250,130),"block-freq-3","block 3","",new BMessage(U_CHANGE_FREQ_BLOCK));
+-	_blocks_percent[3] = new BTextControl(BRect(110,160,250,170),"block-freq-4","block 4","",new BMessage(U_CHANGE_FREQ_BLOCK));
+-	_blocks_percent[4] = new BTextControl(BRect(110,200,250,210),"block-freq-5","block 5","",new BMessage(U_CHANGE_FREQ_BLOCK));
+-	_blocks_percent[5] = new BTextControl(BRect(110,240,250,250),"block-freq-6","block 6","",new BMessage(U_CHANGE_FREQ_BLOCK));
+-	_blocks_percent[6] = new BTextControl(BRect(110,280,250,290),"block-freq-7","block 7","",new BMessage(U_CHANGE_FREQ_BLOCK));
++	_blocks_percent[0] = new BTextControl(UIRect(110,40,250,50),"block-freq-1","block 1","",new BMessage(U_CHANGE_FREQ_BLOCK));
++	_blocks_percent[1] = new BTextControl(UIRect(110,80,250,90),"block-freq-2","block 2","",new BMessage(U_CHANGE_FREQ_BLOCK));
++	_blocks_percent[2] = new BTextControl(UIRect(110,120,250,130),"block-freq-3","block 3","",new BMessage(U_CHANGE_FREQ_BLOCK));
++	_blocks_percent[3] = new BTextControl(UIRect(110,160,250,170),"block-freq-4","block 4","",new BMessage(U_CHANGE_FREQ_BLOCK));
++	_blocks_percent[4] = new BTextControl(UIRect(110,200,250,210),"block-freq-5","block 5","",new BMessage(U_CHANGE_FREQ_BLOCK));
++	_blocks_percent[5] = new BTextControl(UIRect(110,240,250,250),"block-freq-6","block 6","",new BMessage(U_CHANGE_FREQ_BLOCK));
++	_blocks_percent[6] = new BTextControl(UIRect(110,280,250,290),"block-freq-7","block 7","",new BMessage(U_CHANGE_FREQ_BLOCK));
+ 
+ 	// ajout des controles pour les block speciaux a la vue
+ 	for(index=0;index<FREQ_BLOCK_NUMBER;index++)
+diff --git a/Views/BeTrisNetworkView.cpp b/Views/BeTrisNetworkView.cpp
+index 9662968..db77190 100644
+--- a/Views/BeTrisNetworkView.cpp
++++ b/Views/BeTrisNetworkView.cpp
+@@ -1,3 +1,4 @@
++#include "UIScale.h"
+ #include "BeTrisMessagesDefs.h"
+ #include "BeTrisConstants.h"
+ #include "BeTrisNetworkView.h"
+@@ -23,23 +24,23 @@ BeTrisNetworkView::BeTrisNetworkView(BRect frame, const char *name)
+ 	_quitPingThread = false;
+ 
+ 	/**** groupe pour le client ****/
+-	_clientconfig = new BBox(BRect(10,10,610,155),"client-configuration");	
++	_clientconfig = new BBox(UIRect(10,10,610,155),"client-configuration");	
+ 	_clientconfig->SetLabel(" Client Configuration ");
+ 	AddChild(_clientconfig);
+ 	
+ 	/**** liste des serveur ****/
+-	_listserveur = new BListView(BRect(15,18,440,134),"serveur-list");
++	_listserveur = new BListView(UIRect(15,18,440,134),"serveur-list");
+ 	_listserveur->SetSelectionMessage(new BMessage(U_SELECT_SERVER_MSG));
+ 
+ 	/**** boutons connect et refresh ****/
+-	_connectdisconnect = new BButton(BRect(465,18,590,38),"connect-disconnect","Connect",new BMessage(U_CLIENT_CREATE_MSG));
++	_connectdisconnect = new BButton(UIRect(465,18,590,38),"connect-disconnect","Connect",new BMessage(U_CLIENT_CREATE_MSG));
+ 	_connectdisconnect->SetEnabled(false);
+-	_refreshlist = new BButton(BRect(465,48,590,68),"refresh-serveur-list","Refresh",new BMessage(U_REFRESH_LIST_MSG));
+-	_removeserveur = new BButton(BRect(465,78,590,98),"remove-server","Remove",new BMessage(U_REMOVE_SERVER_MSG));
++	_refreshlist = new BButton(UIRect(465,48,590,68),"refresh-serveur-list","Refresh",new BMessage(U_REFRESH_LIST_MSG));
++	_removeserveur = new BButton(UIRect(465,78,590,98),"remove-server","Remove",new BMessage(U_REMOVE_SERVER_MSG));
+ 	_removeserveur->SetEnabled(false);
+ 	
+ 	/**** zone de saisie d'une ip ****/
+-	_enterip = new BTextControl(BRect(465,115,590,135),"enter-ip","IP","",new BMessage(U_ADD_SERVER_IP_MSG));
++	_enterip = new BTextControl(UIRect(465,115,590,135),"enter-ip","IP","",new BMessage(U_ADD_SERVER_IP_MSG));
+ 	_enterip->SetDivider(12);
+ 	
+ 	_clientconfig->AddChild(new BScrollView("scroll-serveur-list",_listserveur,B_FOLLOW_LEFT | B_FOLLOW_TOP,0,false,true));
+@@ -49,100 +50,100 @@ BeTrisNetworkView::BeTrisNetworkView(BRect frame, const char *name)
+ 	_clientconfig->AddChild(_enterip);
+ 	
+ 	/**** groupe pour la partie ****/
+-	_gameconfig = new BBox(BRect(10,160,365,495),"game-configuration");	
++	_gameconfig = new BBox(UIRect(10,160,365,495),"game-configuration");	
+ 	_gameconfig->SetLabel(" Game Configuration ");
+ 	AddChild(_gameconfig);
+ 
+ 	/**** sliders pour la hauteur du debut du jeu ****/
+-	_stackheight = new BSlider(BRect(10,20,140,50),"stack-height","Stack height at start",NULL,0,10);
++	_stackheight = new BSlider(UIRect(10,20,140,50),"stack-height","Stack height at start",NULL,0,10);
+ 	_stackheight->SetHashMarks(B_HASH_MARKS_BOTTOM);
+ 	_stackheight->SetHashMarkCount(11);
+ 	_stackheight->SetLimitLabels("0","10");
+ 
+ 	/**** sliders pour la configuration du nombre d'option ****/
+-	_optioncapacity = new BSlider(BRect(155,20,340,50),"option-capacity","Capacity of special block inventory",NULL,1,18);
++	_optioncapacity = new BSlider(UIRect(155,20,340,50),"option-capacity","Capacity of special block inventory",NULL,1,18);
+ 	_optioncapacity->SetHashMarks(B_HASH_MARKS_BOTTOM);
+ 	_optioncapacity->SetHashMarkCount(SP_MAX_CAPACITY);
+ 	_optioncapacity->SetLimitLabels("1","18");
+ 
+ 	/**** sliders pour le level de demarrage ****/
+-	_startlevel = new BSlider(BRect(10,68,340,108),"start-level","Starting level",NULL,1,50);
++	_startlevel = new BSlider(UIRect(10,68,340,108),"start-level","Starting level",NULL,1,50);
+ 	_startlevel->SetHashMarks(B_HASH_MARKS_BOTTOM);
+ 	_startlevel->SetHashMarkCount(50);
+ 	_startlevel->SetLimitLabels("1","50");
+ 
+ 	/**** sliders pour le nombre de ligne pour faire augmenter un level ****/
+-	_makeline = new BSlider(BRect(10,116,195,156),"make-line-level","Lines to make before level increase",NULL,1,30);
++	_makeline = new BSlider(UIRect(10,116,195,156),"make-line-level","Lines to make before level increase",NULL,1,30);
+ 	_makeline->SetHashMarks(B_HASH_MARKS_BOTTOM);
+ 	_makeline->SetHashMarkCount(30);
+ 	_makeline->SetLimitLabels("1","30");
+ 
+ 	/**** sliders pour le nombre de level a ajouter ****/
+-	_numberline = new BSlider(BRect(200,116,340,156),"number-line-level","Number of levels to increase",NULL,1,5);
++	_numberline = new BSlider(UIRect(200,116,340,156),"number-line-level","Number of levels to increase",NULL,1,5);
+ 	_numberline->SetHashMarks(B_HASH_MARKS_BOTTOM);
+ 	_numberline->SetHashMarkCount(5);
+ 	_numberline->SetLimitLabels("1","5");
+ 
+ 	/**** sliders pour le nombre de level a ajouter ****/
+-	_blockline = new BSlider(BRect(10,164,180,204),"number-line-for-blocks","Lines to make for special block",NULL,1,10);
++	_blockline = new BSlider(UIRect(10,164,180,204),"number-line-for-blocks","Lines to make for special block",NULL,1,10);
+ 	_blockline->SetHashMarks(B_HASH_MARKS_BOTTOM);
+ 	_blockline->SetHashMarkCount(10);
+ 	_blockline->SetLimitLabels("1","10");
+ 
+ 	/**** sliders pour le nombre de level a ajouter ****/
+-	_numberblock = new BSlider(BRect(185,164,340,204),"number-block-added","Number of special blocks added",NULL,0,5);
++	_numberblock = new BSlider(UIRect(185,164,340,204),"number-block-added","Number of special blocks added",NULL,0,5);
+ 	_numberblock->SetHashMarks(B_HASH_MARKS_BOTTOM);
+ 	_numberblock->SetHashMarkCount(6);
+ 	_numberblock->SetLimitLabels("0","5");
+ 
+ 	/**** sliders pour regler le temps avant l'augmentation de ligne ****/
+-	_minuteadd = new BSlider(BRect(10,212,340,252),"minute-add","Minutes before lines start being added",NULL,0,30);
++	_minuteadd = new BSlider(UIRect(10,212,340,252),"minute-add","Minutes before lines start being added",NULL,0,30);
+ 	_minuteadd->SetHashMarks(B_HASH_MARKS_BOTTOM);
+ 	_minuteadd->SetHashMarkCount(31);
+ 	_minuteadd->SetLimitLabels("0","30");
+ 
+ 	/**** sliders pour l'interval de temps entre chaque augmentation de ligne ****/
+-	_secondadd = new BSlider(BRect(10,260,340,300),"second-add","Seconds between lines being added",NULL,1,60);
++	_secondadd = new BSlider(UIRect(10,260,340,300),"second-add","Seconds between lines being added",NULL,1,60);
+ 	_secondadd->SetHashMarks(B_HASH_MARKS_BOTTOM);
+ 	_secondadd->SetHashMarkCount(60);
+ 	_secondadd->SetLimitLabels("1","60");
+ 
+ 	/**** checkbox pour la moyenne des level et le comportement file/pile ****/
+-	_classicmode = new BCheckBox(BRect(5,310,165,330),"classic-mode","Classic Style Multiplayer Rules",NULL);
+-	_averagelevel = new BCheckBox(BRect(170,310,340,330),"average-level","All have player's averaged levels",NULL);
++	_classicmode = new BCheckBox(UIRect(5,310,165,330),"classic-mode","Classic Style Multiplayer Rules",NULL);
++	_averagelevel = new BCheckBox(UIRect(170,310,340,330),"average-level","All have player's averaged levels",NULL);
+ 
+ 	/**** groupe pour le serveur ****/
+-	_serveurconfig = new BBox(BRect(370,160,610,495),"serveur-configuration");	
++	_serveurconfig = new BBox(UIRect(370,160,610,495),"serveur-configuration");	
+ 	_serveurconfig->SetLabel(" Server Configuration ");
+ 	AddChild(_serveurconfig);
+ 
+ 	/**** nom du serveur ****/
+-	_serveurname = new BTextControl(BRect(10,23,230,43),"serveur-name","Serveur name : ","",NULL);
++	_serveurname = new BTextControl(UIRect(10,23,230,43),"serveur-name","Serveur name : ","",NULL);
+ 	_serveurname->SetDivider(80);
+ 
+ 	/**** nom du serveur ****/
+-	_serveurport = new BTextControl(BRect(10,50,130,70),"serveur-port","Server port : ",NULL,new BMessage(U_SERVEUR_PORT_MSG));
++	_serveurport = new BTextControl(UIRect(10,50,130,70),"serveur-port","Server port : ",NULL,new BMessage(U_SERVEUR_PORT_MSG));
+ 	_serveurport->SetModificationMessage(new BMessage(U_SERVEUR_PORT_MSG));
+ 	_serveurport->SetDivider(80);
+ 
+ 	/**** info de la list des IP's a bannires ****/
+-	_infobanip = new BTextView(BRect(15,85,230,105),"info-ban-ip",BRect(0,0,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_infobanip = new BTextView(UIRect(15,85,230,105),"info-ban-ip",UIRect(0,0,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_infobanip->SetText("Ip Mask Ban List :");
+ 	_infobanip->SetViewColor(U_GRIS_STANDARD);
+ 	_infobanip->MakeSelectable(false);
+ 	_infobanip->MakeEditable(false);
+ 
+ 	/**** liste des IP's a bannires ****/
+-	_banips = new BListView(BRect(13,107,215,177),"ban-ip-list");
++	_banips = new BListView(UIRect(13,107,215,177),"ban-ip-list");
+ 	
+ 	/**** zone de saisie du masque ip ****/
+-	_maskip = new BTextControl(BRect(8,183,231,203),"mask-ip","","",new BMessage(U_MASK_IP_MSG));
++	_maskip = new BTextControl(UIRect(8,183,231,203),"mask-ip","","",new BMessage(U_MASK_IP_MSG));
+ 	_maskip->SetDivider(0);
+ 
+ 	/**** buttons add et remove des ip's et start serveur ****/
+-	_addip = new BButton(BRect(10,205,115,225),"add-ban-ip","Add",new BMessage(U_ADD_BAN_IP_MSG));
+-	_removeip = new BButton(BRect(120,205,232,225),"remove-ban-ip","Remove",new BMessage(U_REMOVE_BAN_IP_MSG));
+-	_startserveur = new BButton(BRect(75,295,225,315),"start-serveur","Start serveur",new BMessage(U_SERVEUR_STSTOP_MSG));
++	_addip = new BButton(UIRect(10,205,115,225),"add-ban-ip","Add",new BMessage(U_ADD_BAN_IP_MSG));
++	_removeip = new BButton(UIRect(120,205,232,225),"remove-ban-ip","Remove",new BMessage(U_REMOVE_BAN_IP_MSG));
++	_startserveur = new BButton(UIRect(75,295,225,315),"start-serveur","Start serveur",new BMessage(U_SERVEUR_STSTOP_MSG));
+ 	
+ 	// partie jeu
+ 	_gameconfig->AddChild(_stackheight);
+diff --git a/Views/BeTrisPartyLineView.cpp b/Views/BeTrisPartyLineView.cpp
+index ffd8085..d8d8db7 100644
+--- a/Views/BeTrisPartyLineView.cpp
++++ b/Views/BeTrisPartyLineView.cpp
+@@ -1,3 +1,4 @@
++#include "UIScale.h"
+ #include "BeTrisMessagesDefs.h"
+ #include "BeTrisPartyLineView.h"
+ #include "BeTrisConstants.h"
+@@ -31,44 +32,44 @@ BeTrisPartyLineView::BeTrisPartyLineView(BRect frame, const char *name)
+ 	_rejectedplayers = new CPreferenceFile(P_FILE_REJECTEDS_PREFS,BASE_PREFERENCE_PATH);
+ 
+ 	/**** text info ****/
+-	_infoteam = new BTextView(BRect(10,10,200,30),"info-team",BRect(0,0,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_infoteam = new BTextView(UIRect(10,10,200,30),"info-team",UIRect(0,0,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_infoteam->SetText("Team You Are Playing On :");
+ 	_infoteam->SetViewColor(U_GRIS_STANDARD);
+ 	_infoteam->MakeSelectable(false);
+ 	_infoteam->MakeEditable(false);
+ 	
+ 	/**** EditText pour le nom de l'equipe ****/
+-	_enterteam = new BTextControl(BRect(353,9,453,29),"info-team","","",new BMessage(U_ENTER_TEAM_MSG));
++	_enterteam = new BTextControl(UIRect(353,9,453,29),"info-team","","",new BMessage(U_ENTER_TEAM_MSG));
+ 	_enterteam->TextView()->DisallowChar(' ');
+ 	_enterteam->SetDivider(0);
+ 	
+ 	/**** Zone de defilement du chat (IRC) ****/
+-	_chattext = new BTextView(BRect(10,35,438,470),"chat-zone",BRect(0,0,428,403),B_FOLLOW_ALL_SIDES);
++	_chattext = new BTextView(UIRect(10,35,438,470),"chat-zone",UIRect(0,0,428,403),B_FOLLOW_ALL_SIDES);
+ 	_infoteam->MakeSelectable(false);
+ 	_infoteam->MakeEditable(false);
+ 	_chattext->SetStylable(true);
+ 	
+ 	/**** EditText pour le chat ****/
+-	_enterchat = new BeTrisChatEdit(BRect(40,479,453,499),"enter-chat",BRect(5,4,440,12));
++	_enterchat = new BeTrisChatEdit(UIRect(40,479,453,499),"enter-chat",BRect(5,4,440,12));
+ 	_enterchat->SetMaxBytes(MAX_CHAT_LEN_MESSAGE);
+ 
+ 	/**** liste des joueurs ****/
+-	_playerlist = new BListView(BRect(460,35,595,205),"player-game-list");
++	_playerlist = new BListView(UIRect(460,35,595,205),"player-game-list");
+ 	_playerlist->SetSelectionMessage(new BMessage(U_SELECT_PLAYER_MSG));
+ 
+ 	/**** Buttons de la vue ****/
+-	_updateteam = new BButton(BRect(460,5,610,25),"update-team","Update Team",new BMessage(U_UPDATE_TEAM_MSG));	
+-	_rejectman = new BButton(BRect(460,215,610,235),"reject-man","Reject",new BMessage(U_REJECT_MAN_MSG));	
++	_updateteam = new BButton(UIRect(460,5,610,25),"update-team","Update Team",new BMessage(U_UPDATE_TEAM_MSG));	
++	_rejectman = new BButton(UIRect(460,215,610,235),"reject-man","Reject",new BMessage(U_REJECT_MAN_MSG));	
+ 	_rejectman->SetEnabled(false);
+-	_kickman = new BButton(BRect(460,245,610,265),"kick-man","Kick",new BMessage(U_KICK_MAN_MSG));	
++	_kickman = new BButton(UIRect(460,245,610,265),"kick-man","Kick",new BMessage(U_KICK_MAN_MSG));	
+ 	_kickman->SetEnabled(false);
+-	_banman = new BButton(BRect(460,275,610,295),"ban-man","Ban",new BMessage(U_BAN_MAN_MSG));
++	_banman = new BButton(UIRect(460,275,610,295),"ban-man","Ban",new BMessage(U_BAN_MAN_MSG));
+ 	_banman->SetEnabled(false);
+-	_startgame = new BButton(BRect(460,475,610,501),"start-game","Start new game",new BMessage(U_START_STOP_GAME_MSG));
++	_startgame = new BButton(UIRect(460,475,610,501),"start-game","Start new game",new BMessage(U_START_STOP_GAME_MSG));
+ 	_startgame->SetEnabled(false);
+ 	
+ 	/**** liste des mauvais joueurs ****/
+-	_badplayerlist = new BListView(BRect(460,370,595,470),"bad-player-list");
++	_badplayerlist = new BListView(UIRect(460,370,595,470),"bad-player-list");
+ 	
+ 	/**** menu des couleur ****/
+ 	BMenuField		*colormenu;
+@@ -85,7 +86,7 @@ BeTrisPartyLineView::BeTrisPartyLineView(BRect frame, const char *name)
+ 	_textcolor->AddItem(new CColorMenuItem(U_VERT_FONCE,U_GREEN_COLOR,BString("9"),NULL));
+ 	_textcolor->ItemAt(0)->SetMarked(true);
+ 
+-	colormenu = new BMenuField(BRect(6,477,56,517),"color-menu","",_textcolor);
++	colormenu = new BMenuField(UIRect(6,477,56,517),"color-menu","",_textcolor);
+ 	colormenu->SetDivider(0);
+ 
+ 	AddChild(_infoteam);
+diff --git a/Views/BeTrisSettingView.cpp b/Views/BeTrisSettingView.cpp
+index 88a9d67..ade0864 100644
+--- a/Views/BeTrisSettingView.cpp
++++ b/Views/BeTrisSettingView.cpp
+@@ -1,3 +1,4 @@
++#include "UIScale.h"
+ #include "BeTrisMessagesDefs.h"
+ #include "BeTrisSettingView.h"
+ #include "BeTrisConstants.h"
+@@ -40,34 +41,34 @@ BeTrisSettingView::BeTrisSettingView(BRect frame, const char *name)
+ 	SetViewColor(U_GRIS_STANDARD);
+ 
+ 	/**** groupe pour les touches ****/
+-	_keyconfig = new BBox(BRect(10,10,310,190),"key-configuration");	
++	_keyconfig = new BBox(UIRect(10,10,310,190),"key-configuration");	
+ 	_keyconfig->SetLabel(" Keys Configuration ");
+ 	AddChild(_keyconfig);
+ 	
+ 	/**** EditText pour saisir les touches ****/
+-	_labelkey[MOVE_LEFT] = new BTextView(BRect(10,25,140,40),"move-left-label",BRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_labelkey[MOVE_LEFT] = new BTextView(UIRect(10,25,140,40),"move-left-label",UIRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_labelkey[MOVE_LEFT]->SetText("Move Piece Left");
+-	_controlkey[MOVE_LEFT] = new BeTrisKeyEdit(BRect(150,20,290,40),"move-left",MOVE_LEFT);
++	_controlkey[MOVE_LEFT] = new BeTrisKeyEdit(UIRect(150,20,290,40),"move-left",MOVE_LEFT);
+ 
+-	_labelkey[MOVE_RIGHT] = new BTextView(BRect(10,50,140,65),"move-right-label",BRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_labelkey[MOVE_RIGHT] = new BTextView(UIRect(10,50,140,65),"move-right-label",UIRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_labelkey[MOVE_RIGHT]->SetText("Move Piece Right");
+-	_controlkey[MOVE_RIGHT] = new BeTrisKeyEdit(BRect(150,45,290,65),"move-right",MOVE_RIGHT);
++	_controlkey[MOVE_RIGHT] = new BeTrisKeyEdit(UIRect(150,45,290,65),"move-right",MOVE_RIGHT);
+ 	
+-	_labelkey[ROTATE_RIGHT] = new BTextView(BRect(10,75,140,90),"rotate-right-label",BRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_labelkey[ROTATE_RIGHT] = new BTextView(UIRect(10,75,140,90),"rotate-right-label",UIRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_labelkey[ROTATE_RIGHT]->SetText("Rotate Piece Right");
+-	_controlkey[ROTATE_RIGHT] = new BeTrisKeyEdit(BRect(150,70,290,90),"rotate-right",ROTATE_RIGHT);
++	_controlkey[ROTATE_RIGHT] = new BeTrisKeyEdit(UIRect(150,70,290,90),"rotate-right",ROTATE_RIGHT);
+ 
+-	_labelkey[GO_DOWN] = new BTextView(BRect(10,100,140,115),"go-down-label",BRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_labelkey[GO_DOWN] = new BTextView(UIRect(10,100,140,115),"go-down-label",UIRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_labelkey[GO_DOWN]->SetText("Speed up Piece Falling");
+-	_controlkey[GO_DOWN] = new BeTrisKeyEdit(BRect(150,95,290,115),"go-down",GO_DOWN);
++	_controlkey[GO_DOWN] = new BeTrisKeyEdit(UIRect(150,95,290,115),"go-down",GO_DOWN);
+ 
+-	_labelkey[FALL_DOWN] = new BTextView(BRect(10,125,140,140),"fall-down-label",BRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_labelkey[FALL_DOWN] = new BTextView(UIRect(10,125,140,140),"fall-down-label",UIRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_labelkey[FALL_DOWN]->SetText("Drop Pieces");
+-	_controlkey[FALL_DOWN] = new BeTrisKeyEdit(BRect(150,120,290,140),"fall-down",FALL_DOWN);
++	_controlkey[FALL_DOWN] = new BeTrisKeyEdit(UIRect(150,120,290,140),"fall-down",FALL_DOWN);
+ 
+-	_labelkey[ROTATE_LEFT] = new BTextView(BRect(10,150,140,170),"rotate-left-label",BRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_labelkey[ROTATE_LEFT] = new BTextView(UIRect(10,150,140,170),"rotate-left-label",UIRect(0,0,130,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_labelkey[ROTATE_LEFT]->SetText("Rotate Piece Left");
+-	_controlkey[ROTATE_LEFT] = new BeTrisKeyEdit(BRect(150,145,290,165),"rotate-left",ROTATE_LEFT);
++	_controlkey[ROTATE_LEFT] = new BeTrisKeyEdit(UIRect(150,145,290,165),"rotate-left",ROTATE_LEFT);
+ 
+ 	// attacher les vues de controle des touches
+ 	for(int32 i=0;i<NUMBER_CONTROL_KEY;i++)
+@@ -82,44 +83,44 @@ BeTrisSettingView::BeTrisSettingView(BRect frame, const char *name)
+ 	}
+ 	
+ 	/**** groupe pour les chemins ****/
+-	_pathconfig = new BBox(BRect(10,200,310,350),"path-configuration");	
++	_pathconfig = new BBox(UIRect(10,200,310,350),"path-configuration");	
+ 	_pathconfig->SetLabel(" Paths Configuration ");
+ 	AddChild(_pathconfig);
+ 	
+ 	/**** text info path wav ****/
+-	_infomusic = new BTextView(BRect(10,20,290,40),"info-music-path",BRect(0,0,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_infomusic = new BTextView(UIRect(10,20,290,40),"info-music-path",UIRect(0,0,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_infomusic->SetText("Select the path for songs :");
+ 	_infomusic->SetViewColor(U_GRIS_STANDARD);
+ 	_infomusic->MakeSelectable(false);
+ 	_infomusic->MakeEditable(false);
+ 
+ 	/**** text info path bitmap ****/
+-	_infodatas = new BTextView(BRect(10,60,200,80),"info-datas-path",BRect(0,0,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_infodatas = new BTextView(UIRect(10,60,200,80),"info-datas-path",UIRect(0,0,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_infodatas->SetText("Select the parh for datas :");
+ 	_infodatas->SetViewColor(U_GRIS_STANDARD);
+ 	_infodatas->MakeSelectable(false);
+ 	_infodatas->MakeEditable(false);
+ 
+ 	/**** text info custom field path ****/
+-	_infocustomfield = new BTextView(BRect(10,100,200,120),"info-custom-field-path",BRect(0,0,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_infocustomfield = new BTextView(UIRect(10,100,200,120),"info-custom-field-path",UIRect(0,0,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_infocustomfield->SetText("Select the parh for custom field :");
+ 	_infocustomfield->SetViewColor(U_GRIS_STANDARD);
+ 	_infocustomfield->MakeSelectable(false);
+ 	_infocustomfield->MakeEditable(false);
+ 
+ 	/**** EditText & Bouttons pour les chemins ****/
+-	_musicpath = new BTextControl(BRect(8,35,250,55),"music-path","","",NULL);
++	_musicpath = new BTextControl(UIRect(8,35,250,55),"music-path","","",NULL);
+ 	_musicpath->SetDivider(0);
+ 	_musicpath->SetEnabled(false);
+-	_dataspath = new BTextControl(BRect(8,75,250,95),"datas-path","","",NULL);
++	_dataspath = new BTextControl(UIRect(8,75,250,95),"datas-path","","",NULL);
+ 	_dataspath->SetDivider(0);
+ 	_dataspath->SetEnabled(false);
+-	_customfieldpath = new BTextControl(BRect(8,115,250,135),"custom-field-path","","",NULL);
++	_customfieldpath = new BTextControl(UIRect(8,115,250,135),"custom-field-path","","",NULL);
+ 	_customfieldpath->SetDivider(0);
+ 	_customfieldpath->SetEnabled(false);
+-	_choosemusicpath = new BButton(BRect(260,33,290,53),"choose-music-path","...",new BMessage(U_CHOOSE_MUSIC_MSG));
+-	_choosedataspath = new BButton(BRect(260,73,290,93),"choose-datas-path","...",new BMessage(U_CHOOSE_DATAS_MSG));
+-	_choosecustomfieldpath = new BButton(BRect(260,113,290,133),"choose-custom-field-path","...",new BMessage(U_CHOOSE_CUSTOMFIELD_MSG));
++	_choosemusicpath = new BButton(UIRect(260,33,290,53),"choose-music-path","...",new BMessage(U_CHOOSE_MUSIC_MSG));
++	_choosedataspath = new BButton(UIRect(260,73,290,93),"choose-datas-path","...",new BMessage(U_CHOOSE_DATAS_MSG));
++	_choosecustomfieldpath = new BButton(UIRect(260,113,290,133),"choose-custom-field-path","...",new BMessage(U_CHOOSE_CUSTOMFIELD_MSG));
+ 
+ 	_pathconfig->AddChild(_infomusic);
+ 	_pathconfig->AddChild(_infodatas);
+@@ -132,38 +133,38 @@ BeTrisSettingView::BeTrisSettingView(BRect frame, const char *name)
+ 	_pathconfig->AddChild(_choosecustomfieldpath);
+ 
+ 	/**** groupe pour les preferences du joueur ****/
+-	_playerconfig = new BBox(BRect(325,10,610,495),"player-configuration");	
++	_playerconfig = new BBox(UIRect(325,10,610,495),"player-configuration");	
+ 	_playerconfig->SetLabel(" Players Configuration ");
+ 	AddChild(_playerconfig);
+ 
+ 	/**** text info liste des joueurs ****/
+-	_infoplayer = new BTextView(BRect(5,10,200,30),"info-player-list",BRect(10,10,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_infoplayer = new BTextView(UIRect(5,10,200,30),"info-player-list",BRect(10,10,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_infoplayer->SetText("Choose your player :");
+ 	_infoplayer->SetViewColor(U_GRIS_STANDARD);
+ 	_infoplayer->MakeSelectable(false);
+ 	_infoplayer->MakeEditable(false);
+ 
+ 	/**** liste des joueur ****/
+-	_playerlist = new BListView(BRect(15,40,260,210),"player-list",B_SINGLE_SELECTION_LIST,B_FOLLOW_LEFT | B_FOLLOW_TOP,B_WILL_DRAW);
++	_playerlist = new BListView(UIRect(15,40,260,210),"player-list",B_SINGLE_SELECTION_LIST,B_FOLLOW_LEFT | B_FOLLOW_TOP,B_WILL_DRAW);
+ 	_playerlist->SetSelectionMessage(new BMessage(U_SELECT_PLAYER_MSG));
+ 
+ 	/**** bouttons d'action sur la liste ****/
+-	_addplayer = new BButton(BRect(12,220,55,240),"add-player","Add",new BMessage(U_ADD_PLAYER_MSG));
+-	_modifyplayer = new BButton(BRect(60,220,120,240),"modify-player","Modify",new BMessage(U_MODIFY_PLAYER_MSG));
++	_addplayer = new BButton(UIRect(12,220,55,240),"add-player","Add",new BMessage(U_ADD_PLAYER_MSG));
++	_modifyplayer = new BButton(UIRect(60,220,120,240),"modify-player","Modify",new BMessage(U_MODIFY_PLAYER_MSG));
+ 	_modifyplayer->SetEnabled(false);
+-	_removeplayer = new BButton(BRect(215,220,275,240),"remove-player","Remove",new BMessage(U_REMOVE_PLAYER_MSG));
++	_removeplayer = new BButton(UIRect(215,220,275,240),"remove-player","Remove",new BMessage(U_REMOVE_PLAYER_MSG));
+ 	_removeplayer->SetEnabled(false);
+ 
+ 	/**** EditText pour les infos sur le joueur ****/
+-	_nickname = new BTextControl(BRect(15,255,270,275),"nickname-player","Nickname","",new BMessage(U_NICKNAME_PLAYER_MSG));
++	_nickname = new BTextControl(UIRect(15,255,270,275),"nickname-player","Nickname","",new BMessage(U_NICKNAME_PLAYER_MSG));
+ 	_nickname->SetDivider(60);
+-	_team = new BTextControl(BRect(15,280,270,300),"team-player","Team","",new BMessage(U_TEAM_PLAYER_MSG));
++	_team = new BTextControl(UIRect(15,280,270,300),"team-player","Team","",new BMessage(U_TEAM_PLAYER_MSG));
+ 	_team->SetDivider(60);
+-	_name = new BTextControl(BRect(15,305,270,325),"name-player","Name","",new BMessage(U_NAME_PLAYER_MSG));
++	_name = new BTextControl(UIRect(15,305,270,325),"name-player","Name","",new BMessage(U_NAME_PLAYER_MSG));
+ 	_name->SetDivider(60);
+ 
+ 	/**** text info couleur du joueur ****/
+-	_infocolorplayer = new BTextView(BRect(3,330,200,350),"info-color-player",BRect(10,10,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_infocolorplayer = new BTextView(UIRect(3,330,200,350),"info-color-player",BRect(10,10,190,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_infocolorplayer->SetText("Choose your color :");
+ 	_infocolorplayer->SetViewColor(U_GRIS_STANDARD);
+ 	_infocolorplayer->MakeSelectable(false);
+@@ -173,7 +174,7 @@ BeTrisSettingView::BeTrisSettingView(BRect frame, const char *name)
+ 	_choosecolor = new BColorControl(BPoint(10,360),B_CELLS_32x8,2,"color-player",new BMessage(U_COLOR_PLAYER_MSG));
+ 
+ 	/**** zone de couleur ****/
+-	_zonecolor = new BTextView(BRect(10,420,275,435),"color-zone",BRect(0,0,265,20),B_FOLLOW_NONE,B_WILL_DRAW);
++	_zonecolor = new BTextView(UIRect(10,420,275,435),"color-zone",UIRect(0,0,265,20),B_FOLLOW_NONE,B_WILL_DRAW);
+ 	_zonecolor->MakeSelectable(false);
+ 	_zonecolor->MakeEditable(false);
+ 
+@@ -190,15 +191,15 @@ BeTrisSettingView::BeTrisSettingView(BRect frame, const char *name)
+ 	_playerconfig->AddChild(_zonecolor);
+ 
+ 	/**** groupe pour les preferences du mode et type de client/serveur ****/
+-	_extendedconfig = new BBox(BRect(10,360,310,495),"extended-configuration");	
++	_extendedconfig = new BBox(UIRect(10,360,310,495),"extended-configuration");	
+ 	_extendedconfig->SetLabel(" Extended Configuration ");
+ 	AddChild(_extendedconfig);
+ 
+ 	/**** version et type de tetrinet ****/
+-	_tetrinet114compliant = new BCheckBox(BRect(20,20,250,35),"tetrinet-version","Know as 1.14 version",new BMessage(BETRIS_SAVE_PREFS));
+-	_tetrifastcompliant = new BCheckBox(BRect(20,40,250,55),"tetrinet-type","Know as TetriFast",new BMessage(BETRIS_SAVE_PREFS));
+-	_knowasbenettris = new BCheckBox(BRect(20,60,250,75),"identify-benettris","Identify as BeNetTris",new BMessage(BETRIS_SAVE_PREFS));
+-	_usecustomfield = new BCheckBox(BRect(20,80,200,95),"custom-field","Use custom field when you lose",new BMessage(BETRIS_SAVE_PREFS));
++	_tetrinet114compliant = new BCheckBox(UIRect(20,20,250,35),"tetrinet-version","Know as 1.14 version",new BMessage(BETRIS_SAVE_PREFS));
++	_tetrifastcompliant = new BCheckBox(UIRect(20,40,250,55),"tetrinet-type","Know as TetriFast",new BMessage(BETRIS_SAVE_PREFS));
++	_knowasbenettris = new BCheckBox(UIRect(20,60,250,75),"identify-benettris","Identify as BeNetTris",new BMessage(BETRIS_SAVE_PREFS));
++	_usecustomfield = new BCheckBox(UIRect(20,80,200,95),"custom-field","Use custom field when you lose",new BMessage(BETRIS_SAVE_PREFS));
+ 
+ 	_extendedconfig->AddChild(_tetrinet114compliant);
+ 	_extendedconfig->AddChild(_tetrifastcompliant);
+diff --git a/Views/BeTrisWinnerView.cpp b/Views/BeTrisWinnerView.cpp
+index 7e12147..8263d7e 100644
+--- a/Views/BeTrisWinnerView.cpp
++++ b/Views/BeTrisWinnerView.cpp
+@@ -1,6 +1,7 @@
+ /******************************/
+ /* vue de la liste des scores */
+ /******************************/
++#include "UIScale.h"
+ #include "BeTrisMessagesDefs.h"
+ #include "BeTrisWinnerView.h"
+ #include "BeTrisConstants.h"
+@@ -28,16 +29,16 @@ BeTrisWinnerView::BeTrisWinnerView(BRect frame, const char *name)
+ 	_winners = new CPreferenceFile(P_FILE_WINNERS_PREFS,BASE_PREFERENCE_PATH);
+ 
+ 	/**** groupe pour la liste des scores ****/
+-	_winnergroupe = new BBox(BRect(15,15,610,495),"winner-groupe");	
++	_winnergroupe = new BBox(UIRect(15,15,610,495),"winner-groupe");	
+ 	_winnergroupe->SetLabel(" Winners and scores ");
+ 	AddChild(_winnergroupe);
+ 
+ 	/**** liste des scores et des gagnants ****/
+-	_winnerlist = new BListView(BRect(15,25,570,430),"winner-list");
++	_winnerlist = new BListView(UIRect(15,25,570,430),"winner-list");
+ 	_winnerlist->SetSelectionMessage(new BMessage(U_SELECT_ITEM_MSG));
+ 
+ 	/**** bouton de remise a zero de la liste et des scores ****/
+-	_emptyscore = new BButton(BRect(12,440,100,460),"reset-score","Reset scores",new BMessage(U_EMPTY_SCORE_MSG));
++	_emptyscore = new BButton(UIRect(12,440,100,460),"reset-score","Reset scores",new BMessage(U_EMPTY_SCORE_MSG));
+ 	_winnergroupe->AddChild(new BScrollView("scroll-winner-list",_winnerlist,B_FOLLOW_LEFT | B_FOLLOW_TOP,0,false,true));
+ 	_winnergroupe->AddChild(_emptyscore);
+ 
