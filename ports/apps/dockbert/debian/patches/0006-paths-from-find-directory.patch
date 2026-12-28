@@ -1,0 +1,78 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/source/PanelWindow.cpp b/source/PanelWindow.cpp
+index 7ea5da7..8da6b66 100644
+--- a/source/PanelWindow.cpp
++++ b/source/PanelWindow.cpp
+@@ -7,6 +7,8 @@
+ #include <Messenger.h>
+ #include <MessageRunner.h>
+ #include <File.h>
++#include <FindDirectory.h>
++#include <Path.h>
+ #include <Font.h>
+ #include <Alert.h>
+ 
+@@ -55,7 +57,10 @@ TPanelWindow::TPanelWindow()
+ 	SetShowHideLimit( 0.f );
+ 
+ 	BMessage msg;
+-	BFile settings( "/boot/home/config/settings/dock_settings", B_READ_ONLY );
++	BPath settingsPath;
++	find_directory( B_USER_SETTINGS_DIRECTORY, &settingsPath );
++	settingsPath.Append( "dock_settings" );
++	BFile settings( settingsPath.Path(), B_READ_ONLY );
+ 
+ 	fTeamListView = 0;
+ 
+@@ -409,7 +414,10 @@ void TPanelWindow::SaveSettings()
+ 	if ( fTeamListView->Archive( &dock_settings ) == B_OK )
+ 		msg.AddMessage( "dock", &dock_settings );
+ 
+-	BFile settings( "/boot/home/config/settings/dock_settings", B_READ_WRITE | B_CREATE_FILE);
++	BPath settingsPath;
++	find_directory( B_USER_SETTINGS_DIRECTORY, &settingsPath );
++	settingsPath.Append( "dock_settings" );
++	BFile settings( settingsPath.Path(), B_READ_WRITE | B_CREATE_FILE);
+ 
+ 	msg.AddInt32( "SettingsVersion", 1 );
+ 
+diff --git a/source/PanelWindowView.cpp b/source/PanelWindowView.cpp
+index b489bad..005b9e3 100644
+--- a/source/PanelWindowView.cpp
++++ b/source/PanelWindowView.cpp
+@@ -13,6 +13,7 @@
+ #include <Application.h>
+ #include <Picture.h>
+ #include <FindDirectory.h>
++#include <Path.h>
+ #include <Alert.h>
+ 
+ #include <strings.h>
+@@ -235,9 +236,8 @@ void TPanelWindowView::AttachedToWindow()
+ 		cpanel->AddItem( new TWorkspacesIcon() );
+ 		cpanel->AddItem( new TClockIcon() );
+ 
+-		BEntry entry( "/boot/system/Tracker" );
+ 		entry_ref ref;
+-		entry.GetRef( &ref );
++		be_roster->FindApp( "application/x-vnd.Be-TRAK", &ref );
+ 		AddShortcut( cpanel, ref );
+ 
+ 		// TODO: B_USER_DESKBAR_DIRECTORY too?
+@@ -1718,7 +1718,11 @@ void TPanelWindowView::DebugCall( int32 level, const char *format, ... )
+ 
+ 		printf("DebugCall[%i]( %s )\n", (int)level, out );
+ 
+-		FILE *fl = fopen("/boot/home/dockbert_debug_log", "a" );
++		BPath logPath;
++		FILE *fl = NULL;
++		if ( find_directory( B_USER_CACHE_DIRECTORY, &logPath ) == B_OK
++			&& logPath.Append( "dockbert_debug_log" ) == B_OK )
++			fl = fopen( logPath.Path(), "a" );
+ 		if ( fl )
+ 		{
+ 			fprintf( fl, "%s\n", out );

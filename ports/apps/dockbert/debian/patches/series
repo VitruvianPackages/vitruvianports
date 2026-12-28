@@ -3,3 +3,4 @@
 0003-getnextentry-dirent-adaptation.patch
 0004-null-icon-draw-guard.patch
 0005-no-window-cycle-hang.patch
+0006-paths-from-find-directory.patch
