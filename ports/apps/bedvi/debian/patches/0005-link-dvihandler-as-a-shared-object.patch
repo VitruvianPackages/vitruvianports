@@ -1,0 +1,26 @@
+Description: link the DVIHandler translator as a shared object
+ The Translation Kit loads translators with dlopen(), which refuses a PIE
+ executable, so the translator never showed up.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: V\OS
+Last-Update: 2026-12-28
+
+diff --git a/Makefile b/Makefile
+index c67fe2e..0265fb4 100644
+--- a/Makefile
++++ b/Makefile
+@@ -96,8 +96,12 @@ DVIHANDLER_OBJS = $(addprefix $(OBJ_DIR)/, \
+ 	DVIHandler.o DVI.o DVI-DrawPage.o DVI-Special.o GhostScript.o \
+ 	FontList.o TeXFont.o PK.o GF.o VF.o Support.o log.o)
+ 
++# The Translation Kit loads it with dlopen(), which refuses a PIE
++# executable: link it as a shared object, from position independent code.
++CFLAGS += -fPIC
++
+ $(OBJ_DIR)/DVIHandler: $(DVIHANDLER_OBJS)
+-	$(LD) -o "$@" $(DVIHANDLER_OBJS) $(LDFLAGS)
++	$(LD) -shared -o "$@" $(DVIHANDLER_OBJS) $(LDFLAGS)
+ 
+ # Resources.  The engine only merges resource files; upstream additionally
+ # merges the menu definition as a CSTR resource with mwbres, a BeIDE tool
