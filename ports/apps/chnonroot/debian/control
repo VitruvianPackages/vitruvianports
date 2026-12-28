@@ -1,0 +1,16 @@
+Source: chnonroot
+Section: admin
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), junovm-dev, pkgconf
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/JunoVM/chnonroot
+
+Package: chnonroot
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: run a command in a rootless chroot
+ chnonroot enters a directory tree as if it were the root file system,
+ inside a user namespace, so it needs neither root nor setuid. It is a
+ thin command-line tool over libjuno.

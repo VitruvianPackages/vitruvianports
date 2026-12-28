@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+%:
+	dh $@
+
+override_dh_auto_build:
+	$(MAKE) build/chnonroot \
+		JUNO_CFLAGS="$$(pkg-config --cflags juno)" \
+		JUNO_LIBS="$$(pkg-config --libs juno)"
+
+# The tests need user namespaces the build root lacks.
+override_dh_auto_test:
+
+override_dh_auto_install:
+	$(MAKE) install PREFIX=/usr DESTDIR=$(CURDIR)/debian/chnonroot \
+		JUNO_CFLAGS="$$(pkg-config --cflags juno)" \
+		JUNO_LIBS="$$(pkg-config --libs juno)"
