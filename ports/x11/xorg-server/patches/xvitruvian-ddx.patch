@@ -6,7 +6,7 @@ diff --git a/hw/vitruvian/vInit.cpp b/hw/vitruvian/vInit.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vInit.cpp
-@@ -0,0 +1,972 @@
+@@ -0,0 +1,983 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -67,6 +67,19 @@ new file mode 100644
 +static OsTimerPtr sIdleTimer = NULL;
 +static BMessenger sAppMessenger;
 +static volatile bool sAppReady = false;
++
++
++// The X screen spans every monitor, as the desktop does.
++static BRect
++vDesktopFrame()
++{
++	BScreen screen(0);
++	BRect frame = screen.Frame();
++	int32 guard = 0;
++	while (screen.SetToNext() == B_OK && ++guard < 32)
++		frame = frame | screen.Frame();
++	return frame;
++}
 +
 +enum {
 +	kMsgWindowPid	= 'xwPd',
@@ -392,8 +405,7 @@ new file mode 100644
 +		}
 +		case B_SCREEN_CHANGED:
 +		{
-+			BScreen screen(0);
-+			BRect frame = screen.Frame();
++			BRect frame = vDesktopFrame();
 +			VOp op;
 +			op.what = kVOpScreenChanged;
 +			op.windowId = 0;
@@ -672,8 +684,7 @@ new file mode 100644
 +	if (dpiy == 0)
 +		dpiy = dpix;
 +
-+	BScreen screen(0);
-+	BRect frame = screen.Frame();
++	BRect frame = vDesktopFrame();
 +	int width = (int)frame.IntegerWidth() + 1;
 +	int height = (int)frame.IntegerHeight() + 1;
 +
@@ -2422,7 +2433,7 @@ diff --git a/hw/vitruvian/vSettings.cpp b/hw/vitruvian/vSettings.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vSettings.cpp
-@@ -0,0 +1,386 @@
+@@ -0,0 +1,388 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -2620,8 +2631,10 @@ new file mode 100644
 +	font_style style;
 +	be_plain_font->GetFamilyAndStyle(&family, &style);
 +	BString font;
-+	// The size is in pixels (as for Qt); GTK takes points at 96 dpi.
-+	font.SetToFormat("%s %g", family, be_plain_font->Size() * 72.0f / 96.0f);
++	// The size is in pixels (as for Qt); GTK takes points at the published
++	// density.
++	font.SetToFormat("%s %g", family,
++		be_plain_font->Size() * 72.0f / VNativeDpi());
 +	VLook look;
 +	look.font = font;
 +	look.plainFamily = family;
