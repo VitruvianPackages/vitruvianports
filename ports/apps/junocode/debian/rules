@@ -1,0 +1,29 @@
+#!/usr/bin/make -f
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+export GOCACHE = $(CURDIR)/debian/.gocache
+export GOFLAGS = -trimpath -mod=readonly
+export CGO_ENABLED = 0
+
+%:
+	dh $@
+
+# The one module outside the archive, github.com/JunoVM/JunoVM/go, is
+# fetched at build time and checked against go.sum.
+override_dh_auto_build:
+	go build -o debian/bin/ \
+		./cmd/junocode ./cmd/junocoded ./cmd/junocode-mcp ./cmd/juno-mcp
+
+# The tests need user namespaces and juno cells the build root lacks.
+override_dh_auto_test:
+
+override_dh_auto_install:
+	install -D -m 755 -t debian/junocode/usr/bin \
+		debian/bin/junocode debian/bin/junocoded \
+		debian/bin/junocode-mcp debian/bin/juno-mcp
+
+# dwz cannot handle the compressed DWARF of Go binaries.
+override_dh_dwz:
+
+override_dh_auto_clean:
+	-chmod -R u+w debian/.gocache
+	rm -rf debian/.gocache debian/bin

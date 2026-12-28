@@ -1,0 +1,18 @@
+Source: junocode
+Section: devel
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), golang-go (>= 2:1.24~), ca-certificates
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/JunoVM/junocode
+
+Package: junocode
+Architecture: any
+Depends: junovm, ${misc:Depends}
+Description: AI coding agent that runs in juno cells
+ junocode is a terminal coding agent and smart shell. Every command the
+ agent runs executes inside a juno cell with the project directory and a
+ read-only view of the system. The package installs the junocode client,
+ the junocoded daemon that Coder talks to over a unix socket, and the MCP
+ servers for driving it from other agents.
