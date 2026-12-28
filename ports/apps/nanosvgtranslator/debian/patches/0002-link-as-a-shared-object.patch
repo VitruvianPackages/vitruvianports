@@ -1,0 +1,23 @@
+Description: link the translator as a shared object
+ The Translation Kit loads translators with dlopen(), which refuses a PIE
+ executable, so the translator never showed up.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: not-needed
+Origin: V\OS
+Last-Update: 2026-12-28
+
+diff --git a/Makefile b/Makefile
+index cbfe6ca..502aad0 100644
+--- a/Makefile
++++ b/Makefile
+@@ -22,8 +22,8 @@ LD := $(CC)
+ 
+ LIBS := -lbe -ltranslation -lroot
+ VOS_SPECS := $(shell tr '\n' ' ' < /etc/vos.specs)
+-CFLAGS := -w -g -I./src -I./src/shared -I./nanosvg_ext $(VOS_SPECS) -include LinuxBuildCompatibility.h
+-LDFLAGS := -g
++CFLAGS := -w -g -fPIC -I./src -I./src/shared -I./nanosvg_ext $(VOS_SPECS) -include LinuxBuildCompatibility.h
++LDFLAGS := -g -shared
+ 
+ .PHONY : clean build install
+ 
