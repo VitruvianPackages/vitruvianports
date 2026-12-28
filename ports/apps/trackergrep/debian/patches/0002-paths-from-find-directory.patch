@@ -1,0 +1,18 @@
+Description: take legacy paths from find_directory
+ Replace the absolute /boot paths for the default file panel directory with the directories reported by
+ find_directory, falling back to $HOME when the lookup fails.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff -ruN -x .git a/source/Model.cpp b/source/Model.cpp
+--- a/source/Model.cpp
++++ b/source/Model.cpp
+@@ -59,7 +59,7 @@
+ 	if (status == B_OK)
+ 		fFilePanelPath = path.Path();
+ 	else
+-		fFilePanelPath = "/boot/home";
++		fFilePanelPath = getenv("HOME");
+ 	
+ 	fEncoding = 0;
+ }
