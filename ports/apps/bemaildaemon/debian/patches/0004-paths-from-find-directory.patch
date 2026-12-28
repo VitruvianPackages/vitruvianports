@@ -1,0 +1,88 @@
+Description: take legacy paths from find_directory
+ Replace the absolute /boot paths for the mail chains directory, the Trash folder and the word list with the directories reported by
+ find_directory, falling back to $HOME when the lookup fails.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff -ruN -x .git a/bemail/Mail.cpp b/bemail/Mail.cpp
+--- a/bemail/Mail.cpp
++++ b/bemail/Mail.cpp
+@@ -116,7 +116,16 @@
+ 
+ static const char *kDictDirectory = "word_dictionary";
+ static const char *kIndexDirectory = "word_index";
+-static const char *kWordsPath = "/boot/optional/goodies/words";
++static BString
++WordsPath()
++{
++	BPath path;
++	if (find_directory(B_SYSTEM_DATA_DIRECTORY, &path) == B_OK)
++		return BString(path.Path()) << "/goodies/words";
++	return BString("/system/data/goodies/words");
++}
++
++#define kWordsPath WordsPath().String()
+ static const char *kExact = ".exact";
+ static const char *kMetaphone = ".metaphone";
+ 
+diff -ruN -x .git a/lib/MailProtocol.cpp b/lib/MailProtocol.cpp
+--- a/lib/MailProtocol.cpp
++++ b/lib/MailProtocol.cpp
+@@ -8,6 +8,10 @@
+ #include <Alert.h>
+ #include <Query.h>
+ #include <VolumeRoster.h>
++#include <FindDirectory.h>
++#include <Path.h>
++#include <String.h>
++#include <stdlib.h>
+ #include <StringList.h>
+ #include <E-mail.h>
+ #include <NodeInfo.h>
+@@ -79,10 +83,22 @@
+ 		BMailProtocol *us;
+ };
+ 
++static BString
++TrashPath()
++{
++	BPath path;
++	if (find_directory(B_TRASH_DIRECTORY, &path) == B_OK)
++		return BString(path.Path());
++	BString fallback(getenv("HOME"));
++	fallback << "/Desktop/Trash";
++	return fallback;
++}
++
++
+ class TrashMonitor : public BHandler {
+ 	public:
+ 		TrashMonitor(BMailProtocol *a, int32 chain_id)
+-			: us(a), trash("/boot/home/Desktop/Trash"), messages_for_us(0), id(chain_id)
++			: us(a), trash(TrashPath().String()), messages_for_us(0), id(chain_id)
+ 		{
+ 		}
+ 
+diff -ruN -x .git a/lib/MailSettings.cpp b/lib/MailSettings.cpp
+--- a/lib/MailSettings.cpp
++++ b/lib/MailSettings.cpp
+@@ -122,10 +122,16 @@
+ 	// This is to fix a problem with generating the correct id for chains.
+ 	// Basically if the chains dir does not exist, the first time you create
+ 	// an account both the inbound and outbound chains will be called 0.
+-	create_directory("/boot/home/config/settings/Mail/chains",0777);	
+-	
+ 	BPath path;
+-	find_directory(B_USER_SETTINGS_DIRECTORY, &path);
++	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) == B_OK) {
++		BPath chainsPath(path);
++		chainsPath.Append("Mail/chains");
++		create_directory(chainsPath.Path(), 0777);
++	} else {
++		BString chainsPath(getenv("HOME"));
++		chainsPath << "/config/settings/Mail/chains";
++		create_directory(chainsPath.String(), 0777);
++	}
+ 	path.Append("Mail/chains");
+ 	BDirectory chain_dir(path.Path());
+ 	BDirectory outbound_dir(&chain_dir,"outbound"), inbound_dir(&chain_dir,"inbound");

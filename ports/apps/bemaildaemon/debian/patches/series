@@ -1,3 +1,4 @@
 vos-vendor-e-mail-h.patch
 vos-source-fixes.patch
 vos-makefile-engine.patch
+0004-paths-from-find-directory.patch
