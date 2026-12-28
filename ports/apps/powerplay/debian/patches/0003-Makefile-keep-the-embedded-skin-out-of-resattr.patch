@@ -1,0 +1,28 @@
+Description: Makefile: keep the embedded skin out of the resattr attributes
+ On V\OS the signature is written both as resources (xres) and as
+ attributes (resattr). resattr turns every named resource into an
+ attribute, including the 83 KB "Power Station" skin archive imported
+ from data/PowerStation.wsz, which exceeds the extended-attribute size
+ limit (E2BIG, "Failed to write attribute `Power Station'"). Build the
+ attribute set from a copy of the rdef without the imported archive; the
+ xres step still embeds the full resources.
+Author: VitruvianOS Packagers <maintainers@v-os.dev>
+Forwarded: no
+Origin: https://github.com/idumych/powerplay
+Last-Update: 2026-12-28
+
+diff --git a/Makefile b/Makefile
+index bb36f52..7cf6117 100644
+--- a/Makefile
++++ b/Makefile
+@@ -78,7 +78,9 @@ else ifneq ($(VOS),)
+   # which dpkg doesn't keep).
+   RESOURCES     = rc -o $(CURDIR)/obj/$(NAME).rsrc $(CURDIR)/$(RDEF) \
+                   && xres -o $(CURDIR)/$@ $(CURDIR)/obj/$(NAME).rsrc \
+-                  && resattr -O -o $(CURDIR)/$@ $(CURDIR)/obj/$(NAME).rsrc
++                  && grep -v '#.RAWT. import' $(CURDIR)/$(RDEF) > $(CURDIR)/obj/$(NAME)-attrs.rdef \
++                  && rc -o $(CURDIR)/obj/$(NAME)-attrs.rsrc $(CURDIR)/obj/$(NAME)-attrs.rdef \
++                  && resattr -O -o $(CURDIR)/$@ $(CURDIR)/obj/$(NAME)-attrs.rsrc
+ else ifneq ($(wildcard $(COSMOE_ROOT)/include/os/app/Application.h),)
+   # Plain Linux with Cosmoe (the Haiku API as a library on X11/Wayland)
+   PLATFORM    := Cosmoe
