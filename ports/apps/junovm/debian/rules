@@ -4,7 +4,8 @@
 	dh $@
 
 override_dh_auto_build:
-	$(MAKE) build/juno build/juno-init initrd
+	$(MAKE) build/juno build/juno-init initrd build/libjuno.a
+	$(MAKE) -B build/juno.pc PREFIX=/usr
 
 # The tests need user namespaces and a nexus device the build root lacks.
 override_dh_auto_test:
@@ -15,3 +16,7 @@ override_dh_auto_install:
 		debian/junovm/usr/libexec/juno/juno-init
 	install -D -m 644 build/juno-initrd.img \
 		debian/junovm/usr/libexec/juno/juno-initrd.img
+	install -D -m 644 build/libjuno.a debian/junovm-dev/usr/lib/libjuno.a
+	install -D -m 644 include/juno.h debian/junovm-dev/usr/include/juno.h
+	install -D -m 644 build/juno.pc \
+		debian/junovm-dev/usr/lib/pkgconfig/juno.pc

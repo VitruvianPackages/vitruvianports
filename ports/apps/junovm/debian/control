@@ -15,3 +15,11 @@ Description: rootless container engine for V\OS
  seccomp, without a daemon or root. Its legacy mode runs V\OS apps in a
  cell that still reaches the session's servers; V\OS uses it for
  restricted sessions and Coder uses it for its sandboxes.
+
+Package: junovm-dev
+Section: libdevel
+Architecture: any
+Depends: ${misc:Depends}
+Description: static libjuno for V\OS
+ The libjuno static library, its header and its pkg-config file, for
+ programs built on the juno cell engine such as chnonroot.
