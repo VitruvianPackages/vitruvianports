@@ -1,0 +1,87 @@
+Description: drop the legacy toolchain paths
+ Remove the Zeta library rewrite, resolve the remaining default develop
+ library paths with find_directory and stop listing the legacy user include
+ directory in the shipped project files.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/Paladin
+Last-Update: 2026-12-28
+
+diff --git a/Paladin/Paladin.pld b/Paladin/Paladin.pld
+index 2928db3..8e33461 100644
+--- a/Paladin/Paladin.pld
++++ b/Paladin/Paladin.pld
+@@ -187,7 +187,6 @@ SYSTEMINCLUDE=B_FIND_PATH_DEVELOP_HEADERS_DIRECTORY/cpp
+ SYSTEMINCLUDE=B_FIND_PATH_DEVELOP_HEADERS_DIRECTORY/posix
+ SYSTEMINCLUDE=B_FIND_PATH_DEVELOP_HEADERS_DIRECTORY/os/interface
+ SYSTEMINCLUDE=B_FIND_PATH_DEVELOP_HEADERS_DIRECTORY/os/locale
+-SYSTEMINCLUDE=/boot/home/config/include
+ LIBRARY=B_FIND_PATH_LIB_DIRECTORY/libbe.so
+ LIBRARY=B_FIND_PATH_DEVELOP_LIB_DIRECTORY/liblocalestub.a
+ LIBRARY=B_FIND_PATH_DEVELOP_LIB_DIRECTORY/libpcre.so
+diff --git a/Paladin/Project.cpp b/Paladin/Project.cpp
+index ba0694d..648a0a3 100644
+--- a/Paladin/Project.cpp
++++ b/Paladin/Project.cpp
+@@ -421,13 +421,6 @@ Project::Save(const char* path)
+ 			continue;
+ 
+ 		BString strpath(file->GetPath().GetFullPath());
+-		if (gPlatform == PLATFORM_ZETA) {
+-			if (strpath.FindFirst("/boot/beos/etc/develop/zeta-r1-gcc2-x86/") == 0) {
+-				strpath.ReplaceFirst("/boot/beos/etc/develop/zeta-r1-gcc2-x86/",
+-					"/boot/develop/");
+-			}
+-		}
+-
+ 		if (strpath.FindFirst(projectPath.String()) == 0)
+ 			strpath.RemoveFirst(projectPath.String());
+ 		
+@@ -972,7 +965,7 @@ Project::Link(void)
+ 				}
+ 
+ 				default:
+-					kernelPath << "/boot/develop/lib/x86/_KERNEL_";
++					kernelPath << SystemSubdirectory("develop/lib/x86/_KERNEL_");
+ 					break;
+ 			}
+ 
+@@ -1576,8 +1569,6 @@ Project::CreateProject(const char *projname, const char *target, int32 type, con
+ 	strcpy(temp, sysDevPath.Path());
+ 	sysDevPath.GetParent(&sysDevPath);
+ 	strcpy(temp, sysDevPath.Path());
+-	//I don't think "/boot/home/config/include" exists in Haiku
+-	//newproj->AddSystemInclude("/boot/home/config/include");
+ 	
+ 	//The following library messes the build :(
+ 	//newproj->AddLibrary(strcat(temp, "/lib/x86/libroot.so"));
+@@ -1597,7 +1588,7 @@ Project::CreateProject(const char *projname, const char *target, int32 type, con
+ 				newproj->AddLibrary("/lib/libbe.so",true);
+ 				//newproj->AddLibrary("/boot/system/lib/libsupc++.so",true);
+ 			}
+-			else newproj->AddLibrary("/boot/develop/lib/x86/libbe.so",true);
++			else newproj->AddLibrary(SystemSubdirectory("develop/lib/x86/libbe.so"),true);
+ 			break;
+ 		}
+ 		case PROJECT_DRIVER:
+@@ -1615,7 +1606,7 @@ Project::CreateProject(const char *projname, const char *target, int32 type, con
+ 					break;
+ 				}
+ 				default:
+-					kernelPath << "/boot/develop/lib/x86/_KERNEL_";
++					kernelPath << SystemSubdirectory("develop/lib/x86/_KERNEL_");
+ 					break;
+ 			}
+ 			newproj->AddLibrary(kernelPath);
+diff --git a/SymbolFinder/SymbolFinder.pld b/SymbolFinder/SymbolFinder.pld
+index 354feb1..3642661 100644
+--- a/SymbolFinder/SymbolFinder.pld
++++ b/SymbolFinder/SymbolFinder.pld
+@@ -15,7 +15,6 @@ SOURCEFILE=SymbolFinder.rdef
+ SYSTEMINCLUDE=B_FIND_PATH_DEVELOP_HEADERS_DIRECTORY/be
+ SYSTEMINCLUDE=B_FIND_PATH_DEVELOP_HEADERS_DIRECTORY/cpp
+ SYSTEMINCLUDE=B_FIND_PATH_DEVELOP_HEADERS_DIRECTORY/posix
+-SYSTEMINCLUDE=/boot/home/config/include
+ LIBRARY=B_FIND_PATH_LIB_DIRECTORY/libbe.so
+ LIBRARY=B_FIND_PATH_LIB_DIRECTORY/libroot.so
+ RUNARGS=
