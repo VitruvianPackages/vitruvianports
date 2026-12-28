@@ -1,0 +1,44 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/src/MainWindow.cpp b/src/MainWindow.cpp
+index d9567c3..d688d4a 100644
+--- a/src/MainWindow.cpp
++++ b/src/MainWindow.cpp
+@@ -20,6 +20,8 @@
+ #include <Application.h>
+ #include <Catalog.h>
+ #include <File.h>
++#include <FindDirectory.h>
++#include <Path.h>
+ #include <Menu.h>
+ #include <MenuBar.h>
+ #include <MenuItem.h>
+@@ -544,7 +546,11 @@ MainWindow::ResetLayout()
+ void
+ MainWindow::LoadSettings()
+ {
+-	BFile file("/boot/home/config/settings/BeMines", B_READ_ONLY);
++	BPath path;
++	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
++		|| path.Append("BeMines") != B_OK)
++		return;
++	BFile file(path.Path(), B_READ_ONLY);
+ 	if (file.InitCheck() != B_OK)
+ 		return;
+ 
+@@ -656,7 +662,11 @@ MainWindow::SaveSettings()
+ 	settings.AddInt32("gameswon", gGamesWon);
+ 
+ 
+-	BFile file("/boot/home/config/settings/BeMines", B_READ_WRITE | B_ERASE_FILE | B_CREATE_FILE);
++	BPath path;
++	if (find_directory(B_USER_SETTINGS_DIRECTORY, &path) != B_OK
++		|| path.Append("BeMines") != B_OK)
++		return;
++	BFile file(path.Path(), B_READ_WRITE | B_ERASE_FILE | B_CREATE_FILE);
+ 	if (file.InitCheck() != B_OK)
+ 		return;
+ 	settings.Flatten(&file);
