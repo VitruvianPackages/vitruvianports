@@ -1,0 +1,83 @@
+Description: Take user settings, home and log locations from find_directory
+ instead of hard-coded /boot paths, which do not exist on V\OS.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/source/MoeDefs.h b/source/MoeDefs.h
+index dd70803..e16eacf 100644
+--- a/source/MoeDefs.h
++++ b/source/MoeDefs.h
+@@ -32,8 +32,8 @@
+ #define DESKBAR_APP_SIGNATURE "application/x-vnd.Be-TSKB"
+ 
+ #define MOE_APP_SIGNATURE "application/x-vnd.Kamnagi.Moe"
+-#define MOE_CONFIG_DIRECTORY "/boot/home/config/settings/Kamnagi/Moe/"
+-#define MOE_CONFIG_FILE MOE_CONFIG_DIRECTORY "property"
++#define MOE_CONFIG_SUBDIRECTORY "Kamnagi/Moe"
++#define MOE_CONFIG_FILENAME "property"
+ 
+ #define MOE_MAX_SLICE_NUM 30
+ 
+diff --git a/source/MoeProperty.cpp b/source/MoeProperty.cpp
+index ea64215..e295d4f 100644
+--- a/source/MoeProperty.cpp
++++ b/source/MoeProperty.cpp
+@@ -30,6 +30,8 @@
+ #include <Locker.h>
+ #include <File.h>
+ #include <Directory.h>
++#include <FindDirectory.h>
++#include <Path.h>
+ #include <Invoker.h>
+ #include <Alert.h>
+ #include <Catalog.h>
+@@ -111,13 +113,31 @@ MoeProperty::InitContainer(void)
+ }
+ 
+ 
++static status_t
++moe_config_path(BPath *dir, BPath *file)
++{
++  status_t err = find_directory(B_USER_SETTINGS_DIRECTORY, dir);
++  if (err == B_OK)
++    err = dir->Append(MOE_CONFIG_SUBDIRECTORY);
++  if (err == B_OK)
++    {
++      *file = *dir;
++      err = file->Append(MOE_CONFIG_FILENAME);
++    }
++  return err;
++}
++
++
+ void
+ MoeProperty::Read(void)
+ {
+   BAutolock lock(this);
+   BFile file;
+ 
+-  if (file.SetTo(MOE_CONFIG_FILE, B_READ_ONLY) == B_OK)
++  BPath dir, path;
++
++  if (moe_config_path(&dir, &path) == B_OK
++      && file.SetTo(path.Path(), B_READ_ONLY) == B_OK)
+     mContainer.Unflatten(&file);
+ }
+ 
+@@ -128,9 +148,14 @@ MoeProperty::Write(void)
+   BAutolock lock(this);
+   BFile file;
+ 
+-  ::create_directory(MOE_CONFIG_DIRECTORY, 0755);
++  BPath dir, path;
++
++  if (moe_config_path(&dir, &path) != B_OK)
++    return;
++
++  ::create_directory(dir.Path(), 0755);
+ 
+-  if (file.SetTo(MOE_CONFIG_FILE, B_WRITE_ONLY | B_CREATE_FILE) == B_OK)
++  if (file.SetTo(path.Path(), B_WRITE_ONLY | B_CREATE_FILE) == B_OK)
+     mContainer.Flatten(&file);
+ }
+ 
