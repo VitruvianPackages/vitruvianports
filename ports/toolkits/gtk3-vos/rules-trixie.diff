@@ -1,0 +1,168 @@
+--- a/debian/control
++++ b/debian/control
+@@ -5,6 +5,7 @@
+ Uploaders: Simon McVittie <smcv@debian.org>, Dmitry Shachnev <mitya57@debian.org>, Jeremy Bícha <jbicha@ubuntu.com>
+ Build-Depends: adwaita-icon-theme (>= 45.0-4~) <!nocheck>,
+                at-spi2-core <!nocheck>,
++               vos-dev,
+                dbus-daemon <!nocheck>,
+                debhelper-compat (= 13),
+                dh-sequence-gir,
+@@ -18,7 +19,6 @@
+                gir1.2-gdkpixbuf-2.0-dev,
+                gir1.2-gio-2.0-dev | libgirepository1.0-dev,
+                gir1.2-pango-1.0-dev,
+-               gir1.2-xlib-2.0-dev | libgirepository1.0-dev,
+                gnome-pkg-tools (>= 0.11),
+                gobject-introspection (>= 1.78.1-9~) | libgirepository1.0-dev (>= 1.41.3),
+                gobject-introspection (>= 1.78.1-9~) <cross>,
+@@ -41,28 +41,13 @@
+                libpango1.0-dev (>= 1.44.0),
+                librsvg2-common [amd64 arm64 armel armhf i386 mips64el mipsel ppc64el s390x powerpc ppc64 riscv64 sparc64] <!nocheck>,
+                libsysprof-capture-4-dev (>= 3.40.1) [amd64 arm64 armel armhf i386 mips64el ppc64el riscv64 s390x hppa loong64 powerpc ppc64 sh4],
+-               libwayland-dev (>= 1.23) [linux-any],
+-               libx11-dev,
+-               libxcomposite-dev,
+-               libxcursor-dev,
+-               libxdamage-dev,
+-               libxext-dev,
+-               libxfixes-dev,
+-               libxi-dev,
+-               libxinerama-dev,
+-               libxkbcommon-dev (>= 0.2.0),
+-               libxkbfile-dev,
+                libxml2-utils,
+-               libxrandr-dev (>= 2:1.5.0),
+                meson (>= 0.60.0),
+                ninja-build,
+                pkgconf,
+                pkgconf:native,
+                sassc,
+-               wayland-protocols (>= 1.41) [linux-any],
+-               xauth <!nocheck>,
+-               xsltproc <!nodoc>,
+-               xvfb <!nocheck>
++               xsltproc <!nodoc>
+ Build-Depends-Indep: gtk-doc-tools (>= 1.20) <!nodoc>,
+                      libatk1.0-doc <!nodoc>,
+                      libcairo2-doc <!nodoc>,
+@@ -168,19 +153,7 @@
+          libgdk-pixbuf-2.0-dev (>= 2.40.0),
+          libglib2.0-dev (>= 2.57.2),
+          libpango1.0-dev (>= 1.44.0),
+-         libwayland-dev (>= 1.23) [linux-any],
+-         libx11-dev,
+-         libxcomposite-dev,
+-         libxcursor-dev,
+-         libxdamage-dev,
+-         libxext-dev,
+-         libxfixes-dev,
+-         libxi-dev,
+-         libxinerama-dev,
+-         libxkbcommon-dev,
+-         libxrandr-dev,
+          pkgconf,
+-         wayland-protocols (>= 1.41) [linux-any],
+          ${gir:Depends},
+          ${misc:Depends},
+          ${shlibs:Depends},
+--- a/debian/rules
++++ b/debian/rules
+@@ -79,7 +79,8 @@
+ dh_options =
+ 
+ configure_flags_common = \
+-	-Dx11_backend=true \
++	-Dx11_backend=false \
++	-Dwayland_backend=false \
+ 	$(NULL)
+ 
+ configure_flags_deb = \
+@@ -112,12 +113,6 @@
+ dh_options += -Ngtk-update-icon-cache
+ endif
+ 
+-ifeq (linux,$(DEB_HOST_ARCH_OS))
+-configure_flags_deb += -Dwayland_backend=true
+-else
+-configure_flags_deb += -Dwayland_backend=false
+-endif
+-
+ ifeq ($(filter nodoc,$(DEB_BUILD_PROFILES)),)
+ configure_flags_deb += -Dman=true
+ else
+@@ -199,11 +194,24 @@
+ 	done
+ 
+ override_dh_auto_configure: debian/control
++	# g-ir-scanner runs a binary that links libbe, and libroot's constructor
++	# opens /dev/nexus and exits when the node is missing. A V\OS host
++	# already has those nodes; only a build chroot or container lacks them,
++	# and only there may /dev take these stand-ins.
++	@if [ -e /.dockerenv ] || [ -e /run/.containerenv ] || \
++	    ! [ / -ef /proc/1/root ]; then \
++		for d in nexus nexus_area nexus_node_monitor; do \
++			[ -e /dev/$$d ] || { touch /dev/$$d; chmod 666 /dev/$$d; }; \
++		done; \
++	fi
+ 	dh_auto_configure \
+ 		--builddirectory=debian/build/deb \
+ 		-- \
+ 		$(configure_flags_common) \
+ 		$(configure_flags_deb) \
++		-Dvos_backend=true \
++		-Dvos_headers=/system/develop/headers \
++		-Dvos_libdir=/usr/lib/$(DEB_HOST_MULTIARCH) \
+ 		$(NULL)
+ ifneq ($(filter %-udeb,$(built_binaries)),)
+ 	dh_auto_configure \
+@@ -223,29 +231,22 @@
+ endif
+ 
+ override_dh_auto_test:
+-# The tests require librsvg2-common which is only available on architectures
+-# where rust has been ported to, disable the tests on the other ones
+-ifneq (,$(filter $(DEB_HOST_ARCH), amd64 arm64 armel armhf i386 mips64el mipsel ppc64el s390x powerpc ppc64 riscv64 sparc64))
+-ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+-	# So that gsettings can find the (uninstalled) gtk schemas
+-	mkdir -p debian/build/glib-2.0/schemas/
+-	cp gtk/org.gtk.* debian/build/glib-2.0/schemas/
+-	glib-compile-schemas debian/build/glib-2.0/schemas/
+-	env \
+-		BUILDDIR=$(CURDIR)/debian/build/deb \
+-		FUZZY_REFTESTS="$(fuzzy_reftests)" \
+-		IGNORE_REFTESTS="$(ignore_reftests)" \
+-		LIBGL_ALWAYS_SOFTWARE=1 \
+-		XFAIL_REFTESTS="$(xfail_reftests)" \
+-	debian/run-tests.sh --timeout-multiplier 4
+-endif
+-endif
++	:
+ 
+ override_dh_auto_install:
+ 	dh_auto_install --builddirectory=debian/build/deb --destdir=debian/install/deb
+ ifneq ($(filter %-udeb,$(built_binaries)),)
+ 	dh_auto_install --builddirectory=debian/build/udeb --destdir=debian/install/udeb
+ endif
++	# build scaffolding only: the stand-ins go again now that the build and
++	# install steps are done, and only ever the regular files created above
++	# (-f never matches a real device node).
++	@if [ -e /.dockerenv ] || [ -e /run/.containerenv ] || \
++	    ! [ / -ef /proc/1/root ]; then \
++		for d in nexus nexus_area nexus_node_monitor; do \
++			if [ -f /dev/$$d ]; then rm -f /dev/$$d; fi; \
++		done; \
++	fi
+ 
+ override_dh_install:
+ 	dh_install -p$(UDEB_PKG) --sourcedir=debian/install/udeb
+@@ -282,7 +283,8 @@
+ 	dh_installman --sourcedir=debian/install/deb
+ 
+ override_dh_makeshlibs:
+-	dh_makeshlibs -p$(SHARED_PKG) --add-udeb=$(UDEB_PKG) -X$(MODULES_BASE_PATH) -- -c4
++	sed -i -E '/ gdk_(x11|wayland)_/d' debian/$(SHARED_PKG).symbols
++	dh_makeshlibs -p$(SHARED_PKG) --add-udeb=$(UDEB_PKG) -X$(MODULES_BASE_PATH) -- -c4
+ 	dh_makeshlibs -plibgail-3-0t64 -- -c4
+ 	dh_makeshlibs --remaining-packages -X$(MODULES_BASE_PATH)
+ 

@@ -1,12 +1,95 @@
 --- a/debian/control
 +++ b/debian/control
-@@ -7,2 +7,3 @@
+@@ -11,6 +11,7 @@
+                dpkg-dev (>= 1.22.5),
+                adwaita-icon-theme (>= 45.0-4~) <!nocheck>,
                 at-spi2-core <!nocheck>,
 +               vos-dev,
                 dbus-daemon <!nocheck>,
+                docbook-xml <!nodoc>,
+                docbook-xsl <!nodoc>,
+@@ -20,7 +21,6 @@
+                gir1.2-gdkpixbuf-2.0-dev,
+                gir1.2-gio-2.0-dev,
+                gir1.2-pango-1.0-dev,
+-               gir1.2-xlib-2.0-dev,
+                gobject-introspection (>= 1.78.1-9~),
+                gsettings-desktop-schemas <!nocheck>,
+                libatk-bridge2.0-dev,
+@@ -41,28 +41,13 @@
+                libpango1.0-dev,
+                librsvg2-common [amd64 arm64 armel armhf i386 mips64el mipsel ppc64el s390x powerpc ppc64 riscv64 sparc64] <!nocheck>,
+                libsysprof-capture-4-dev [linux-any],
+-               libwayland-dev (>= 1.23) [linux-any],
+-               libx11-dev,
+-               libxcomposite-dev,
+-               libxcursor-dev,
+-               libxdamage-dev,
+-               libxext-dev,
+-               libxfixes-dev,
+-               libxi-dev,
+-               libxinerama-dev,
+-               libxkbcommon-dev,
+-               libxkbfile-dev,
+                libxml2-utils,
+-               libxrandr-dev,
+                meson,
+                ninja-build,
+                pkgconf,
+                pkgconf:native,
+                sassc,
+-               wayland-protocols (>= 1.41) [linux-any],
+-               xauth <!nocheck>,
+                xsltproc <!nodoc>,
+-               xvfb <!nocheck>,
+ Build-Depends-Indep: gtk-doc-tools <!nodoc>,
+                      libatk1.0-doc <!nodoc>,
+                      libcairo2-doc <!nodoc>,
+@@ -154,19 +139,7 @@
+          libglib2.0-dev,
+          libgtk-3-0t64 (= ${binary:Version}),
+          libpango1.0-dev,
+-         libwayland-dev (>= 1.23) [linux-any],
+-         libx11-dev,
+-         libxcomposite-dev,
+-         libxcursor-dev,
+-         libxdamage-dev,
+-         libxext-dev,
+-         libxfixes-dev,
+-         libxi-dev,
+-         libxinerama-dev,
+-         libxkbcommon-dev,
+-         libxrandr-dev,
+          pkgconf,
+-         wayland-protocols (>= 1.41) [linux-any],
+          ${cloudProvider:Depends},
+ Suggests: libgtk-3-doc,
+ Description: development files for the GTK library
 --- a/debian/rules
 +++ b/debian/rules
-@@ -199,11 +199,24 @@
+@@ -79,7 +79,8 @@
+ dh_options =
+ 
+ configure_flags_common = \
+-	-Dx11_backend=true \
++	-Dx11_backend=false \
++	-Dwayland_backend=false \
+ 	$(NULL)
+ 
+ configure_flags_deb = \
+@@ -107,9 +108,9 @@
+ endif
+ 
+ ifeq (linux,$(DEB_HOST_ARCH_OS))
+-configure_flags_deb += -Dwayland_backend=true -Dprofiler=true
++configure_flags_deb += -Dprofiler=true
+ else
+-configure_flags_deb += -Dwayland_backend=false -Dprofiler=false
++configure_flags_deb += -Dprofiler=false
+ endif
+ 
+ ifeq ($(filter nodoc,$(DEB_BUILD_PROFILES)),)
+@@ -194,11 +195,24 @@
  	done
  
  override_dh_auto_configure: debian/control
@@ -31,7 +114,7 @@
  		$(NULL)
  ifneq ($(filter %-udeb,$(built_binaries)),)
  	dh_auto_configure \
-@@ -223,29 +236,22 @@
+@@ -218,29 +232,22 @@
  endif
  
  override_dh_auto_test:
@@ -71,3 +154,13 @@
  
  override_dh_install:
  	dh_install -p$(UDEB_PKG) --sourcedir=debian/install/udeb
+@@ -277,7 +284,8 @@
+ 	dh_installman --sourcedir=debian/install/deb
+ 
+ override_dh_makeshlibs:
+-	dh_makeshlibs -p$(SHARED_PKG) --add-udeb=$(UDEB_PKG) -X$(MODULES_BASE_PATH) -- -c4
++	sed -i -E '/ gdk_(x11|wayland)_/d' debian/$(SHARED_PKG).symbols
++	dh_makeshlibs -p$(SHARED_PKG) --add-udeb=$(UDEB_PKG) -X$(MODULES_BASE_PATH) -- -c4
+ 	dh_makeshlibs -plibgail-3-0t64 -- -c4
+ 	dh_makeshlibs --remaining-packages -X$(MODULES_BASE_PATH)
+ 
