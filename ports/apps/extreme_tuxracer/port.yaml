@@ -5,3 +5,6 @@
 # closest buildable source of the same game.
 git: https://github.com/jcowgill/extremetuxracer
 commit: 5823ba6c18432e083ec103ce74921270d7e071d6
+# Upstream configure.ac requires sfml-system/audio/window/graphics >= 3.0;
+# trixie ships libsfml 2.6.2, SFML 3 starts at forky/sid (3.1.0).
+skip-trixie: yes
