@@ -1,0 +1,35 @@
+--- a/debian/control
++++ b/debian/control
+@@ -45,6 +45,7 @@
+  pkgconf,
+  wayland-protocols,
+  xxd,
++ vos-dev,
+ Build-Depends-Indep:
+  graphviz <!nodoc>,
+  doxygen <!nodoc>,
+--- a/debian/rules
++++ b/debian/rules
+@@ -94,6 +94,16 @@
+ 	cp debian/placeholders/testgpu_*.h test/testgpu/
+-	dh_auto_configure -- $(confflags)
++	dh_auto_configure -- $(confflags) -DCMAKE_SUPPRESS_REGENERATION=ON
+ 
++# The tests link libbe, which needs the V\OS kernel interface.
++override_dh_auto_test:
++	:
++
++# libsdl3-0 depends on the V\OS runtime; the Depends field differs between
++# Debian releases, so edit the stanza instead of patching it.
++override_dh_gencontrol:
++	perl -0pi -e 's{(^Package: libsdl3-0\n.*?)(?=\n\n)}{ my $$s = $$1; $$s =~ s/^Depends:\n/Depends:\n vos,\n/m or $$s =~ s/^Recommends:/Depends:\n \$${misc:Depends},\n \$${shlibs:Depends},\n vos,\nRecommends:/m; $$s }mse' debian/control
++	dh_gencontrol
++
+ execute_after_dh_auto_build:
+ ifneq ($(filter %-doc,$(built_binaries)),)
+ 	sed -e 's/FULL_PATH_NAMES *=.*/FULL_PATH_NAMES = NO/' < docs/doxyfile > debian/Doxyfile
+--- a/debian/libsdl3-0.install
++++ b/debian/libsdl3-0.install
+@@ -1 +1,2 @@
+ usr/lib/*/libSDL3.so.0*
++usr/lib/*/libSDL3-vos.so.0
