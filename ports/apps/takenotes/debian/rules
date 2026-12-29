@@ -5,3 +5,12 @@ include /usr/share/dh-vos/runnable-addon.mk
 
 %:
 	dh $@ --with vos --buildsystem=vos_makefile_engine --sourcedirectory=source
+
+# The link line names the interpreter object in the top directory, but the
+# buildsystem makes it in source/.
+override_dh_auto_build: runnable-addon-interp
+	dh_auto_build
+
+override_dh_auto_clean:
+	dh_auto_clean
+	$(MAKE) -f debian/rules runnable-addon-clean
