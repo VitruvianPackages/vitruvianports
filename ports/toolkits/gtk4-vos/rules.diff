@@ -1,12 +1,109 @@
 --- a/debian/control
 +++ b/debian/control
-@@ -7,2 +7,3 @@
+@@ -10,6 +10,7 @@
+                dh-sequence-gnome,
+                adwaita-icon-theme <!nocheck>,
                 at-spi2-core <!nocheck>,
 +               vos-dev,
                 dbus-daemon <!nocheck>,
+                fonts-cantarell <!nocheck>,
+                fonts-noto-core <!nocheck>,
+@@ -19,7 +20,6 @@
+                gir1.2-graphene-1.0-dev,
+                gir1.2-pango-1.0-dev,
+                gir1.2-pangocairo-1.0-dev,
+-               gir1.2-xlib-2.0-dev,
+                glslc,
+                gobject-introspection (>= 1.80.0),
+                gsettings-desktop-schemas <!nocheck>,
+@@ -48,19 +48,7 @@
+                libsysprof-capture-4-dev [linux-any],
+                libtiff-dev,
+                libvulkan-dev [linux-any],
+-               libwayland-dev (>= 1.24.0) [linux-any],
+-               libx11-dev,
+-               libxcomposite-dev,
+-               libxcursor-dev,
+-               libxdamage-dev,
+-               libxext-dev,
+-               libxfixes-dev,
+-               libxi-dev,
+-               libxinerama-dev,
+-               libxkbcommon-dev,
+-               libxkbfile-dev,
+                libxml2-utils,
+-               libxrandr-dev,
+                locales <!nocheck> | locales-all <!nocheck>,
+                mesa-vulkan-drivers [amd64 arm64 i386 loong64 powerpc riscv64 s390x sparc64] <!nocheck>,
+                meson (>= 1.8.0),
+@@ -69,10 +57,6 @@
+                python3-docutils <!nodoc>,
+                python3-gi <!nocheck>,
+                sassc,
+-               wayland-protocols (>= 1.48) [linux-any],
+-               weston [linux-any] <!nocheck>,
+-               xauth <!nocheck>,
+-               xvfb <!nocheck>,
+ Build-Depends-Indep: gi-docgen <!nodoc>,
+                      libcairo2-doc <!nodoc>,
+                      libglib2.0-doc <!nodoc>,
+@@ -170,19 +154,7 @@
+          libgtk-4-1 (= ${binary:Version}),
+          libpango1.0-dev (>= 1.56.0),
+          libvulkan-dev [linux-any],
+-         libwayland-dev (>= 1.23.0) [linux-any],
+-         libx11-dev,
+-         libxcomposite-dev,
+-         libxcursor-dev,
+-         libxdamage-dev,
+-         libxext-dev,
+-         libxfixes-dev,
+-         libxi-dev,
+-         libxinerama-dev,
+-         libxkbcommon-dev,
+-         libxrandr-dev,
+          pkgconf,
+-         wayland-protocols (>= 1.44) [linux-any],
+ Suggests: gtk-4-examples,
+           libgtk-4-doc,
+ Description: development files for the GTK library
 --- a/debian/rules
 +++ b/debian/rules
-@@ -190,10 +190,24 @@
+@@ -73,7 +73,8 @@
+ 
+ configure_flags_deb = \
+ 	-Dbroadway-backend=true \
+-	-Dx11-backend=true \
++	-Dx11-backend=false \
++	-Dwayland-backend=false \
+ 	${NULL}
+ local_recommends =
+ 
+@@ -98,11 +99,9 @@
+ 
+ ifeq (linux,$(DEB_HOST_ARCH_OS))
+ configure_flags_deb += -Dsysprof=enabled
+-configure_flags_deb += -Dwayland-backend=true
+ else
+ configure_flags_deb += -Dsysprof=disabled
+ configure_flags_deb += -Dvulkan=disabled
+-configure_flags_deb += -Dwayland-backend=false
+ endif
+ 
+ ifeq ($(filter %-doc,$(built_binaries)),)
+@@ -143,7 +142,10 @@
+ 	-Dmedia-gstreamer=disabled \
+ 	-Dvulkan=disabled \
+ 	-Dwayland-backend=false \
+-	-Dx11-backend=true \
++	-Dx11-backend=false \
++	-Dvos-backend=true \
++	-Dvos-headers=/usr/include/vos \
++	-Dvos-libdir=/usr/lib/$(DEB_HOST_MULTIARCH) \
+ 	$(NULL)
+ 
+ %:
+@@ -178,10 +180,24 @@
  	done
  
  override_dh_auto_configure: debian/control
@@ -31,7 +128,22 @@
  		$(NULL)
  ifneq ($(filter %-udeb,$(built_binaries)),)
  	dh_auto_configure \
-@@ -341,24 +355,22 @@
+@@ -197,13 +213,9 @@
+ 	dh_auto_build --builddirectory=debian/build/udeb
+ endif
+ 
+-test_backends = x11
++test_backends =
+ test_timeout_multiplier = 3
+ 
+-ifeq (linux,$(DEB_HOST_ARCH_OS))
+-	test_backends += wayland
+-endif
+-
+ ifneq ($(filter arm hppa% sparc%,$(DEB_HOST_ARCH_CPU)),)
+ $(info Slow architecture detected, increasing test timeout)
+ test_timeout_multiplier = 10
+@@ -330,24 +342,22 @@
  endif
  
  override_dh_auto_test:
@@ -66,3 +178,33 @@
  
  override_dh_installman:
  	dh_installman -p gtk-update-icon-cache debian/update-icon-caches.8 \
+@@ -390,7 +400,7 @@
+ 	dh_installdocs --remaining-packages
+ 
+ override_dh_makeshlibs:
+-	dh_makeshlibs -p$(SHARED_PKG) -V --add-udeb=$(UDEB_PKG) -X$(MODULES_BASE_PATH) -- -c4
++	dh_makeshlibs -p$(SHARED_PKG) -V --add-udeb=$(UDEB_PKG) -X$(MODULES_BASE_PATH) -- -c0
+ 	dh_makeshlibs --remaining-packages -X$(MODULES_BASE_PATH)
+ 
+ override_dh_gencontrol-arch:
+--- a/debian/libgtk-4-doc.install
++++ b/debian/libgtk-4-doc.install
+@@ -1,6 +1,4 @@
+ #! /usr/bin/dh-exec
+ usr/share/doc/gdk4 usr/share/doc/${env:DOC_PKG}
+-usr/share/doc/gdk4-x11 usr/share/doc/${env:DOC_PKG}
+ usr/share/doc/gsk4 usr/share/doc/${env:DOC_PKG}
+ usr/share/doc/gtk4 usr/share/doc/${env:DOC_PKG}
+-[linux-any] usr/share/doc/gdk4-wayland usr/share/doc/${env:DOC_PKG}
+--- a/debian/libgtk-4-doc.links
++++ b/debian/libgtk-4-doc.links
+@@ -1,9 +1,5 @@
+ usr/share/doc/${env:DOC_PKG}/gdk4 usr/share/devhelp/books/gdk4
+ usr/share/doc/${env:DOC_PKG}/gdk4 usr/share/doc/${env:DEV_PKG}/gdk4
+-usr/share/doc/${env:DOC_PKG}/gdk4-wayland usr/share/devhelp/books/gdk4-wayland
+-usr/share/doc/${env:DOC_PKG}/gdk4-wayland usr/share/doc/${env:DEV_PKG}/gdk4-wayland
+-usr/share/doc/${env:DOC_PKG}/gdk4-x11 usr/share/devhelp/books/gdk4-x11
+-usr/share/doc/${env:DOC_PKG}/gdk4-x11 usr/share/doc/${env:DEV_PKG}/gdk4-x11
+ usr/share/doc/${env:DOC_PKG}/gsk4 usr/share/devhelp/books/gsk4
+ usr/share/doc/${env:DOC_PKG}/gsk4 usr/share/doc/${env:DEV_PKG}/gsk4
+ usr/share/doc/${env:DOC_PKG}/gtk4 usr/share/devhelp/books/gtk4
