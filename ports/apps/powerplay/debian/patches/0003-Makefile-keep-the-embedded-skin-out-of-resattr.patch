@@ -20,7 +20,7 @@ index bb36f52..7cf6117 100644
    RESOURCES     = rc -o $(CURDIR)/obj/$(NAME).rsrc $(CURDIR)/$(RDEF) \
                    && xres -o $(CURDIR)/$@ $(CURDIR)/obj/$(NAME).rsrc \
 -                  && resattr -O -o $(CURDIR)/$@ $(CURDIR)/obj/$(NAME).rsrc
-+                  && grep -v '#.RAWT. import' $(CURDIR)/$(RDEF) > $(CURDIR)/obj/$(NAME)-attrs.rdef \
++                  && grep -v '\#.RAWT. import' $(CURDIR)/$(RDEF) > $(CURDIR)/obj/$(NAME)-attrs.rdef \
 +                  && rc -o $(CURDIR)/obj/$(NAME)-attrs.rsrc $(CURDIR)/obj/$(NAME)-attrs.rdef \
 +                  && resattr -O -o $(CURDIR)/$@ $(CURDIR)/obj/$(NAME)-attrs.rsrc
  else ifneq ($(wildcard $(COSMOE_ROOT)/include/os/app/Application.h),)
