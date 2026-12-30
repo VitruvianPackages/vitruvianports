@@ -67,17 +67,20 @@
  Description: development files for the GTK library
 --- a/debian/rules
 +++ b/debian/rules
-@@ -79,7 +79,8 @@
+@@ -79,7 +79,11 @@
  dh_options =
  
  configure_flags_common = \
 -	-Dx11_backend=true \
 +	-Dx11_backend=false \
 +	-Dwayland_backend=false \
++	-Dvos_backend=true \
++	-Dvos_headers=/system/develop/headers \
++	-Dvos_libdir=/usr/lib/$(DEB_HOST_MULTIARCH) \
  	$(NULL)
  
  configure_flags_deb = \
-@@ -107,9 +108,9 @@
+@@ -107,9 +111,9 @@
  endif
  
  ifeq (linux,$(DEB_HOST_ARCH_OS))
@@ -89,7 +92,7 @@
  endif
  
  ifeq ($(filter nodoc,$(DEB_BUILD_PROFILES)),)
-@@ -194,11 +195,24 @@
+@@ -194,11 +198,21 @@
  	done
  
  override_dh_auto_configure: debian/control
@@ -108,9 +111,6 @@
  		-- \
  		$(configure_flags_common) \
  		$(configure_flags_deb) \
-+		-Dvos_backend=true \
-+		-Dvos_headers=/system/develop/headers \
-+		-Dvos_libdir=/usr/lib/$(DEB_HOST_MULTIARCH) \
  		$(NULL)
  ifneq ($(filter %-udeb,$(built_binaries)),)
  	dh_auto_configure \
