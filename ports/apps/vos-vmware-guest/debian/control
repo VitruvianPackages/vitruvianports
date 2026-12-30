@@ -1,0 +1,17 @@
+Source: vos-vmware-guest
+Section: utils
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, pkgconf, libglib2.0-dev,
+ libsigc++-2.0-dev, libtirpc-dev, open-vm-tools
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/kratos83/vos-vmware-guest
+
+Package: vos-vmware-guest
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends}, open-vm-tools, fuse3
+Description: VMware guest integration for V\OS
+ Shares the text clipboard with a VMware host, receives the files dragged from
+ it, synchronizes the time and mounts the shared folders, on top of
+ open-vm-tools. A preflet and a Deskbar icon turn each feature on and off.

@@ -1,0 +1,21 @@
+#!/usr/bin/make -f
+
+include /usr/share/dh-vos/runnable-addon.mk
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_configure: runnable-addon-interp
+
+override_dh_auto_clean: runnable-addon-clean
+	$(MAKE) clean
+
+override_dh_auto_build:
+	$(MAKE) RUNNABLE_LDFLAGS="$(RUNNABLE_LDFLAGS)"
+
+override_dh_auto_test:
+	$(MAKE) check
+
+override_dh_auto_install:
+	$(MAKE) install RUNNABLE_LDFLAGS="$(RUNNABLE_LDFLAGS)" \
+		DESTDIR=$(CURDIR)/debian/vos-vmware-guest

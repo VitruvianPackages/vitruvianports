@@ -175,6 +175,7 @@ header: `Description` (a short subject, then the reason), `Author`,
 | trax | File-finding utility for V\OS |
 | usbdeskbar | USB device list tray item for V\OS |
 | vision | IRC client with scripting and DCC for V\OS |
+| vos-vmware-guest | VMware guest integration for V\OS |
 | wakeup | Countdown alarm clock for V\OS |
 | weather | Weather forecast application for V\OS |
 | workspacenumber | Workspace number tray indicator for V\OS |
