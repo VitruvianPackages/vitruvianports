@@ -1,3 +1,10 @@
+cartulapdf (0.1.1-1) unstable; urgency=medium
+
+  * Fit the window on screens 768 pixels high.
+  * Keep the sheet orientation chosen in the page setup.
+
+ -- The Vitruvian Project <packages@v-os.dev>  Wed, 30 Dec 2026 12:00:00 +0000
+
 cartulapdf (0.1.0-1) unstable; urgency=medium
 
   * Initial package.
