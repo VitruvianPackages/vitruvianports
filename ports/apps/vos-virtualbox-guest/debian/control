@@ -1,0 +1,16 @@
+Source: vos-virtualbox-guest
+Section: utils
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, pkgconf
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/kratos83/vos-virtualbox-guest
+
+Package: vos-virtualbox-guest
+Architecture: amd64 arm64
+Depends: ${shlibs:Depends}, ${misc:Depends}, pkexec, udev
+Description: VirtualBox guest integration for V\OS
+ Shares the text clipboard with a VirtualBox host, receives the files dragged
+ onto the machine's window and mounts the shared folders, without the Guest
+ Additions. A preflet and a Deskbar icon turn each feature on and off.

@@ -1,0 +1,25 @@
+#!/bin/sh
+set -e
+# The session needs /dev/vboxuser right away, not only after a reboot.
+if [ "$1" = configure ] && [ -d /run/udev ]; then
+	udevadm control --reload || true
+	udevadm trigger --subsystem-match=misc || true
+fi
+# Versions before 0.2 started from the boot script of each user: take that
+# line back, an input_server add-on starts the guest support now.
+line="if [ -f /system/boot/session.d/virtualbox ]; then /bin/sh /system/boot/session.d/virtualbox; fi"
+if [ "$1" = configure ]; then
+	skel=/etc/skel/config/settings/boot/UserBootscript
+	[ ! -f "$skel" ] || sed -i '\|^if \[ -f /system/boot/session.d/virtualbox \]; then|d' "$skel"
+	getent passwd | while IFS=: read -r user _ uid _ _ home _; do
+		[ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] && [ -d "$home" ] || continue
+		# As the user: the files are theirs, and root follows no link of theirs.
+		runuser -u "$user" -- sh -c '
+			file="$1/config/settings/boot/UserBootscript"
+			grep -qxF "$2" "$file" 2>/dev/null || exit 0
+			sed -i "\|^if \\[ -f /system/boot/session.d/virtualbox \\]; then|d" "$file"
+		' sh "$home" "$line" </dev/null || true
+	done
+fi
+#DEBHELPER#
+exit 0
