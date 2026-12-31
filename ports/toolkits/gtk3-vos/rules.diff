@@ -75,12 +75,12 @@
 +	-Dx11_backend=false \
 +	-Dwayland_backend=false \
 +	-Dvos_backend=true \
-+	-Dvos_headers=/system/develop/headers \
-+	-Dvos_libdir=/usr/lib/$(DEB_HOST_MULTIARCH) \
++	-Dvos_headers=$(PKG_CONFIG_SYSROOT_DIR)/system/develop/headers \
++	-Dvos_libdir=$(PKG_CONFIG_SYSROOT_DIR)/lib \
  	$(NULL)
  
  configure_flags_deb = \
-@@ -91,7 +95,10 @@
+@@ -91,7 +95,12 @@
  	$(NULL)
  
  ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
@@ -89,10 +89,12 @@
 +# so g-ir-scanner cannot run the target code: no introspection there
 +configure_flags_deb := $(filter-out -Dintrospection=true,$(configure_flags_deb))
 +configure_flags_deb += -Dintrospection=false
++# libbe needs its own libraries resolved from the target sysroot at link time
++export DEB_LDFLAGS_MAINT_APPEND = -Wl,-rpath-link=$(PKG_CONFIG_SYSROOT_DIR)/lib:$(PKG_CONFIG_SYSROOT_DIR)/usr/lib/$(DEB_HOST_MULTIARCH)
  endif
  
  ifeq (,$(filter stage1,$(DEB_BUILD_PROFILES)))
-@@ -107,9 +114,9 @@
+@@ -107,9 +116,9 @@
  endif
  
  ifeq (linux,$(DEB_HOST_ARCH_OS))
@@ -104,7 +106,7 @@
  endif
  
  ifeq ($(filter nodoc,$(DEB_BUILD_PROFILES)),)
-@@ -194,6 +201,16 @@
+@@ -194,6 +203,16 @@
  	done
  
  override_dh_auto_configure: debian/control
@@ -121,7 +123,7 @@
  	dh_auto_configure \
  		--builddirectory=debian/build/deb \
  		-- \
-@@ -218,29 +235,26 @@
+@@ -218,29 +237,26 @@
  endif
  
  override_dh_auto_test:
@@ -165,7 +167,7 @@
  
  override_dh_install:
  	dh_install -p$(UDEB_PKG) --sourcedir=debian/install/udeb
-@@ -277,7 +291,8 @@
+@@ -277,7 +293,8 @@
  	dh_installman --sourcedir=debian/install/deb
  
  override_dh_makeshlibs:

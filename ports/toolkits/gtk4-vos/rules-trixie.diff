@@ -80,7 +80,7 @@
  	${NULL}
  local_recommends =
  
-@@ -90,7 +91,9 @@
+@@ -90,7 +91,11 @@
  endif
  
  ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
@@ -88,22 +88,24 @@
 +# a cross build has the target's -dev packages only unpacked in a sysroot,
 +# so g-ir-scanner cannot run the target code: no introspection there
 +configure_flags_deb += -Dintrospection=disabled
++# libbe needs its own libraries resolved from the target sysroot at link time
++export DEB_LDFLAGS_MAINT_APPEND = -Wl,-rpath-link=$(PKG_CONFIG_SYSROOT_DIR)/lib:$(PKG_CONFIG_SYSROOT_DIR)/usr/lib/$(DEB_HOST_MULTIARCH)
  endif
  
  ifeq (,$(filter pkg.gtk4.nocolord,$(DEB_BUILD_PROFILES)))
-@@ -155,7 +158,10 @@
+@@ -155,7 +160,10 @@
  	-Dintrospection=disabled \
  	-Dvulkan=disabled \
  	-Dwayland-backend=false \
 -	-Dx11-backend=true \
 +	-Dx11-backend=false \
 +	-Dvos-backend=true \
-+	-Dvos-headers=/usr/include/vos \
-+	-Dvos-libdir=/usr/lib/$(DEB_HOST_MULTIARCH) \
++	-Dvos-headers=$(PKG_CONFIG_SYSROOT_DIR)/usr/include/vos \
++	-Dvos-libdir=$(PKG_CONFIG_SYSROOT_DIR)/lib \
  	$(NULL)
  
  %:
-@@ -190,10 +196,24 @@
+@@ -190,10 +198,24 @@
  	done
  
  override_dh_auto_configure: debian/control
@@ -122,13 +124,13 @@
  		-- \
  		$(configure_flags_deb) \
 +		-Dvos-backend=true \
-+		-Dvos-headers=/usr/include/vos \
-+		-Dvos-libdir=/usr/lib/$(DEB_HOST_MULTIARCH) \
++		-Dvos-headers=$(PKG_CONFIG_SYSROOT_DIR)/usr/include/vos \
++		-Dvos-libdir=$(PKG_CONFIG_SYSROOT_DIR)/lib \
 +		-Dcolord=disabled \
  		$(NULL)
  ifneq ($(filter %-udeb,$(built_binaries)),)
  	dh_auto_configure \
-@@ -209,13 +229,9 @@
+@@ -209,13 +231,9 @@
  	dh_auto_build --builddirectory=debian/build/udeb
  endif
  
@@ -143,7 +145,7 @@
  ifneq ($(filter arm hppa mips% sparc%,$(DEB_HOST_ARCH_CPU)),)
  $(info Slow architecture detected, increasing test timeout)
  test_timeout_multiplier = 10
-@@ -341,24 +357,26 @@
+@@ -341,24 +359,26 @@
  endif
  
  override_dh_auto_test:
@@ -182,7 +184,7 @@
  
  override_dh_installman:
  	dh_installman -p gtk-update-icon-cache debian/update-icon-caches.8 \
-@@ -400,7 +418,7 @@
+@@ -400,7 +420,7 @@
  	dh_installdocs --remaining-packages
  
  override_dh_makeshlibs:
