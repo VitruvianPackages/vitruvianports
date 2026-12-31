@@ -80,7 +80,19 @@
  	$(NULL)
  
  configure_flags_deb = \
-@@ -107,9 +111,9 @@
+@@ -91,7 +95,10 @@
+ 	$(NULL)
+ 
+ ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
+-configure_flags_deb += --cross-file=$(DEB_HOST_GNU_TYPE)-gobject-introspection.ini
++# a cross build has the target's -dev packages only unpacked in a sysroot,
++# so g-ir-scanner cannot run the target code: no introspection there
++configure_flags_deb := $(filter-out -Dintrospection=true,$(configure_flags_deb))
++configure_flags_deb += -Dintrospection=false
+ endif
+ 
+ ifeq (,$(filter stage1,$(DEB_BUILD_PROFILES)))
+@@ -107,9 +114,9 @@
  endif
  
  ifeq (linux,$(DEB_HOST_ARCH_OS))
@@ -92,7 +104,7 @@
  endif
  
  ifeq ($(filter nodoc,$(DEB_BUILD_PROFILES)),)
-@@ -194,11 +198,21 @@
+@@ -194,6 +201,16 @@
  	done
  
  override_dh_auto_configure: debian/control
@@ -109,12 +121,7 @@
  	dh_auto_configure \
  		--builddirectory=debian/build/deb \
  		-- \
- 		$(configure_flags_common) \
- 		$(configure_flags_deb) \
- 		$(NULL)
- ifneq ($(filter %-udeb,$(built_binaries)),)
- 	dh_auto_configure \
-@@ -218,29 +232,22 @@
+@@ -218,29 +235,26 @@
  endif
  
  override_dh_auto_test:
@@ -139,6 +146,10 @@
  
  override_dh_auto_install:
  	dh_auto_install --builddirectory=debian/build/deb --destdir=debian/install/deb
++ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
++	mkdir -p debian/install/deb/usr/share/gir-1.0 \
++		debian/install/deb/usr/lib/$(DEB_HOST_MULTIARCH)/girepository-1.0
++endif
  ifneq ($(filter %-udeb,$(built_binaries)),)
  	dh_auto_install --builddirectory=debian/build/udeb --destdir=debian/install/udeb
  endif
@@ -154,7 +165,7 @@
  
  override_dh_install:
  	dh_install -p$(UDEB_PKG) --sourcedir=debian/install/udeb
-@@ -277,7 +284,8 @@
+@@ -277,7 +291,8 @@
  	dh_installman --sourcedir=debian/install/deb
  
  override_dh_makeshlibs:
