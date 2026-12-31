@@ -1,6 +1,6 @@
 --- a/debian/rules
 +++ b/debian/rules
-@@ -4,6 +4,7 @@
+@@ -4,11 +4,18 @@
  	dh $@ --builddirectory=build
  
  override_dh_auto_configure:
@@ -8,3 +8,14 @@
  	dh_auto_configure -- \
  		PYTHON=python3 \
  		--enable-dbe=no \
+ 		--disable-silent-rules
+ 
++# pkgconf already prefixes xcbincludedir with the sysroot, and xcb-proto.pc
++# prefixes it again: a cross build would look under the sysroot twice.
++override_dh_auto_build:
++	dh_auto_build -- \
++		XCBPROTO_XCBINCLUDEDIR=$(PKG_CONFIG_SYSROOT_DIR)/usr/share/xcb
++
+ override_dh_auto_test:
+ 	dh_auto_test --max-parallel=1 -- VERBOSE=1
+ 
