@@ -160,7 +160,7 @@
  override_dh_makeshlibs:
 -	dh_makeshlibs -p$(SHARED_PKG) --add-udeb=$(UDEB_PKG) -X$(MODULES_BASE_PATH) -- -c4
 +	sed -i -E '/ gdk_(x11|wayland)_/d' debian/$(SHARED_PKG).symbols
-+	dh_makeshlibs -p$(SHARED_PKG) --add-udeb=$(UDEB_PKG) -X$(MODULES_BASE_PATH) -- -c4
++	dh_makeshlibs -p$(SHARED_PKG) --add-udeb=$(UDEB_PKG) -X$(MODULES_BASE_PATH) -- -c0
  	dh_makeshlibs -plibgail-3-0t64 -- -c4
  	dh_makeshlibs --remaining-packages -X$(MODULES_BASE_PATH)
  
