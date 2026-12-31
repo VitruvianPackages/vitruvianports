@@ -79,7 +79,18 @@
  	${NULL}
  local_recommends =
  
-@@ -98,11 +99,9 @@
+@@ -81,7 +82,9 @@
+ configure_flags_deb += -Dprint-cups=enabled
+ 
+ ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
+-configure_flags_deb += --cross-file=$(DEB_HOST_GNU_TYPE)-gobject-introspection.ini
++# a cross build has the target's -dev packages only unpacked in a sysroot,
++# so g-ir-scanner cannot run the target code: no introspection there
++configure_flags_deb += -Dintrospection=disabled
+ endif
+ 
+ ifeq (,$(filter pkg.gtk4.nocolord,$(DEB_BUILD_PROFILES)))
+@@ -98,11 +101,9 @@
  
  ifeq (linux,$(DEB_HOST_ARCH_OS))
  configure_flags_deb += -Dsysprof=enabled
@@ -91,7 +102,7 @@
  endif
  
  ifeq ($(filter %-doc,$(built_binaries)),)
-@@ -143,7 +142,10 @@
+@@ -143,7 +144,10 @@
  	-Dmedia-gstreamer=disabled \
  	-Dvulkan=disabled \
  	-Dwayland-backend=false \
@@ -103,7 +114,7 @@
  	$(NULL)
  
  %:
-@@ -178,10 +180,24 @@
+@@ -178,10 +182,24 @@
  	done
  
  override_dh_auto_configure: debian/control
@@ -128,7 +139,7 @@
  		$(NULL)
  ifneq ($(filter %-udeb,$(built_binaries)),)
  	dh_auto_configure \
-@@ -197,13 +213,9 @@
+@@ -197,13 +215,9 @@
  	dh_auto_build --builddirectory=debian/build/udeb
  endif
  
@@ -143,7 +154,7 @@
  ifneq ($(filter arm hppa% sparc%,$(DEB_HOST_ARCH_CPU)),)
  $(info Slow architecture detected, increasing test timeout)
  test_timeout_multiplier = 10
-@@ -330,24 +342,22 @@
+@@ -330,24 +344,26 @@
  endif
  
  override_dh_auto_test:
@@ -163,6 +174,10 @@
  
  override_dh_auto_install:
  	dh_auto_install --builddirectory=debian/build/deb --destdir=debian/install/deb
++ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
++	mkdir -p debian/install/deb/usr/share/gir-1.0 \
++		debian/install/deb/usr/lib/$(DEB_HOST_MULTIARCH)/girepository-1.0
++endif
  ifneq ($(filter %-udeb,$(built_binaries)),)
  	dh_auto_install --builddirectory=debian/build/udeb --destdir=debian/install/udeb
  endif
@@ -178,7 +193,7 @@
  
  override_dh_installman:
  	dh_installman -p gtk-update-icon-cache debian/update-icon-caches.8 \
-@@ -390,7 +400,7 @@
+@@ -390,7 +406,7 @@
  	dh_installdocs --remaining-packages
  
  override_dh_makeshlibs:

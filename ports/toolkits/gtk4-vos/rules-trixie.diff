@@ -80,7 +80,18 @@
  	${NULL}
  local_recommends =
  
-@@ -155,7 +156,10 @@
+@@ -90,7 +91,9 @@
+ endif
+ 
+ ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
+-configure_flags_deb += --cross-file=$(DEB_HOST_GNU_TYPE)-gobject-introspection.ini
++# a cross build has the target's -dev packages only unpacked in a sysroot,
++# so g-ir-scanner cannot run the target code: no introspection there
++configure_flags_deb += -Dintrospection=disabled
+ endif
+ 
+ ifeq (,$(filter pkg.gtk4.nocolord,$(DEB_BUILD_PROFILES)))
+@@ -155,7 +158,10 @@
  	-Dintrospection=disabled \
  	-Dvulkan=disabled \
  	-Dwayland-backend=false \
@@ -92,7 +103,7 @@
  	$(NULL)
  
  %:
-@@ -190,10 +194,24 @@
+@@ -190,10 +196,24 @@
  	done
  
  override_dh_auto_configure: debian/control
@@ -117,7 +128,7 @@
  		$(NULL)
  ifneq ($(filter %-udeb,$(built_binaries)),)
  	dh_auto_configure \
-@@ -209,13 +227,9 @@
+@@ -209,13 +229,9 @@
  	dh_auto_build --builddirectory=debian/build/udeb
  endif
  
@@ -132,7 +143,7 @@
  ifneq ($(filter arm hppa mips% sparc%,$(DEB_HOST_ARCH_CPU)),)
  $(info Slow architecture detected, increasing test timeout)
  test_timeout_multiplier = 10
-@@ -341,24 +355,22 @@
+@@ -341,24 +357,26 @@
  endif
  
  override_dh_auto_test:
@@ -152,6 +163,10 @@
  
  override_dh_auto_install:
  	dh_auto_install --builddirectory=debian/build/deb --destdir=debian/install/deb
++ifneq ($(DEB_BUILD_ARCH),$(DEB_HOST_ARCH))
++	mkdir -p debian/install/deb/usr/share/gir-1.0 \
++		debian/install/deb/usr/lib/$(DEB_HOST_MULTIARCH)/girepository-1.0
++endif
  ifneq ($(filter %-udeb,$(built_binaries)),)
  	dh_auto_install --builddirectory=debian/build/udeb --destdir=debian/install/udeb
  endif
@@ -167,7 +182,7 @@
  
  override_dh_installman:
  	dh_installman -p gtk-update-icon-cache debian/update-icon-caches.8 \
-@@ -400,7 +412,7 @@
+@@ -400,7 +418,7 @@
  	dh_installdocs --remaining-packages
  
  override_dh_makeshlibs:
