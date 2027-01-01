@@ -1,0 +1,7 @@
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+#
+# Reviewed port-lint findings that are correct as shipped.
+# <package> <path in the package> <check>   # reason (required)
+wonderbrush-v3 /system/apps/WonderBrush legacy-paths   # objdump command strings in debug code, never run
+junovm /usr/bin/juno legacy-paths   # maps the legacy /boot tree inside containers on purpose
+filer /system/apps/Filer legacy-paths   # rewrites /boot/home in rules saved by older versions

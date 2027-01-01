@@ -1,0 +1,136 @@
+#!/usr/bin/python3 -I
+# Copyright 2026, Dario Casalinuovo. All rights reserved.
+#
+# Check built .debs for the bug classes ports have shipped before.
+# Usage: tools/port-lint <file.deb>...   exit 1 if any FAIL.
+# Needs dpkg-deb, readelf and nm (binutils).
+
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+# entry point -> (what it is, directory it must live under)
+ADDON_ENTRIES = {
+	"instantiate_screen_saver": ("screen saver", "add-ons/Screen Savers/"),
+	"make_nth_translator": ("translator", "add-ons/Translators/"),
+	"instantiate_input_filter": ("input filter", "add-ons/input_server/"),
+	"instantiate_input_method": ("input method", "add-ons/input_server/"),
+	"instantiate_input_device": ("input device", "add-ons/input_server/"),
+	"process_refs": ("Tracker add-on", "add-ons/Tracker/"),
+	"instantiate_deskbar_item": ("Deskbar replicant", None),
+}
+LEGACY_PATH = re.compile(rb"/boot/(home|common|system|apps|preferences|beos|"
+	rb"optional|develop|var)\b")
+PREF_NAME = re.compile(r"(?i)(pref|settings|config)")
+
+failures = 0
+allowed = set()
+
+
+def load_allow():
+	path = os.path.join(os.path.dirname(os.path.realpath(__file__)),
+		"port-lint.allow")
+	try:
+		with open(path) as f:
+			for line in f:
+				line = line.split("#", 1)[0].split()
+				if len(line) == 3:
+					allowed.add(tuple(line))
+	except OSError:
+		pass
+
+
+def run(*args):
+	return subprocess.run(args, capture_output=True, text=True).stdout
+
+
+def report(level, deb, path, msg, check):
+	global failures
+	package = os.path.basename(deb).split("_", 1)[0]
+	if (package, path, check) in allowed:
+		return
+	if level == "FAIL":
+		failures += 1
+	print(f"{level} {os.path.basename(deb)}: {path}: {msg} [{check}]")
+
+
+def is_elf(path):
+	try:
+		with open(path, "rb") as f:
+			return f.read(4) == b"\x7fELF"
+	except OSError:
+		return False
+
+
+def check_elf(deb, root, path, links):
+	rel = "/" + os.path.relpath(path, root)
+	dyn = run("readelf", "-d", path)
+	pie = "PIE" in "".join(l for l in dyn.splitlines() if "FLAGS_1" in l)
+	defined = set(run("nm", "-D", "--defined-only", path).split())
+	undefined = run("nm", "-D", "--undefined-only", path).split()
+
+	# add-ons and replicants are dlopen()ed: glibc refuses PIE executables.
+	# Only app and add-on binaries: libraries and servers host these.
+	loadable = rel.startswith(("/system/apps/", "/system/add-ons/",
+		"/system/preferences/"))
+	for sym, (kind, where) in ADDON_ENTRIES.items():
+		if not loadable or sym not in defined:
+			continue
+		if pie:
+			report("FAIL", deb, rel, f"{kind} linked as PIE, dlopen() refuses "
+				"it: use VOS_RUNNABLE_ADDON (runnable-addon.mk) or a shared "
+				"object", "pie-addon")
+		placed = [l for l in links.get(rel, ()) if where and where in l]
+		if where and where not in rel and not placed:
+			report("FAIL", deb, rel, f"{kind} installed outside {where}: set "
+				"VOS_ADDON_SUBDIR or a symlink there", "addon-dir")
+
+	archivable = any(s.endswith("11InstantiateEP8BMessage") for s in defined)
+	dragger = any("BDragger" in s for s in undefined)
+	if loadable and dragger and archivable and pie:
+		report("FAIL", deb, rel, "replicant (BDragger) in a PIE executable: "
+			"zombie on the Desktop, use VOS_RUNNABLE_ADDON", "pie-replicant")
+
+	with open(path, "rb") as f:
+		hits = sorted(set(m.group(0).decode() for m in
+			LEGACY_PATH.finditer(f.read())))
+	if hits:
+		report("FAIL", deb, rel, "legacy paths " + " ".join(hits) +
+			": use find_directory()", "legacy-paths")
+
+	if rel.startswith("/system/apps/") and PREF_NAME.search(
+			os.path.basename(rel)):
+		report("WARN", deb, rel, "looks like a preference app: install to "
+			"/system/preferences, not the Applications menu", "pref-in-apps")
+
+
+def check_deb(deb):
+	with tempfile.TemporaryDirectory() as root:
+		subprocess.run(["dpkg-deb", "-x", deb, root], check=True)
+		# symlink target -> symlinks, so an add-on linked into place counts
+		links = {}
+		elves = []
+		for dirpath, _, files in os.walk(root):
+			for name in files:
+				path = os.path.join(dirpath, name)
+				rel = "/" + os.path.relpath(path, root)
+				if os.path.islink(path):
+					t = os.readlink(path)
+					t = t if t.startswith("/") else os.path.normpath(
+						os.path.join(os.path.dirname(rel), t))
+					links.setdefault(t, []).append(rel)
+				elif is_elf(path):
+					elves.append(path)
+		for path in elves:
+			check_elf(deb, root, path, links)
+
+
+if len(sys.argv) < 2:
+	sys.exit("usage: port-lint <file.deb>...")
+load_allow()
+for deb in sys.argv[1:]:
+	if "-dbgsym_" not in deb:
+		check_deb(deb)
+sys.exit(1 if failures else 0)
