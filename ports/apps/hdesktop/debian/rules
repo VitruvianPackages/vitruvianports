@@ -1,0 +1,21 @@
+#!/usr/bin/make -f
+export PATH := /usr/lib/vos/buildtools:$(PATH)
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_build:
+	$(MAKE) -f Makefile.vitruvian PRIVATE_ROOT=/system/develop
+
+override_dh_auto_install:
+	install -D -m 755 out-vitruvian/hdesktop debian/hdesktop-vitruvian/system/apps/hdesktop
+	install -D -m 755 out-vitruvian/hDesktopTrayHelper debian/hdesktop-vitruvian/system/data/hdesktop/hDesktopTrayHelper
+	install -D -m 755 out-vitruvian/hDesktopUpdateHelper debian/hdesktop-vitruvian/system/data/hdesktop/hDesktopUpdateHelper
+	install -d debian/hdesktop-vitruvian/system/data/deskbar/menu/Applications
+	ln -s /system/apps/hdesktop "debian/hdesktop-vitruvian/system/data/deskbar/menu/Applications/hDesktop"
+
+# the menu entry is named above; dh_vosmenu would add a second one
+override_dh_vosmenu:
+
+override_dh_auto_clean:
+	rm -rf out-vitruvian

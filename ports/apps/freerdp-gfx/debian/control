@@ -1,0 +1,16 @@
+Source: freerdp-gfx
+Section: net
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, pkgconf, freerdp3-dev, libwinpr3-dev, libavcodec-dev, libavutil-dev, libgl-dev, libopengl-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/ablyssx74/freerdp_gfx
+
+Package: freerdp-gfx
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: FreeRDP client in a native V\OS window
+ A remote desktop (RDP) client built on FreeRDP 3, with H.264 graphics,
+ decoded by an NVIDIA card when there is one, and a plain text clipboard.
+ Run it in Terminal as freerdp_gfx.

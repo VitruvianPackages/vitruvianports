@@ -1,0 +1,14 @@
+#!/usr/bin/make -f
+export PATH := /usr/lib/vos/buildtools:$(PATH)
+
+%:
+	dh $@ --with vos
+
+override_dh_auto_build:
+	$(MAKE) -f Makefile.vitruvian
+
+override_dh_auto_install:
+	install -D -m 755 out-vitruvian/OpenKonsole "debian/konsole-tracker-addon/system/add-ons/Tracker/Open konsole"
+
+override_dh_auto_clean:
+	rm -rf out-vitruvian

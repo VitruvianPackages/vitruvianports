@@ -1,0 +1,25 @@
+Source: hrecord
+Section: video
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, pkgconf, libavformat-dev, libavcodec-dev, libavutil-dev, libswscale-dev, libswresample-dev, libpipewire-0.3-dev, libx264-dev
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/ablyssx74/hrecord
+
+Package: hrecord
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, pipewire-bin
+Recommends: hrecord-stream
+Description: screen and sound recorder with a mixer, for V\OS
+ hrecord records the screen (MJPEG) and the sound of the desktop into a
+ Matroska file, or the sound alone. The hRecord Mixer window has level
+ meters, volume, balance, an equalizer, a limiter, a live preview and
+ streaming to RTMP and RTSP servers.
+
+Package: hrecord-stream
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, hrecord (= ${binary:Version})
+Description: H.264 encoder for streaming with hrecord
+ The H.264 add-on that hrecord loads to stream on a computer without an
+ NVIDIA card. It is GPL because it is built on x264.

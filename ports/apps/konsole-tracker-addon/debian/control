@@ -1,0 +1,15 @@
+Source: konsole-tracker-addon
+Section: utils
+Priority: optional
+Maintainer: The Vitruvian Project <packages@v-os.dev>
+Build-Depends: debhelper-compat (= 13), dh-vos, pkgconf
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/ablyssx74/Haiku-OS-Konsole-Tracker-Add-on
+
+Package: konsole-tracker-addon
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, konsole
+Description: Tracker add-on that opens Konsole in a folder
+ Adds Open konsole to the Add-ons menu of Tracker's folders and files: it
+ opens Konsole with that folder as its working directory.

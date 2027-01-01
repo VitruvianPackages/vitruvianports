@@ -139,19 +139,26 @@ header: `Description` (a short subject, then the reason), `Author`,
 | clipup | Clipboard manager for V\OS |
 | colors | Color picker |
 | copynametoclipboard | Copy-name-to-clipboard Tracker add-on |
+| cricket | Multi-server IRC client Cricket for V\OS |
 | deskbareyes | Watching-eyes deskbar widget |
 | desknotes | Sticky notes on the desktop |
 | dockbert | Dock panel for application icons and folders |
 | ffmpeggui | GUI frontend for ffmpeg |
 | filer | Rule-based file organiser |
 | fontboy | Font browsing and preview application |
+| framemeter | Frame rate and load of the running game |
+| freerdp-gfx | FreeRDP client in a native V\OS window |
 | ftppositive | FTP client |
 | haiku2048 | 2048 puzzle game |
 | haikusupermusicthingy | Internet radio player for SomaFM's stations, with projectM visuals |
 | hare | Audio ripper and encoder frontend |
+| hdesktop | Dock hDesktop for V\OS |
 | hexvexed | Hexagonal tile puzzle game |
+| hrecord | Screen and sound recorder with a mixer and streaming |
+| htv | Audio and video player hTV for V\OS |
 | hustler | Musical deskbar companion |
 | keycursor | Keyboard-as-mouse input add-on and settings preflet |
+| konsole-tracker-addon | Tracker add-on that opens Konsole in a folder |
 | maps | Map viewer with place search for V\OS |
 | melt | CD burning frontend for V\OS |
 | midisynth | MIDI synthesiser keyboard for V\OS |

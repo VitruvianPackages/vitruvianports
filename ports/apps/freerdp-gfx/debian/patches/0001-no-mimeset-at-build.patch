@@ -1,0 +1,17 @@
+Description: do not run mimeset while building
+ The build root has no registrar; dh-vos sets the attributes on install.
+Author: ablyssx74
+Forwarded: not-needed
+Origin: vendor
+Last-Update: 2026-12-27
+---
+--- a/Makefile.vitruvian
++++ b/Makefile.vitruvian
+@@ -24,7 +24,6 @@
+ 		$(shell pkg-config --libs vos) $(RDP_LIBS) $(GPU_LIBS)
+ 	rc -o build/freerdp_gfx.rsrc client/Haiku/haiku_resources.rdef
+ 	xres -o $@ build/freerdp_gfx.rsrc
+-	mimeset -f $@
+ 
+ deb: build/freerdp_gfx
+ 	rm -rf build/deb
