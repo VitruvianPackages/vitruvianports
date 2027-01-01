@@ -10,6 +10,7 @@ Homepage: https://github.com/HaikuArchives/TeXEdit
 Package: texedit
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: texlive-latex-base
 Description: LaTeX syntax-colouring text editor
  TexEdit is a small native text editor with syntax colouring for LaTeX
  documents: comments, control sequences and math delimiters are coloured

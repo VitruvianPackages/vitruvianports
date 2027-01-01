@@ -9,7 +9,9 @@ Homepage: https://github.com/HaikuArchives/BeTeX
 
 Package: betex
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}
+Depends: ${shlibs:Depends}, ${misc:Depends}, texlive-latex-base
+Recommends: ghostscript
+Suggests: latex2html
 Description: TeX/LaTeX editor with project view and preview
  BeTeX is a TeX and LaTeX editor for Haiku-style desktops. It opens,
  edits, compiles and previews LaTeX documents from a single window,
