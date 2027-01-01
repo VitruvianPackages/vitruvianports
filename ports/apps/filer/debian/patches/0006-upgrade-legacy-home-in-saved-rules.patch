@@ -1,0 +1,58 @@
+Description: move rules saved with the legacy home path to the user directory
+ Rules created by older versions keep /boot/home in their folders. Rewrite
+ them to the user directory when the rules load, and save them once.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/RuleRunner.cpp b/RuleRunner.cpp
+index e46eb60..601b3c8 100644
+--- a/RuleRunner.cpp
++++ b/RuleRunner.cpp
+@@ -1075,6 +1075,23 @@ GetDataTypeForMode(int8 modetype)
+ }
+ 
+ 
++// Rules saved by older versions point at the legacy home; move their values
++// to the user directory.
++static bool
++UpgradeLegacyHome(BMessage* item)
++{
++	BString value;
++	BPath home;
++	if (item == NULL || item->FindString("value", &value) != B_OK
++		|| value.FindFirst("/boot/home") < 0
++		|| find_directory(B_USER_DIRECTORY, &home) != B_OK)
++		return false;
++
++	value.ReplaceAll("/boot/home", home.Path());
++	return item->ReplaceString("value", value) == B_OK;
++}
++
++
+ status_t
+ LoadRules(BObjectList<FilerRule>* ruleList)
+ {
+@@ -1103,12 +1120,21 @@ LoadRules(BObjectList<FilerRule>* ruleList)
+ 		return ret;
+ 	}
+ 
++	bool upgraded = false;
+ 	BMessage ruleMsg;
+ 	for (int i = 0; rulesMsg.FindMessage("rule", i, &ruleMsg) == B_OK; i++) {
+ 		FilerRule* rule = FilerRule::Instantiate(&ruleMsg);
+-		if (rule != NULL)
+-			ruleList->AddItem(rule);
++		if (rule == NULL)
++			continue;
++
++		for (int32 j = 0; j < rule->CountTests(); j++)
++			upgraded |= UpgradeLegacyHome(rule->TestAt(j));
++		for (int32 j = 0; j < rule->CountActions(); j++)
++			upgraded |= UpgradeLegacyHome(rule->ActionAt(j));
++		ruleList->AddItem(rule);
+ 	}
++	if (upgraded)
++		SaveRules(ruleList);
+ 	return ret;
+ }
+ 
