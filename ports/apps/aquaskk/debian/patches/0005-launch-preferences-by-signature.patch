@@ -1,0 +1,36 @@
+Description: Launch the preference app by its signature, so it is found in
+ the system preferences directory.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/platform/haiku/src/method/HaikuLooper.cpp b/platform/haiku/src/method/HaikuLooper.cpp
+index 38b88a2..f8fbcd6 100644
+--- a/platform/haiku/src/method/HaikuLooper.cpp
++++ b/platform/haiku/src/method/HaikuLooper.cpp
+@@ -967,25 +967,7 @@ void HaikuLooper::_PrepareConfigDirectory()
+ 
+ void HaikuLooper::_ShowPreference()
+ {
+-    std::string path = _FindFile(PREFERENCE_BIN, SYSTEM_ONLY, true);
+-
+-    BEntry entry;
+-    entry.SetTo(path.c_str());
+-    entry_ref ref;
+-    if (entry.GetRef(&ref) == B_OK) {
+-        be_roster->Launch(&ref);
+-    }
+-/*
+-    const char* argv[] = {
+-        path.c_str(),
+-        NULL,
+-    };
+-
+-    thread_id tid = load_image(1, argv, (const char**)environ);
+-    if (tid != B_ERROR) {
+-        resume_thread(tid);
+-    }
+-*/
++    be_roster->Launch("application/x-vnd.AquaSKK-Preference");
+ }
+ 
+ 

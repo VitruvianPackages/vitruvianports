@@ -26,7 +26,10 @@ override_dh_auto_install:
 	install -D -m0755 $(OUT)/libaquaskk.so \
 		debian/aquaskk/system/add-ons/input_server/methods/libaquaskk.so
 	install -D -m0755 $(OUT)/aquaskk_preference \
-		debian/aquaskk/system/apps/aquaskk_preference
+		debian/aquaskk/system/preferences/AquaSKK
+	install -d debian/aquaskk/system/data/deskbar/menu/Preferences
+	ln -s /system/preferences/AquaSKK \
+		debian/aquaskk/system/data/deskbar/menu/Preferences/AquaSKK
 	install -d debian/aquaskk/system/data/aquaskk/icons \
 		debian/aquaskk/system/data/locale/catalogs/x-vnd.AquaSKK-InputMethod \
 		debian/aquaskk/system/data/locale/catalogs/x-vnd.AquaSKK-Preference
