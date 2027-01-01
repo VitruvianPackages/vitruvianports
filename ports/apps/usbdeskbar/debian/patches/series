@@ -2,3 +2,4 @@
 0002-add-udev-usb-enumeration.patch
 0003-export-replicant-factory-symbols.patch
 0004-paths-from-find-directory.patch
+0005-forget-devices-on-detach.patch

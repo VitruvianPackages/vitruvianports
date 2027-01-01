@@ -1,0 +1,38 @@
+Description: forget the USB devices when the view is detached
+ The roster frees its devices when the view is detached, but the device list
+ kept the pointers and the menu pointer stayed set; attaching the view again
+ built the menu from freed devices and crashed the Deskbar.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/USBDeskbarView.cpp b/USBDeskbarView.cpp
+index 014afcf..76d4caa 100644
+--- a/USBDeskbarView.cpp
++++ b/USBDeskbarView.cpp
+@@ -244,14 +244,26 @@ void USBDeskbarView::DetachedFromWindow()
+ 	// stopper le roster
+ 	_usbRoster->Stop();
+ 
++	// The roster owns the devices: forget them with it, so a later attach
++	// does not build the menu from freed objects.
++	_deviceList.MakeEmpty();
++	_indexSee = -1;
++
+ 	// liberer la memoire
+ 	delete _usbRoster;
++	_usbRoster = NULL;
+ 	delete _icon;
++	_icon = NULL;
+ 	delete _mountIcon;
++	_mountIcon = NULL;
+ 	delete _unmountIcon;
++	_unmountIcon = NULL;
+ 	delete _iconLarge;
++	_iconLarge = NULL;
+ 	delete _menu;
++	_menu = NULL;
+ 	delete _prefs;
++	_prefs = NULL;
+ 
+ 	// detacher
+ 	BView::DetachedFromWindow();
