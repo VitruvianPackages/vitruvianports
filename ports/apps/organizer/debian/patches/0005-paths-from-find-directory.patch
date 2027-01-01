@@ -1,0 +1,118 @@
+Description: take the home directory and the browser from the system
+ The home folder was the legacy /boot/home path and the update check ran
+ the legacy NetPositive binary by path. Ask find_directory for the user
+ directory and open the URL through the preferred text/html handler.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/App/editWindow.cpp b/App/editWindow.cpp
+--- a/App/editWindow.cpp
++++ b/App/editWindow.cpp
+@@ -1,5 +1,7 @@
+ //-----------------------  Local includes  ----------------------
+ #include "editWindow.h"
++#include <FindDirectory.h>
++#include <Path.h>
+ 
+ //----------------------- Global includes  ----------------------
+ 
+@@ -348,7 +350,7 @@ BString FilePath;
+ void EditWindow::SaveScript()
+ {
+ BString FilePath;
+-BEntry Entry("/boot/home");
++BPath HomePath_; find_directory(B_USER_DIRECTORY, &HomePath_); BEntry Entry(HomePath_.Path());
+ 	if (!strcmp(_EditScriptView->mTitleControl->Text(), ""))
+ 	{
+ 	BAlert * mAlert = new BAlert("mAlert", STR_MISSING_TITLE[INT_LANGUAGE], STR_OK[INT_LANGUAGE]);
+diff --git a/App/exportWindow.cpp b/App/exportWindow.cpp
+--- a/App/exportWindow.cpp
++++ b/App/exportWindow.cpp
+@@ -1,5 +1,7 @@
+ //-----------------------  Local includes  ----------------------
+ #include "exportWindow.h"
++#include <FindDirectory.h>
++#include <Path.h>
+ 
+ //----------------------- Global includes  ----------------------
+ 
+@@ -13,7 +15,12 @@ _ExportView = new ExportView(BRect(0, 0, 450, 400),"_AboutView", B_FOLLOW_TOP |
+ //MoveTo(300, 300);
+ 
+ AddChild(_ExportView);
+-fSaveTo.SetTo("/boot/home/");
++{
++BPath HomePath_;
++find_directory(B_USER_DIRECTORY, &HomePath_);
++fSaveTo.SetTo(HomePath_.Path());
++fSaveTo << "/";
++}
+ }
+ 
+ //---------------------------------------------------------------
+@@ -111,7 +118,7 @@ BString fFilePath;
+ BString fFolderPath;
+ BString fFileName;
+ BPath Path;
+-BEntry Entry("/boot/home");
++BPath HomePath_; find_directory(B_USER_DIRECTORY, &HomePath_); BEntry Entry(HomePath_.Path());
+ MSave Load("Load");
+ 
+ find_directory(B_SYSTEM_SETTINGS_DIRECTORY, &Path);
+diff --git a/App/mWindow.cpp b/App/mWindow.cpp
+--- a/App/mWindow.cpp
++++ b/App/mWindow.cpp
+@@ -2,6 +2,8 @@
+ 
+ // System Includes -------------------------------------------------------------
+ #include "mWindow.h"
++#include <FindDirectory.h>
++#include <Path.h>
+ 
+ // Project Includes ------------------------------------------------------------
+ 
+@@ -356,7 +358,7 @@ BString tempString2;
+ BString tempString3;
+ BString tempString4;
+ BString FilePath;
+-BEntry Entry("/boot/home");
++BPath HomePath_; find_directory(B_USER_DIRECTORY, &HomePath_); BEntry Entry(HomePath_.Path());
+ 
+ find_directory(B_SYSTEM_SETTINGS_DIRECTORY, &fPath);
+ tempString.SetTo(fPath.Path());
+diff --git a/App/main.cpp b/App/main.cpp
+--- a/App/main.cpp
++++ b/App/main.cpp
+@@ -1,5 +1,8 @@
+ //-----------------------  Local includes  ----------------------
+ #include "main.h"
++#include <FindDirectory.h>
++#include <Path.h>
++#include <Roster.h>
+ 
+ //----------------------- Global includes  ----------------------
+ 
+@@ -533,10 +536,10 @@ savefile.FindBool(path, SAVE_FILE_NAME, "CheckForUpdates", &CheckForUpdates, tru
+ 			//yes
+ 			case 2:
+ 			{
+-			BString tmp;
+-			tmp.SetTo("/boot/beos/apps/NetPositive ");
+-			tmp.Append(mURLToNewFile);
+-			system(tmp.String());
++			BString tmp(mURLToNewFile);
++			tmp.RemoveSet("\r\n");
++			char* args[1] = { (char*)tmp.String() };
++			be_roster->Launch("text/html", 1, args);
+ 			break;
+ 			}
+ 			case 0:
+@@ -575,7 +578,7 @@ int NowHour;
+ time_t tmptodaytime;
+ struct tm *TodayTime;
+ BString Output;
+-BEntry Entry("/boot/home");
++BPath HomePath_; find_directory(B_USER_DIRECTORY, &HomePath_); BEntry Entry(HomePath_.Path());
+ 	while(RunNotification)
+ 	{
+ 	_mWindow->Lock();

@@ -2,3 +2,4 @@
 0002-opengl-kit-and-mesa-gl-headers.patch
 0003-drop-repeated-default-arguments.patch
 0004-cooperative-thread-shutdown.patch
+0005-paths-from-find-directory.patch

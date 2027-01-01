@@ -1,0 +1,82 @@
+Description: name the help pages relative to the documentation directory
+ The help URLs were written against the legacy /boot/beos/documentation
+ folder. Carry only the page name in the sources and the locale tables, and
+ build the URL from find_directory(B_SYSTEM_DOCUMENTATION_DIRECTORY).
+ Upstream ships no HTML documentation, so there is nothing to install.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+---
+diff --git a/src/GeneralInputModule.cpp b/src/GeneralInputModule.cpp
+--- a/src/GeneralInputModule.cpp
++++ b/src/GeneralInputModule.cpp
+@@ -1932,7 +1932,7 @@ SGeneralInputModule::MessageReceivedFromMenu(BMessage *message)
+ 			{
+ 				if(be_roster->IsRunning("application/x-vnd.Be-TRAK"))
+ 				{
+-					BString url = BeCJKDocumentationURL(help ? help : _("file:///boot/beos/documentation/BeCJK/General/index.html"));
++					BString url = BeCJKDocumentationURL(help ? help : _("BeCJK/General/index.html"));
+ 					const char *string = url.String();
+ 					be_roster->Launch("text/html", 1, (char**)&string);
+ 				}
+diff --git a/src/config.h b/src/config.h
+--- a/src/config.h
++++ b/src/config.h
+@@ -33,25 +33,28 @@
+ #define APP_INTRODUCTION		N_("CJK Unicode Characters Input Method Add-on\n(CJK - Chinese/Japanese/Korean)")
+ #define APP_HOMEPAGE			"http://savageranthony.myetang.com/BeCJK"
+ #define APP_AUTHOR_MAIL			"mailto:anthonylee@eLong.com"
+-#define APP_HELP_FILE			N_("file:///boot/beos/documentation/BeCJK/index.html")
++#define APP_HELP_FILE			N_("BeCJK/index.html")
+ 
+ #include <FindDirectory.h>
+ #include <Path.h>
+ #include <String.h>
+ #include <string.h>
+ 
+-// Help URLs are written against the legacy documentation folder; point
+-// them at the system documentation directory.
++// Help pages are named relative to the system documentation directory
++// ("BeCJK/index.html"); a dictionary may carry a full URL, in which case
++// only the part after "/documentation/" is kept.
+ static inline BString
+-BeCJKDocumentationURL(const char* url)
++BeCJKDocumentationURL(const char* page)
+ {
+-	static const char kLegacy[] = "file:///boot/beos/documentation";
+-	BString result(url);
++	BString result(page);
++	const char* tail = strstr(page, "/documentation/");
++	if (tail != NULL)
++		page = tail + strlen("/documentation/");
+ 	BPath path;
+-	if (strncmp(url, kLegacy, strlen(kLegacy)) == 0
++	if (strncmp(page, "file://", 7) != 0
+ 		&& find_directory(B_SYSTEM_DOCUMENTATION_DIRECTORY, &path) == B_OK) {
+-		result.Truncate(0);
+-		result << "file://" << path.Path() << (url + strlen(kLegacy));
++		result.SetTo("file://");
++		result << path.Path() << "/" << page;
+ 	}
+ 	return result;
+ }
+diff --git a/src/locale/Simplified Chinese.cpp b/src/locale/Simplified Chinese.cpp
+--- a/src/locale/Simplified Chinese.cpp	
++++ b/src/locale/Simplified Chinese.cpp	
+@@ -29,7 +29,7 @@ static s_translation cb_lang_chinese_sc[] = {
+ 	{"License:", "授权许可:"},
+ 	{"AddOn", "附加程序"},
+ 	{"Library", "程式库"},
+-	{"file:///boot/beos/documentation/BeCJK/General/index.html", "file:///boot/beos/documentation/BeCJK/General/index_sc.html"},
++	{"BeCJK/General/index.html", "BeCJK/General/index_sc.html"},
+ 	{"Name:", "名称:"},
+ 	{"Unknown", "未知"},
+ 	{"Version:", "版本:"},
+@@ -65,7 +65,7 @@ static s_translation cb_lang_chinese_sc[] = {
+ 	{"English Punctuation", "英文符号"},
+ 	{"Loading Modules: ", "正在载入模块: "},
+ 	{"CJK Unicode Characters Input Method Add-on\n(CJK - Chinese/Japanese/Korean)", "中日韩 文 Unicode 字符输入附件"},
+-	{"file:///boot/beos/documentation/BeCJK/index.html", "file:///boot/beos/documentation/BeCJK/index_sc.html"},
++	{"BeCJK/index.html", "BeCJK/index_sc.html"},
+ };
+ 
+ static int32 cb_lang_chinese_sc_amount = sizeof(cb_lang_chinese_sc) / sizeof(cb_lang_chinese_sc[0]);
