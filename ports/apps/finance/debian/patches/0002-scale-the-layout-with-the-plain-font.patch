@@ -1,0 +1,724 @@
+Description: scale the layout with the plain font size
+ Windows and dialogs placed their controls at fixed pixel sizes drawn for
+ a 10 point font, so labels, buttons and fields were cut off with the
+ larger default font. Scale the control and window rectangles, dividers
+ and row spacing by the plain font size over 10, and grow the main window
+ buttons and the split window button to their preferred size.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/Finance
+Last-Update: 2027-01-01
+
+diff --git a/code/AccChooseWindow.cpp b/code/AccChooseWindow.cpp
+index f125332..840f521 100644
+--- a/code/AccChooseWindow.cpp
++++ b/code/AccChooseWindow.cpp
+@@ -2,30 +2,31 @@
+ #include <ListView.h>
+ #include <ScrollView.h>
+ #include <StringView.h>
++#include "UIScale.h"
+ #include "AccChooseWindow.h"
+ #include "AccListItem.h"
+ #include "SyncUtil.h"
+ 
+ AccChooseWindow::AccChooseWindow(list<Acc*>* accL, string title, 
+ 	string text1, string text2, Acc* acc, Prefs* prefs) : 
+-	BWindow(BRect(200, 200, 415, 400), title.c_str(),
++	BWindow(BRect(UI(200), UI(200), UI(415), UI(400)), title.c_str(),
+ 	B_FLOATING_WINDOW_LOOK, B_MODAL_APP_WINDOW_FEEL, 
+ 	B_ASYNCHRONOUS_CONTROLS | B_NOT_RESIZABLE | B_NOT_CLOSABLE)
+ {
+-	BRect rect(200, 200, 415, 400);
++	BRect rect(UI(200), UI(200), UI(415), UI(400));
+ 	rect.OffsetTo(0, 0);
+ 	BView* backview = new BView(rect, "AccChooseBackView", 0, B_WILL_DRAW);
+ 	backview->SetViewColor(222, 222, 222);
+ 	AddChild(backview);
+ 	
+-	BStringView* sv = new BStringView(BRect(15, 5, 185, 20),
++	BStringView* sv = new BStringView(BRect(UI(15), UI(5), UI(185), UI(20)),
+ 		"AccChooseSV", text1.c_str());
+ 	backview->AddChild(sv);
+-	sv = new BStringView(BRect(15, 20, 185, 33),
++	sv = new BStringView(BRect(UI(15), UI(20), UI(185), UI(33)),
+ 		"AccChooseSV", text2.c_str());
+ 	backview->AddChild(sv);
+ 
+-	lv = new BListView(BRect(15, 40, 185, 153), "AccChooseLV");
++	lv = new BListView(BRect(UI(15), UI(40), UI(185), UI(153)), "AccChooseLV");
+ 	backview->AddChild(new BScrollView("scrollregister", lv,
+ 		B_FOLLOW_LEFT | B_FOLLOW_TOP, 0, false, true));
+ 
+@@ -39,11 +40,11 @@ AccChooseWindow::AccChooseWindow(list<Acc*>* accL, string title,
+ 			ali->SetEnabled(false);
+ 	}
+ 	
+-	BButton* button = new BButton(BRect(15, 165, 95, 185), "okB",
++	BButton* button = new BButton(BRect(UI(15), UI(165), UI(95), UI(185)), "okB",
+ 		"OK", new BMessage(AccChooseOKMSG));
+ 	backview->AddChild(button);
+ 	button->MakeDefault(true);
+-	button = new BButton(BRect(105, 165, 200, 185), "skipB",
++	button = new BButton(BRect(UI(105), UI(165), UI(200), UI(185)), "skipB",
+ 		"Skip Transaction", new BMessage(AccChooseSkipTraMSG));
+ 	backview->AddChild(button);
+ 	
+diff --git a/code/AccSettingsWindow.cpp b/code/AccSettingsWindow.cpp
+index dddf218..69c31c7 100644
+--- a/code/AccSettingsWindow.cpp
++++ b/code/AccSettingsWindow.cpp
+@@ -3,10 +3,11 @@
+ #include <Button.h>
+ #include <String.h>
+ #include <TextControl.h>
++#include "UIScale.h"
+ #include "AccSettingsWindow.h"
+ 
+ AccSettingsWindow::AccSettingsWindow(Acc* acc, BHandler* returnHandler,
+-	Prefs* prefs) :	BWindow(BRect(200, 200, 415, 300), (acc->name + " Settings").c_str(),
++	Prefs* prefs) :	BWindow(BRect(UI(200), UI(200), UI(415), UI(300)), (acc->name + " Settings").c_str(),
+ 	B_FLOATING_WINDOW_LOOK, B_MODAL_APP_WINDOW_FEEL, 
+ 	B_ASYNCHRONOUS_CONTROLS | B_NOT_RESIZABLE)
+ {
+@@ -14,22 +15,22 @@ AccSettingsWindow::AccSettingsWindow(Acc* acc, BHandler* returnHandler,
+ 	this->acc = acc;
+ 	this->prefs = prefs;
+ 
+-	BRect rect(200, 200, 415, 400);
++	BRect rect(UI(200), UI(200), UI(415), UI(400));
+ 	rect.OffsetTo(0, 0);
+ 	BView* backview = new BView(rect, "AccChooseBackView", 0, B_WILL_DRAW);
+ 	backview->SetViewColor(222, 222, 222);
+ 	AddChild(backview);
+ 
+-	openBalTC = new BTextControl(BRect(15, 15, 200, 15), "openBalTC",
++	openBalTC = new BTextControl(BRect(UI(15), UI(15), UI(200), UI(15)), "openBalTC",
+ 		"Opening Balance", prefs->currencyToString(acc->openBal).c_str(), 0);
+ 	openBalTC->SetAlignment(B_ALIGN_LEFT, B_ALIGN_RIGHT);
+ 	backview->AddChild(openBalTC);
+ 
+-	BButton* button = new BButton(BRect(15, 65, 100, 85), "okB",
++	BButton* button = new BButton(BRect(UI(15), UI(65), UI(100), UI(85)), "okB",
+ 		"OK", new BMessage(AccSetOKButtonMSG));
+ 	backview->AddChild(button);
+ 	button->MakeDefault(true);
+-	button = new BButton(BRect(115, 65, 200, 85), "cancelB",
++	button = new BButton(BRect(UI(115), UI(65), UI(200), UI(85)), "cancelB",
+ 		"Cancel", new BMessage(AccSetCancelButtonMSG));
+ 	backview->AddChild(button);
+ }
+diff --git a/code/CatManagerWindow.cpp b/code/CatManagerWindow.cpp
+index 2400eb9..1d1eab8 100644
+--- a/code/CatManagerWindow.cpp
++++ b/code/CatManagerWindow.cpp
+@@ -5,13 +5,14 @@
+ #include <ScrollView.h>
+ #include <stdio.h>
+ 
++#include "UIScale.h"
+ #include "CatListItem.h"
+ #include "CatManagerWindow.h"
+ #include "Proxy.h"
+ #include "CatSelectionWindow.h"
+ 
+ CatManagerWindow::CatManagerWindow(BHandler* returnHandler, Proxy* theProxy) :
+-	BWindow(BRect(200, 200, 415, 500), "Category Manager",
++	BWindow(BRect(UI(200), UI(200), UI(415), UI(500)), "Category Manager",
+ 	B_FLOATING_WINDOW_LOOK, B_NORMAL_WINDOW_FEEL, 
+ 	B_ASYNCHRONOUS_CONTROLS | B_NOT_RESIZABLE)
+ {
+@@ -25,21 +26,21 @@ CatManagerWindow::CatManagerWindow(BHandler* returnHandler, Proxy* theProxy) :
+ 	backdrop->SetViewColor(222, 222, 222);
+ 	AddChild(backdrop);
+ 	
+-	lv = new BOutlineListView(BRect(10, 10, frame.Width() - 10 - 15, frame.Height() - 70),
++	lv = new BOutlineListView(BRect(UI(10), UI(10), frame.Width() - UI(10) - UI(15), frame.Height() - UI(70)),
+ 		"CatManagerLV");
+ 	backdrop->AddChild(new BScrollView("scrolllv", lv,
+ 		B_FOLLOW_LEFT | B_FOLLOW_TOP, 0, false, true));
+ 	
+-	BButton* b = new BButton(BRect(10, frame.bottom - 60, 100, frame.bottom - 40), 
++	BButton* b = new BButton(BRect(UI(10), frame.bottom - UI(60), UI(100), frame.bottom - UI(40)), 
+ 		"NewB", "New...", new BMessage(CatManagerWindowNewMSG));
+ 	backdrop->AddChild(b);
+-	b = new BButton(BRect(110, frame.bottom - 60, 200, frame.bottom - 40), 
++	b = new BButton(BRect(UI(110), frame.bottom - UI(60), UI(200), frame.bottom - UI(40)), 
+ 		"RenameB", "Rename...", new BMessage(CatManagerWindowRenameMSG));
+ 	backdrop->AddChild(b);
+-	b = new BButton(BRect(10, frame.bottom - 30, 100, frame.bottom - 10), 
++	b = new BButton(BRect(UI(10), frame.bottom - UI(30), UI(100), frame.bottom - UI(10)), 
+ 		"DeleteB", "Delete...", new BMessage(CatManagerWindowDeleteMSG));
+ 	backdrop->AddChild(b);
+-	b = new BButton(BRect(110, frame.bottom - 30, 200, frame.bottom - 10), 
++	b = new BButton(BRect(UI(110), frame.bottom - UI(30), UI(200), frame.bottom - UI(10)), 
+ 		"CloseB", "Close", new BMessage(CatManagerWindowCloseMSG));
+ 	backdrop->AddChild(b);
+ 	
+diff --git a/code/CatSelectionWindow.cpp b/code/CatSelectionWindow.cpp
+index 3bb42c3..1639782 100644
+--- a/code/CatSelectionWindow.cpp
++++ b/code/CatSelectionWindow.cpp
+@@ -2,16 +2,17 @@
+ #include <MenuItem.h>
+ #include <PopUpMenu.h>
+ #include <TextControl.h>
++#include "UIScale.h"
+ #include "CatSelectionWindow.h"
+ 
+ CatSelectionWindow::CatSelectionWindow(const char* title, 
+ 	BMessage* returnMessage, BHandler* returnHandler, cas* catS) :
+ 	StringInputWindow(title, returnMessage, returnHandler, "")
+ {
+-	ResizeBy(20, 0);
++	ResizeBy(UI(20), 0);
+ 	
+ 	catPop = new BPopUpMenu("", true, false);
+-	BMenuField* mf = new BMenuField(BRect(285, 25, 285, 25),
++	BMenuField* mf = new BMenuField(BRect(UI(285), UI(25), UI(285), UI(25)),
+ 		"catmenu", "", catPop);
+ 	backdrop->AddChild(mf);
+ 
+diff --git a/code/ListChooseWindow.cpp b/code/ListChooseWindow.cpp
+index 211394c..f459282 100644
+--- a/code/ListChooseWindow.cpp
++++ b/code/ListChooseWindow.cpp
+@@ -2,29 +2,30 @@
+ #include <ListView.h>
+ #include <ScrollView.h>
+ #include <StringView.h>
++#include "UIScale.h"
+ #include "ListChooseWindow.h"
+ #include "SyncUtil.h"
+ 
+ ListChooseWindow::ListChooseWindow(list<string>* strL, string title, 
+ 	string text1, string text2, string str) : 
+-	BWindow(BRect(200, 200, 415, 400), title.c_str(),
++	BWindow(BRect(UI(200), UI(200), UI(415), UI(400)), title.c_str(),
+ 	B_FLOATING_WINDOW_LOOK, B_MODAL_APP_WINDOW_FEEL, 
+ 	B_ASYNCHRONOUS_CONTROLS | B_NOT_RESIZABLE | B_NOT_CLOSABLE)
+ {
+-	BRect rect(200, 200, 415, 400);
++	BRect rect(UI(200), UI(200), UI(415), UI(400));
+ 	rect.OffsetTo(0, 0);
+ 	BView* backview = new BView(rect, "ListChooseBackView", 0, B_WILL_DRAW);
+ 	backview->SetViewColor(222, 222, 222);
+ 	AddChild(backview);
+ 	
+-	BStringView* sv = new BStringView(BRect(15, 5, 185, 20),
++	BStringView* sv = new BStringView(BRect(UI(15), UI(5), UI(185), UI(20)),
+ 		"ListChooseSV", text1.c_str());
+ 	backview->AddChild(sv);
+-	sv = new BStringView(BRect(15, 20, 185, 33),
++	sv = new BStringView(BRect(UI(15), UI(20), UI(185), UI(33)),
+ 		"ListChooseSV", text2.c_str());
+ 	backview->AddChild(sv);
+ 
+-	lv = new BListView(BRect(15, 40, 185, 153), "ListChooseLV");
++	lv = new BListView(BRect(UI(15), UI(40), UI(185), UI(153)), "ListChooseLV");
+ 	backview->AddChild(new BScrollView("scrollregister", lv,
+ 		B_FOLLOW_LEFT | B_FOLLOW_TOP, 0, false, true));
+ 
+@@ -38,11 +39,11 @@ ListChooseWindow::ListChooseWindow(list<string>* strL, string title,
+ 			si->SetEnabled(false);
+ 	}
+ 	
+-	BButton* button = new BButton(BRect(15, 165, 95, 185), "okB",
++	BButton* button = new BButton(BRect(UI(15), UI(165), UI(95), UI(185)), "okB",
+ 		"OK", new BMessage(ListChooseOKMSG));
+ 	backview->AddChild(button);
+ 	button->MakeDefault(true);
+-	button = new BButton(BRect(105, 165, 200, 185), "cancelB",
++	button = new BButton(BRect(UI(105), UI(165), UI(200), UI(185)), "cancelB",
+ 		"Cancel", new BMessage(ListChooseCancelMSG));
+ 	backview->AddChild(button);
+ 	
+diff --git a/code/MainView.cpp b/code/MainView.cpp
+index 5e95eba..405130a 100644
+--- a/code/MainView.cpp
++++ b/code/MainView.cpp
+@@ -8,6 +8,7 @@
+ #include <File.h>
+ #include <NodeInfo.h>
+ 
++#include "UIScale.h"
+ #include "Acc.h"
+ #include "AccChooseWindow.h"
+ #include "AccSettingsWindow.h"
+@@ -52,6 +53,10 @@ MainView::MainView(BRect frame, Proxy* theProxy) : BView(frame, "MainView",
+ 		"Settings...", new BMessage(SettingsMSG), B_FOLLOW_BOTTOM | B_FOLLOW_RIGHT);
+ 	AddChild(setB);
+ 	setB->SetEnabled(false);
++	FitToFont(reconB);
++	FitToFont(impB);
++	FitToFont(expB);
++	FitToFont(setB);
+ 	
+ 	curAvs = 0;
+ 	curAcc = 0;
+@@ -367,7 +372,7 @@ void MainView::MessageReceived(BMessage* message)
+ 			pair<uint32, uint8> p = curAvs->cv->GetAmount();
+ 			if (p.second != 3)
+ 			{
+-				SplitWindow* sw = new SplitWindow(BRect(200, 200, 500, 330),
++				SplitWindow* sw = new SplitWindow(BRect(UI(200), UI(200), UI(500), UI(330)),
+ 					theProxy, this, theProxy->GetPrefs(), p.first, p.second, curAvs->cv->GetSplCat());
+ 				sw->Show();
+ 			}
+diff --git a/code/PrefsWindow.cpp b/code/PrefsWindow.cpp
+index ef89074..69660f3 100644
+--- a/code/PrefsWindow.cpp
++++ b/code/PrefsWindow.cpp
+@@ -8,10 +8,11 @@
+ #include <String.h>
+ #include <StringView.h>
+ #include <TextControl.h>
++#include "UIScale.h"
+ #include "PrefsWindow.h"
+ 
+ PrefsWindow::PrefsWindow(BHandler* returnHandler, Prefs* oldPrefs) :
+-	BWindow(BRect(200, 200, 445, 485), "Preferences",
++	BWindow(BRect(UI(200), UI(200), UI(445), UI(485)), "Preferences",
+ 	B_FLOATING_WINDOW_LOOK, B_MODAL_APP_WINDOW_FEEL, 
+ 	B_ASYNCHRONOUS_CONTROLS | B_NOT_RESIZABLE)
+ {
+@@ -19,7 +20,7 @@ PrefsWindow::PrefsWindow(BHandler* returnHandler, Prefs* oldPrefs) :
+ 	prefs = new Prefs;
+ 	prefs->Set(oldPrefs);
+ 
+-	BRect rect(200, 200, 445, 485);
++	BRect rect(UI(200), UI(200), UI(445), UI(485));
+ 	rect.OffsetTo(0, 0);
+ 	BView* backview = new BView(rect, "PrefsBackView", 0, B_WILL_DRAW);
+ 	backview->SetViewColor(222, 222, 222);
+@@ -27,9 +28,9 @@ PrefsWindow::PrefsWindow(BHandler* returnHandler, Prefs* oldPrefs) :
+ 
+ 	string str = "";
+ 	str += prefs->curSym;
+-	curSymTC = new BTextControl(BRect(15, 15, 200, 15), "curSymTC",
++	curSymTC = new BTextControl(BRect(UI(15), UI(15), UI(200), UI(15)), "curSymTC",
+ 		"Currency Symbol", str.c_str(), 0);
+-	curSymTC->SetDivider(160);
++	curSymTC->SetDivider(UI(160));
+ 	curSymTC->SetModificationMessage(new BMessage(PrefsCurrencyChangeMSG));
+ 	backview->AddChild(curSymTC);
+ 
+@@ -46,22 +47,22 @@ PrefsWindow::PrefsWindow(BHandler* returnHandler, Prefs* oldPrefs) :
+ 		mmi = mi;
+ 	m->AddItem(mi);
+ 
+-	curPlaceMF = new BMenuField(BRect(15, 39, 235, 39), "curPlaceMF",
++	curPlaceMF = new BMenuField(BRect(UI(15), UI(39), UI(235), UI(39)), "curPlaceMF",
+ 		"Currency Placement", m);
+-	curPlaceMF->SetDivider(160);
++	curPlaceMF->SetDivider(UI(160));
+ 	backview->AddChild(curPlaceMF);
+ 	mmi->SetMarked(true);
+ 
+ 	str = prefs->curSep;
+-	curSepTC = new BTextControl(BRect(15, 65, 200, 65), "curSepTC",
++	curSepTC = new BTextControl(BRect(UI(15), UI(65), UI(200), UI(65)), "curSepTC",
+ 		"Currency Separator", str.c_str(), 0);
+-	curSepTC->SetDivider(160);
++	curSepTC->SetDivider(UI(160));
+ 	curSepTC->SetModificationMessage(new BMessage(PrefsCurrencyChangeMSG));
+ 	backview->AddChild(curSepTC);
+ 	str = prefs->curDec;
+-	curDecTC = new BTextControl(BRect(15, 90, 200, 90), "curDecTC",
++	curDecTC = new BTextControl(BRect(UI(15), UI(90), UI(200), UI(90)), "curDecTC",
+ 		"Currency Decimal", str.c_str(), 0);
+-	curDecTC->SetDivider(160);
++	curDecTC->SetDivider(UI(160));
+ 	curDecTC->SetModificationMessage(new BMessage(PrefsCurrencyChangeMSG));
+ 	backview->AddChild(curDecTC);
+ 
+@@ -79,13 +80,13 @@ PrefsWindow::PrefsWindow(BHandler* returnHandler, Prefs* oldPrefs) :
+ 		mmi = mi;
+ 	m->AddItem(mi);
+ 
+-	curDecPlaceMF = new BMenuField(BRect(15, 114, 230, 114), "curDecPlaceMF",
++	curDecPlaceMF = new BMenuField(BRect(UI(15), UI(114), UI(230), UI(114)), "curDecPlaceMF",
+ 		"Digits after Decimal in Currency", m);
+-	curDecPlaceMF->SetDivider(160);
++	curDecPlaceMF->SetDivider(UI(160));
+ 	backview->AddChild(curDecPlaceMF);
+ 	mmi->SetMarked(true);
+ 	
+-	curSV = new BStringView(BRect(15, 140, 230, 160), "curSV",	
++	curSV = new BStringView(BRect(UI(15), UI(140), UI(230), UI(160)), "curSV",	
+ 		prefs->currencyToString(103425).c_str());
+ 	curSV->SetAlignment(B_ALIGN_CENTER);
+ 	backview->AddChild(curSV);
+@@ -100,16 +101,16 @@ PrefsWindow::PrefsWindow(BHandler* returnHandler, Prefs* oldPrefs) :
+ 		mmi = mi;
+ 	m->AddItem(mi);
+ 
+-	dateFormatMF = new BMenuField(BRect(15, 164, 245, 164), "dateFormatMF",
++	dateFormatMF = new BMenuField(BRect(UI(15), UI(164), UI(245), UI(164)), "dateFormatMF",
+ 		"Format of Date", m);
+-	dateFormatMF->SetDivider(160);
++	dateFormatMF->SetDivider(UI(160));
+ 	backview->AddChild(dateFormatMF);
+ 	mmi->SetMarked(true);
+ 
+ 	str = prefs->dateSep;
+-	dateSepTC = new BTextControl(BRect(15, 189, 200, 189), "dateSepTC",
++	dateSepTC = new BTextControl(BRect(UI(15), UI(189), UI(200), UI(189)), "dateSepTC",
+ 		"Date Separator", str.c_str(), 0);
+-	dateSepTC->SetDivider(160);
++	dateSepTC->SetDivider(UI(160));
+ 	dateSepTC->SetModificationMessage(new BMessage(PrefsDateChangeMSG));
+ 	backview->AddChild(dateSepTC);
+ 
+@@ -123,16 +124,16 @@ PrefsWindow::PrefsWindow(BHandler* returnHandler, Prefs* oldPrefs) :
+ 	timestruct.tm_isdst = -1;
+ 	time_t datetime = mktime(&timestruct);
+ 
+-	dateSV = new BStringView(BRect(15, 215, 230, 235), "dateSV",
++	dateSV = new BStringView(BRect(UI(15), UI(215), UI(230), UI(235)), "dateSV",
+ 		prefs->dateToString(datetime).c_str());
+ 	dateSV->SetAlignment(B_ALIGN_CENTER);
+ 	backview->AddChild(dateSV);
+ 
+-	BButton* button = new BButton(BRect(15, 250, 115, 270), "okB",
++	BButton* button = new BButton(BRect(UI(15), UI(250), UI(115), UI(270)), "okB",
+ 		"OK", new BMessage(PrefsOKButtonMSG));
+ 	backview->AddChild(button);
+ 	button->MakeDefault(true);
+-	button = new BButton(BRect(130, 250, 230, 270), "cancelB",
++	button = new BButton(BRect(UI(130), UI(250), UI(230), UI(270)), "cancelB",
+ 		"Cancel", new BMessage(PrefsCancelButtonMSG));
+ 	backview->AddChild(button);
+ }
+diff --git a/code/PyeManagerWindow.cpp b/code/PyeManagerWindow.cpp
+index ad5817f..a20f61f 100644
+--- a/code/PyeManagerWindow.cpp
++++ b/code/PyeManagerWindow.cpp
+@@ -5,13 +5,14 @@
+ #include <ListView.h>
+ #include <ScrollView.h>
+ 
++#include "UIScale.h"
+ #include "Proxy.h"
+ #include "PyeListItem.h"
+ #include "PyeManagerWindow.h"
+ #include "PyeSelectionWindow.h"
+ 
+ PyeManagerWindow::PyeManagerWindow(BHandler* returnHandler, Proxy* theProxy) :
+-	BWindow(BRect(200, 200, 415, 500), "Payee Manager",
++	BWindow(BRect(UI(200), UI(200), UI(415), UI(500)), "Payee Manager",
+ 	B_FLOATING_WINDOW_LOOK, B_NORMAL_WINDOW_FEEL, 
+ 	B_ASYNCHRONOUS_CONTROLS | B_NOT_RESIZABLE)
+ {
+@@ -25,23 +26,23 @@ PyeManagerWindow::PyeManagerWindow(BHandler* returnHandler, Proxy* theProxy) :
+ 	backdrop->SetViewColor(222, 222, 222);
+ 	AddChild(backdrop);
+ 	
+-	lv = new BListView(BRect(10, 10, frame.Width() - 10 - 15, frame.Height() - 70),
++	lv = new BListView(BRect(UI(10), UI(10), frame.Width() - UI(10) - UI(15), frame.Height() - UI(70)),
+ 		"PyeManagerLV");
+ 	backdrop->AddChild(new BScrollView("scrolllv", lv,
+ 		B_FOLLOW_LEFT | B_FOLLOW_TOP, 0, false, true));
+ 	
+ 	FillList();
+ 	
+-	BButton* b = new BButton(BRect(10, frame.bottom - 60, 100, frame.bottom - 40), 
++	BButton* b = new BButton(BRect(UI(10), frame.bottom - UI(60), UI(100), frame.bottom - UI(40)), 
+ 		"NewB", "New...", new BMessage(PyeManagerWindowNewMSG));
+ 	backdrop->AddChild(b);
+-	b = new BButton(BRect(110, frame.bottom - 60, 200, frame.bottom - 40), 
++	b = new BButton(BRect(UI(110), frame.bottom - UI(60), UI(200), frame.bottom - UI(40)), 
+ 		"RenameB", "Rename...", new BMessage(PyeManagerWindowRenameMSG));
+ 	backdrop->AddChild(b);
+-	b = new BButton(BRect(10, frame.bottom - 30, 100, frame.bottom - 10), 
++	b = new BButton(BRect(UI(10), frame.bottom - UI(30), UI(100), frame.bottom - UI(10)), 
+ 		"DeleteB", "Delete...", new BMessage(PyeManagerWindowDeleteMSG));
+ 	backdrop->AddChild(b);
+-	b = new BButton(BRect(110, frame.bottom - 30, 200, frame.bottom - 10), 
++	b = new BButton(BRect(UI(110), frame.bottom - UI(30), UI(200), frame.bottom - UI(10)), 
+ 		"CloseB", "Close", new BMessage(PyeManagerWindowCloseMSG));
+ 	backdrop->AddChild(b);
+ }
+diff --git a/code/PyeSelectionWindow.cpp b/code/PyeSelectionWindow.cpp
+index 4088917..a438ac5 100644
+--- a/code/PyeSelectionWindow.cpp
++++ b/code/PyeSelectionWindow.cpp
+@@ -2,16 +2,17 @@
+ #include <MenuItem.h>
+ #include <PopUpMenu.h>
+ #include <TextControl.h>
++#include "UIScale.h"
+ #include "PyeSelectionWindow.h"
+ 
+ PyeSelectionWindow::PyeSelectionWindow(const char* title, 
+ 	BMessage* returnMessage, BHandler* returnHandler, pas* pyeS) :
+ 	StringInputWindow(title, returnMessage, returnHandler, "")
+ {
+-	ResizeBy(20, 0);
++	ResizeBy(UI(20), 0);
+ 	
+ 	pyePop = new BPopUpMenu("", true, false);
+-	BMenuField* mf = new BMenuField(BRect(285, 25, 285, 25),
++	BMenuField* mf = new BMenuField(BRect(UI(285), UI(25), UI(285), UI(25)),
+ 		"pyemenu", "", pyePop);
+ 	backdrop->AddChild(mf);
+ 
+diff --git a/code/ReconcileView.cpp b/code/ReconcileView.cpp
+index 397d145..eedecd5 100644
+--- a/code/ReconcileView.cpp
++++ b/code/ReconcileView.cpp
+@@ -4,6 +4,7 @@
+ #include <Button.h>
+ #include <StringView.h>
+ #include <TextControl.h>
++#include "UIScale.h"
+ #include "ReconcileView.h"
+ 
+ ReconcileView::ReconcileView(BRect frame, int32 balance, Prefs* prefs) : BView(frame,
+@@ -11,39 +12,39 @@ ReconcileView::ReconcileView(BRect frame, int32 balance, Prefs* prefs) : BView(f
+ {
+ 	this->prefs = prefs;
+ 	SetViewColor(236, 240, 255);
+-	BStringView* sv = new BStringView(BRect(10, 15, 210, 25), "Statementsv",
++	BStringView* sv = new BStringView(BRect(UI(10), UI(15), UI(210), UI(25)), "Statementsv",
+ 		"Statement Info:");
+ 	AddChild(sv);
+-	starting = new BTextControl(BRect(10, 35, 210, 35),
++	starting = new BTextControl(BRect(UI(10), UI(35), UI(210), UI(35)),
+ 		"startingTC", "Starting Bal:", "", 0);
+-	starting->SetDivider(130);
++	starting->SetDivider(UI(130));
+ 	starting->SetAlignment(B_ALIGN_LEFT, B_ALIGN_RIGHT);
+ 	starting->SetModificationMessage(new BMessage(ReconcileModifiedMSG));
+ 	AddChild(starting);
+-	ending = new BTextControl(BRect(10, 60, 210, 60),
++	ending = new BTextControl(BRect(UI(10), UI(60), UI(210), UI(60)),
+ 		"endingTC", "Ending Bal:", "", 0);
+-	ending->SetDivider(130);
++	ending->SetDivider(UI(130));
+ 	ending->SetAlignment(B_ALIGN_LEFT, B_ALIGN_RIGHT);
+ 	ending->SetModificationMessage(new BMessage(ReconcileModifiedMSG));
+ 	AddChild(ending);
+-	finishButton = new BButton(BRect(15, 150, 105, 170), "finishButton",
++	finishButton = new BButton(BRect(UI(15), UI(150), UI(105), UI(170)), "finishButton",
+ 		"Finish", new BMessage(ReconcileFinishMSG));
+ 	AddChild(finishButton);
+ 	finishButton->SetEnabled(false);
+-	cancelButton = new BButton(BRect(120, 150, 210, 170), "cancelButton",
++	cancelButton = new BButton(BRect(UI(120), UI(150), UI(210), UI(170)), "cancelButton",
+ 		"Cancel", new BMessage(ReconcileCancelMSG));
+ 	AddChild(cancelButton);
+-	sv = new BStringView(BRect(10, 95, 135, 105), "currentRecBalsv",
++	sv = new BStringView(BRect(UI(10), UI(95), UI(135), UI(105)), "currentRecBalsv",
+ 		"Current Bal:");
+ 	AddChild(sv);
+-	sv = new BStringView(BRect(10, 120, 135, 130), "diffInBalsv",
++	sv = new BStringView(BRect(UI(10), UI(120), UI(135), UI(130)), "diffInBalsv",
+ 		"Difference:");
+ 	AddChild(sv);
+-	currentRecBal = new BStringView(BRect(140, 95, 210, 105),
++	currentRecBal = new BStringView(BRect(UI(140), UI(95), UI(210), UI(105)),
+ 		"currentRecBalsv", prefs->currencyToString(balance).c_str());
+ 	currentRecBal->SetAlignment(B_ALIGN_RIGHT);
+ 	AddChild(currentRecBal);
+-	diffInBal = new BStringView(BRect(140, 120, 210, 130),
++	diffInBal = new BStringView(BRect(UI(140), UI(120), UI(210), UI(130)),
+ 		"diffInBalsv", prefs->currencyToString(-balance).c_str());
+ 	diffInBal->SetAlignment(B_ALIGN_RIGHT);
+ 	AddChild(diffInBal);
+diff --git a/code/SplitWindow.cpp b/code/SplitWindow.cpp
+index 61c3383..fdf3a2a 100644
+--- a/code/SplitWindow.cpp
++++ b/code/SplitWindow.cpp
+@@ -8,6 +8,7 @@
+ #include <StringView.h>
+ #include <TextControl.h>
+ 
++#include "UIScale.h"
+ #include "Proxy.h"
+ #include "SplCat.h"
+ #include "SplitWindow.h"
+@@ -29,40 +30,41 @@ SplitWindow::SplitWindow(BRect frame, Proxy* theProxy, BHandler* targetHandler,
+ 	v = new BView(frame, "backview", B_FOLLOW_ALL_SIDES, B_WILL_DRAW);
+ 	v->SetViewColor(222, 222, 222);
+ 	AddChild(v);
+-	BButton* b = new BButton(BRect(20, frame.bottom - 40, 100,
+-		frame.bottom - 20), "AddCatButton", "Add Category",
++	BButton* b = new BButton(BRect(UI(20), frame.bottom - UI(40), UI(100),
++		frame.bottom - UI(20)), "AddCatButton", "Add Category",
+ 		new BMessage(AddCatMSG), B_FOLLOW_BOTTOM);
++	FitToFont(b);
+ 	v->AddChild(b);
+-	b = new BButton(BRect(frame.right - 100, frame.bottom - 40,
+-		frame.right - 20, frame.bottom - 20), "SplitEnter", "Enter",
++	b = new BButton(BRect(frame.right - UI(100), frame.bottom - UI(40),
++		frame.right - UI(20), frame.bottom - UI(20)), "SplitEnter", "Enter",
+ 		new BMessage(SplitEnterMSG), B_FOLLOW_BOTTOM);
+ 	b->MakeDefault(true);
+ 	v->AddChild(b);
+-	BStringView* sv = new BStringView(BRect(frame.right - 150,
+-		frame.bottom - 75, frame.right - 70, frame.bottom - 55),
++	BStringView* sv = new BStringView(BRect(frame.right - UI(150),
++		frame.bottom - UI(75), frame.right - UI(70), frame.bottom - UI(55)),
+ 		"TotalField", "Total", B_FOLLOW_BOTTOM);
+ 	v->AddChild(sv);
+-	sv = new BStringView(BRect(frame.right - 150, frame.bottom - 95, 
+-		frame. right - 100, frame.bottom - 75), "DifferenceField", 
++	sv = new BStringView(BRect(frame.right - UI(150), frame.bottom - UI(95), 
++		frame. right - UI(100), frame.bottom - UI(75)), "DifferenceField", 
+ 		"Difference", B_FOLLOW_BOTTOM);
+ 	v->AddChild(sv);
+ 
+-	totalText = new BStringView(BRect(frame.right - 85,
+-		frame.bottom - 75, frame.right - 20, frame.bottom - 55),
++	totalText = new BStringView(BRect(frame.right - UI(85),
++		frame.bottom - UI(75), frame.right - UI(20), frame.bottom - UI(55)),
+ 		"TotalNumField", prefs->currencyToString(total).c_str(), B_FOLLOW_BOTTOM);
+ 	totalText->SetAlignment(B_ALIGN_RIGHT);
+ 	v->AddChild(totalText);
+-	diffText = new BStringView(BRect(frame.right - 85,
+-		frame.bottom - 95, frame.right - 20, frame.bottom - 75),
++	diffText = new BStringView(BRect(frame.right - UI(85),
++		frame.bottom - UI(95), frame.right - UI(20), frame.bottom - UI(75)),
+ 		"DiffNumField", prefs->currencyToString(total).c_str(), B_FOLLOW_BOTTOM);
+ 	diffText->SetAlignment(B_ALIGN_RIGHT);
+ 	v->AddChild(diffText);
+-	depRadio = new BRadioButton(BRect(120, frame.bottom - 45,
+-		180, frame.bottom - 45), "DepositRadioButton", "Deposit", 0,
++	depRadio = new BRadioButton(BRect(UI(120), frame.bottom - UI(45),
++		UI(180), frame.bottom - UI(45)), "DepositRadioButton", "Deposit", 0,
+ 		B_FOLLOW_BOTTOM);
+ 	v->AddChild(depRadio);
+-	pamRadio = new BRadioButton(BRect(120, frame.bottom - 25,
+-		180, frame.bottom - 25), "PaymentRadioButton", "Payment", 0,
++	pamRadio = new BRadioButton(BRect(UI(120), frame.bottom - UI(25),
++		UI(180), frame.bottom - UI(25)), "PaymentRadioButton", "Payment", 0,
+ 		B_FOLLOW_BOTTOM);
+ 	v->AddChild(pamRadio);
+ 	if (pam == 0)
+@@ -70,7 +72,7 @@ SplitWindow::SplitWindow(BRect frame, Proxy* theProxy, BHandler* targetHandler,
+ 	else if (pam == 1)
+ 		pamRadio->SetValue(1);
+ 
+-	ypos = 25;
++	ypos = UI(25);
+ 	this->total = total;
+ 	this->pam = pam;
+ 	this->theProxy = theProxy;
+@@ -97,29 +99,29 @@ SplitWindow::SplitWindow(BRect frame, Proxy* theProxy, BHandler* targetHandler,
+ 
+ void SplitWindow::AddCat()
+ {
+-	ResizeBy(0, 25);
+-	uint16 xpos = 20;
+-	uint16 width = 150;
+-	BTextControl* tc = new BTextControl(BRect(xpos - 5, ypos + 10, 
+-		xpos + width, ypos + 10), "CatField", "", "", 0);
++	ResizeBy(0, UI(25));
++	uint16 xpos = UI(20);
++	uint16 width = UI(150);
++	BTextControl* tc = new BTextControl(BRect(xpos - UI(5), ypos + UI(10), 
++		xpos + width, ypos + UI(10)), "CatField", "", "", 0);
+ 	xpos += width;
+ 	tc->SetDivider(0);
+ 	catTexts.push_back(tc);
+ 	v->AddChild(tc);
+ 	BPopUpMenu* pu = new BPopUpMenu("", true, false);
+-	BMenuField* mf = new BMenuField(BRect(xpos + 2, ypos + 9, 
+-		xpos + 2, ypos + 9), "CatMenu", "", pu);
++	BMenuField* mf = new BMenuField(BRect(xpos + UI(2), ypos + UI(9), 
++		xpos + UI(2), ypos + UI(9)), "CatMenu", "", pu);
+ 	mf->SetDivider(0);
+ 	v->AddChild(mf);
+-	xpos += 30;
+-	tc = new BTextControl(BRect(xpos - 5, ypos + 10, 
+-		xpos + 75, ypos + 10), "AmountField", "", "", 0);
++	xpos += UI(30);
++	tc = new BTextControl(BRect(xpos - UI(5), ypos + UI(10), 
++		xpos + UI(75), ypos + UI(10)), "AmountField", "", "", 0);
+ 	tc->SetDivider(0);
+ 	tc->SetAlignment(B_ALIGN_LEFT, B_ALIGN_RIGHT);
+ 	tc->SetModificationMessage(new BMessage(AmountModifiedMSG));
+ 	amtTexts.push_back(tc);
+ 	v->AddChild(tc);
+-	ypos += 25;
++	ypos += UI(25);
+ 
+ 	for (cas::iterator ci = catS->begin(); ci != catS->end(); ci++)
+ 	{
+diff --git a/code/StringInputWindow.cpp b/code/StringInputWindow.cpp
+index 1c75340..a5336be 100644
+--- a/code/StringInputWindow.cpp
++++ b/code/StringInputWindow.cpp
+@@ -1,25 +1,26 @@
+ #include <Button.h>
+ #include <TextControl.h>
++#include "UIScale.h"
+ #include "StringInputWindow.h"
+ #include "SyncUtil.h"
+ 
+ StringInputWindow::StringInputWindow(const char* title, BMessage*
+ 	returnMessage, BHandler* returnHandler, string text,
+-	bool modal) : BWindow(BRect(200, 200, 500, 300), title, 
++	bool modal) : BWindow(BRect(UI(200), UI(200), UI(500), UI(300)), title, 
+ 	B_FLOATING_WINDOW_LOOK, B_MODAL_APP_WINDOW_FEEL, 
+ 	B_ASYNCHRONOUS_CONTROLS | B_NOT_RESIZABLE)
+ {
+ 	this->returnMessage = returnMessage;
+ 	this->returnHandler = returnHandler;
+ 	this->modal = modal;
+-	backdrop = new BView(BRect(0, 0, 300, 100), "view", B_FOLLOW_ALL_SIDES, 0);
++	backdrop = new BView(BRect(0, 0, UI(300), UI(100)), "view", B_FOLLOW_ALL_SIDES, 0);
+ 	backdrop->SetViewColor(222, 222, 222);
+ 	AddChild(backdrop);
+-	BButton* OKbutton = new BButton(BRect(125, 65, 175, 85), "OKButton",
++	BButton* OKbutton = new BButton(BRect(UI(125), UI(65), UI(175), UI(85)), "OKButton",
+ 		"OK", new BMessage(OKButtonMSG));
+ 	backdrop->AddChild(OKbutton);
+ 	OKbutton->MakeDefault(true);
+-	stringTC = new BTextControl(BRect(25, 25, 275, 25), "stringTC",
++	stringTC = new BTextControl(BRect(UI(25), UI(25), UI(275), UI(25)), "stringTC",
+ 		"", text.c_str(), new BMessage(OKButtonMSG));
+ 	stringTC->SetDivider(0);
+ 	backdrop->AddChild(stringTC);
+diff --git a/code/UIScale.h b/code/UIScale.h
+new file mode 100644
+index 0000000..77df52e
+--- /dev/null
++++ b/code/UIScale.h
+@@ -0,0 +1,35 @@
++#ifndef UI_SCALE_H
++#define UI_SCALE_H
++
++#include <Font.h>
++#include <View.h>
++
++// The layout was drawn in pixels for a 10 point font. Scale it with the
++// user's plain font so labels and fields are not cut off.
++inline float
++UIScale()
++{
++	float size = be_plain_font->Size();
++	return size > 10.0f ? size / 10.0f : 1.0f;
++}
++
++inline float
++UI(float value)
++{
++	return value * UIScale();
++}
++
++// Grow a control to at least the size its label needs.
++inline void
++FitToFont(BView* view)
++{
++	float width, height;
++	view->GetPreferredSize(&width, &height);
++	if (width < view->Bounds().Width())
++		width = view->Bounds().Width();
++	if (height < view->Bounds().Height())
++		height = view->Bounds().Height();
++	view->ResizeTo(width, height);
++}
++
++#endif
