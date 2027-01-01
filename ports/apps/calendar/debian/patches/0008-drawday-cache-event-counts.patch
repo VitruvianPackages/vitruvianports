@@ -1,0 +1,192 @@
+Description: count events per day with one query per displayed month
+ DrawDay ran a query, parsed every matching event file and leaked the result for each of the 42 visible days on every repaint. Load the counts for the whole grid with one query when the month changes, and reset them when the day view reloads after an event change.
+Author: Numerio <b.vitruvio@gmail.com>
+Forwarded: no
+Origin: https://github.com/HaikuArchives/Calendar
+---
+diff --git a/src/CalendarView.cpp b/src/CalendarView.cpp
+index 3cdf5de..c7d68fe 100644
+--- a/src/CalendarView.cpp
++++ b/src/CalendarView.cpp
+@@ -9,6 +9,7 @@
+ #include <DateFormat.h>
+ #include <stdlib.h>
+ 
++#include "Event.h"
+ #include "QueryDBManager.h"
+ 
+ 
+@@ -45,6 +46,7 @@ void
+ CalendarView::_Init ()
+ {
+ 	fDBManager = new QueryDBManager();
++	fCountsMonth = -1;
+ }
+ 
+ 
+@@ -62,10 +64,64 @@ CalendarView::DrawDay (BView* owner, BRect frame, const char* text,
+ 	if (drawnMonth < 1)  { drawnMonth += 12; drawnYear--; }
+ 	if (drawnMonth > 12) { drawnMonth -= 12; drawnYear++; }
+ 
+-	BDate drawnDate = BDate(Date().Year(), drawnMonth, drawnDay);
+-	int currentEventsCount = fDBManager->GetEventsOfDay(drawnDate)->CountItems();
++	_LoadCounts();
++	int currentEventsCount = 0;
++	std::map<int32, int32>::iterator it
++		= fCounts.find(drawnYear * 10000 + drawnMonth * 100 + drawnDay);
++	if (it != fCounts.end())
++		currentEventsCount = it->second;
+ 
+ 	if (currentEventsCount > 0) { highlight = true; }
+ 
+ 	BCalendarView::DrawDay(owner, frame, text, isSelected, isEnabled, focus, highlight);
+ }
++
++
++void
++CalendarView::ResetEventCounts()
++{
++	fCounts.clear();
++	fCountsMonth = -1;
++	Invalidate();
++}
++
++
++void
++CalendarView::_LoadCounts()
++{
++	BDate shown = Date();
++	int32 month = shown.Year() * 12 + shown.Month();
++	if (month == fCountsMonth)
++		return;
++
++	fCounts.clear();
++	fCountsMonth = month;
++
++	// one query covering every day the grid can show
++	BDate first(shown.Year(), shown.Month(), 1);
++	BDate gridStart = first;
++	gridStart.AddDays(-7);
++	BDate gridEnd = first;
++	gridEnd.AddDays(shown.DaysInMonth() + 13);
++	time_t start = BDateTime(gridStart, BTime(0, 0, 0)).Time_t();
++	time_t end = BDateTime(gridEnd, BTime(23, 59, 59)).Time_t();
++
++	BList* events = fDBManager->GetEventsOfInterval(start, end);
++	for (int32 i = 0; i < events->CountItems(); i++) {
++		Event* event = static_cast<Event*>(events->ItemAt(i));
++		time_t from = event->GetStartDateTime();
++		time_t to = event->GetEndDateTime();
++		if (from < start)
++			from = start;
++		if (to > end)
++			to = end;
++		for (BDate d = gridStart; d <= gridEnd; d.AddDays(1)) {
++			time_t dayStart = BDateTime(d, BTime(0, 0, 0)).Time_t();
++			time_t dayEnd = BDateTime(d, BTime(23, 59, 59)).Time_t();
++			if (to >= dayStart && from <= dayEnd)
++				fCounts[d.Year() * 10000 + d.Month() * 100 + d.Day()]++;
++		}
++		delete event;
++	}
++	delete events;
++}
+diff --git a/src/CalendarView.h b/src/CalendarView.h
+index 58c4624..91e41fd 100644
+--- a/src/CalendarView.h
++++ b/src/CalendarView.h
+@@ -9,6 +9,8 @@
+ #include <DateTime.h>
+ #include <View.h>
+ 
++#include <map>
++
+ #include "DateHeaderView.h"
+ #include "QueryDBManager.h"
+ 
+@@ -28,9 +30,13 @@ public:
+ 					CalendarView(const char*, uint32);
+ 
+ 		void			DrawDay(BView*, BRect, const char*, bool, bool, bool, bool);
++		void			ResetEventCounts();
+ private:
+ 		void			_Init();
++		void			_LoadCounts();
+ 		QueryDBManager*	fDBManager;
++		std::map<int32, int32>	fCounts;
++		int32			fCountsMonth;
+ };
+ 
+ #endif
+diff --git a/src/MainWindow.cpp b/src/MainWindow.cpp
+index 407609f..712869e 100644
+--- a/src/MainWindow.cpp
++++ b/src/MainWindow.cpp
+@@ -371,6 +371,7 @@ MainWindow::_SyncWithPreferences()
+ void
+ MainWindow::_UpdateDayView()
+ {
++	fSidePanelView->ResetEventCounts();
+ 	BDate date = _GetSelectedCalendarDate();
+ 	fDayView->SetDate(date);
+ 	LockLooper();
+diff --git a/src/SidePanelView.cpp b/src/SidePanelView.cpp
+index c1377cd..c014cbe 100644
+--- a/src/SidePanelView.cpp
++++ b/src/SidePanelView.cpp
+@@ -146,6 +146,13 @@ SidePanelView::MessageReceived(BMessage* message)
+ }
+ 
+ 
++void
++SidePanelView::ResetEventCounts()
++{
++	fCalendarView->ResetEventCounts();
++}
++
++
+ void
+ SidePanelView::SetStartOfWeek(int32 index)
+ {
+diff --git a/src/SidePanelView.h b/src/SidePanelView.h
+index 028bd93..0097a62 100644
+--- a/src/SidePanelView.h
++++ b/src/SidePanelView.h
+@@ -32,6 +32,7 @@ public:
+ 		void			MessageReceived(BMessage* message);
+ 		BDate			GetSelectedDate() const;
+ 		void	 		SetStartOfWeek(int32);
++		void			ResetEventCounts();
+ 		void			ShowWeekHeader(bool);
+ 
+ private:
+diff --git a/src/db/QueryDBManager.cpp b/src/db/QueryDBManager.cpp
+index 0db7dc7..540abe0 100644
+--- a/src/db/QueryDBManager.cpp
++++ b/src/db/QueryDBManager.cpp
+@@ -257,6 +257,13 @@ QueryDBManager::GetEventsOfWeek(BDate date)
+ }
+ 
+ 
++BList*
++QueryDBManager::GetEventsOfInterval(time_t start, time_t end)
++{
++	return _GetEventsOfInterval(start, end);
++}
++
++
+ BList*
+ QueryDBManager::GetEventsOfCategory(Category* category)
+ {
+diff --git a/src/db/QueryDBManager.h b/src/db/QueryDBManager.h
+index 59f0c03..141d7c7 100644
+--- a/src/db/QueryDBManager.h
++++ b/src/db/QueryDBManager.h
+@@ -37,6 +37,7 @@ public:
+ 		Event*		GetEvent(entry_ref ref);
+ 		BList*		GetEventsOfDay(BDate& date);
+ 		BList*		GetEventsOfWeek(BDate date);
++		BList*		GetEventsOfInterval(time_t start, time_t end);
+ 		BList*		GetEventsOfCategory(Category* category);
+ 		BList*		GetEventsToNotify(BDateTime dateTime);
+ 		bool		RemoveEvent(Event* event);
