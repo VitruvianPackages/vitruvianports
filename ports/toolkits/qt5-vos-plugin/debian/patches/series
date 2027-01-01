@@ -14,3 +14,4 @@
 0016-icon-themes-and-live-theme-changes.patch
 0017-settings-in-user-settings-directory.patch
 0018-paths-from-find-directory.patch
+0019-dialogs-do-not-steal-focus.patch

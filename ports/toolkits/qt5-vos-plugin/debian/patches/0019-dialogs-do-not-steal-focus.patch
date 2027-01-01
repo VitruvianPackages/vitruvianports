@@ -1,0 +1,40 @@
+Description: Modal dialogs use the application-modal feel instead of floating over every window of every application, and windows that must not take focus (tooltips, WindowDoesNotAcceptFocus, show-without-activating) are shown with B_AVOID_FOCUS, so opening a dialog no longer steals focus and raises itself over other applications.
+Author: Numerio <b.vitruvio@gmail.com>
+Origin: vendor
+Forwarded: not-needed
+---
+diff --git a/platforms/qhaikuplatform/haiku/qhaikuwindow.cpp b/platforms/qhaikuplatform/haiku/qhaikuwindow.cpp
+index 2c60e9a..ff2a3cc 100644
+--- a/platforms/qhaikuplatform/haiku/qhaikuwindow.cpp
++++ b/platforms/qhaikuplatform/haiku/qhaikuwindow.cpp
+@@ -570,7 +570,7 @@ void QHaikuWindow::setWindowFlags(Qt::WindowFlags flags)
+ 		wfeel = B_FLOATING_ALL_WINDOW_FEEL;
+ 	}
+ 	if (dialog && window()->isModal()) {
+-		wfeel = B_FLOATING_ALL_WINDOW_FEEL;
++		wfeel = B_MODAL_APP_WINDOW_FEEL;
+ 	}
+ 	m_window->SetLook(wlook);
+ 	m_window->SetFeel(wfeel);
+@@ -724,10 +724,19 @@ void QHaikuWindow::setVisible(bool visible)
+ 					m_window->Show();
+ 				m_window->Activate(true);
+ 			} else {
+-				if (m_window->IsHidden())
++				if (m_window->IsHidden()) {
++					uint32 oldFlags = m_window->Flags();
++					bool noFocus = (window()->flags() & Qt::WindowDoesNotAcceptFocus)
++						|| window()->property("_q_showWithoutActivating").toBool()
++						|| window()->type() == Qt::ToolTip;
++					if (noFocus)
++						m_window->SetFlags(oldFlags | B_AVOID_FOCUS);
+ 					m_window->Show();
++					if (noFocus)
++						m_window->SetFlags(oldFlags);
++				}
+ 				if (window()->isModal() && window()->type() == Qt::Dialog)
+-					m_window->SetFeel(B_FLOATING_ALL_WINDOW_FEEL);
++					m_window->SetFeel(B_MODAL_APP_WINDOW_FEEL);
+ 			}
+ 		}
+ 

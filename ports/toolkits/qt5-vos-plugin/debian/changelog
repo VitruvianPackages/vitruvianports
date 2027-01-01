@@ -1,3 +1,9 @@
+qt5-vos-plugin (0.0+git20260815-7) unstable; urgency=medium
+
+  * Modal dialogs are application-modal and no-focus windows are shown without activation, so dialogs stop stealing focus.
+
+ -- The Vitruvian Project <packages@v-os.dev>  Fri, 01 Jan 2027 12:00:00 +0000
+
 qt5-vos-plugin (0.0+git20260815-6) unstable; urgency=medium
 
   * Read the plugin settings from the user's settings directory.
