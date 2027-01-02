@@ -1,6 +1,6 @@
 --- a/debian/rules
 +++ b/debian/rules
-@@ -4,11 +4,18 @@
+@@ -4,11 +4,21 @@
  	dh $@ --builddirectory=build
  
  override_dh_auto_configure:
@@ -15,6 +15,9 @@
 +override_dh_auto_build:
 +	dh_auto_build -- \
 +		XCBPROTO_XCBINCLUDEDIR=/usr/share/xcb
++
++override_dh_auto_install:
++	dh_auto_install -- XCBPROTO_XCBINCLUDEDIR=/usr/share/xcb
 +
  override_dh_auto_test:
  	dh_auto_test --max-parallel=1 -- VERBOSE=1
