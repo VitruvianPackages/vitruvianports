@@ -2826,7 +2826,7 @@ diff --git a/hw/vitruvian/vWindow.cpp b/hw/vitruvian/vWindow.cpp
 new file mode 100644
 --- /dev/null
 +++ b/hw/vitruvian/vWindow.cpp
-@@ -0,0 +1,1952 @@
+@@ -0,0 +1,1973 @@
 +/*
 + * Copyright 2026, Dario Casalinuovo. All rights reserved.
 + * Distributed under the terms of the MIT License.
@@ -2856,6 +2856,7 @@ new file mode 100644
 +#include <String.h>
 +#include <Surface.h>
 +#include <InterfaceDefs.h>
++#include <Window.h>
 +
 +#include <stdio.h>
 +#include <stdlib.h>
@@ -4384,6 +4385,19 @@ new file mode 100644
 +		return Success;
 +	}
 +
++	// Desktop n is workspace n; 0xFFFFFFFF puts the window on all of them.
++	if (message->u.l.type == vAtom("_NET_WM_DESKTOP")) {
++		VWindowPriv* priv = vPriv(pWin);
++		if (priv == NULL || priv->surface == NULL)
++			return Success;
++		uint32 desktop = (uint32)message->u.l.longs0;
++		if (desktop == 0xFFFFFFFFU)
++			priv->surface->SetWorkspaces(B_ALL_WORKSPACES);
++		else if (desktop < 32)
++			priv->surface->SetWorkspaces(1U << desktop);
++		return Success;
++	}
++
 +	if (message->u.l.type == vAtom("_NET_ACTIVE_WINDOW")) {
 +		VWindowPriv* priv = vPriv(pWin);
 +		if (priv != NULL && priv->surface != NULL && priv->mapped) {
@@ -4437,6 +4451,8 @@ new file mode 100644
 +		"_GTK_FRAME_EXTENTS",
 +		"_NET_REQUEST_FRAME_EXTENTS",
 +		"_NET_WM_MOVERESIZE",
++		"_NET_WM_DESKTOP",
++		"_NET_NUMBER_OF_DESKTOPS",
 +		"_NET_WM_ALLOWED_ACTIONS",
 +		"_NET_WM_ACTION_MOVE",
 +		"_NET_WM_ACTION_RESIZE",
@@ -4465,6 +4481,11 @@ new file mode 100644
 +		supported[i] = vAtom(kSupported[i]);
 +	vSetAtomList(root, vAtom("_NET_SUPPORTED"), supported,
 +		sizeof(supported) / sizeof(supported[0]));
++
++	CARD32 desktops = (CARD32)count_workspaces();
++	dixChangeWindowProperty(serverClient, root,
++		vAtom("_NET_NUMBER_OF_DESKTOPS"), XA_CARDINAL, 32, PropModeReplace, 1,
++		&desktops, TRUE);
 +
 +	// The root doubles as the check window.
 +	CARD32 id = root->drawable.id;
